@@ -6,11 +6,13 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from akaine_build import android as stock
 from akaine_build import apk
+from akaine_build import phase_b
 from akaine_build.builder73 import (
     DEFAULT_FEATURE_ORDER,
     PATCH_ROOT_73,
@@ -253,6 +255,44 @@ class AndroidClientBuilderTests(unittest.TestCase):
         self.assertIn("packs", ids)
         self.assertIn("video_af", ids)
         self.assertIn("perf_120fps", ids)
+
+    def test_emit_perf_headers_detects_731_from_relro_start(self):
+        lock = PortLock.load(PATCH_ROOT_73 / "lock73.json")
+        spec = FeatureSpec.load_file(PATCH_ROOT_73 / "specs" / "perf_120fps.json")
+        with tempfile.TemporaryDirectory() as directory:
+            gen_731 = Path(directory) / "gen_731"
+            gen_731.mkdir()
+            phase_a_731 = {
+                "libcocos2dcpp.so": SimpleNamespace(
+                    layout_summary={
+                        "rx_end": 0x1B15000,
+                        "rw_va": 0x1C41EB0,
+                        "relro_start": 0x1B19690,
+                        "relro_end": 0x1C41000,
+                    }
+                )
+            }
+            phase_b._emit_perf_headers(spec, phase_a_731, lock, PATCH_ROOT_73, gen_731, {})
+            abi_731 = (gen_731 / "perf_abi.h").read_text(encoding="ascii")
+            self.assertIn("#define AKAINE_PERF_IS_731 1", abi_731)
+            self.assertIn("constexpr uintptr_t kRelroStart = 0x1b19690;", abi_731)
+
+            gen_other = Path(directory) / "gen_other"
+            gen_other.mkdir()
+            phase_a_other = {
+                "libcocos2dcpp.so": SimpleNamespace(
+                    layout_summary={
+                        "rx_end": 0x1A00000,
+                        "rw_va": 0x1B00000,
+                        "relro_start": 0x1A00000,
+                        "relro_end": 0x1AF0000,
+                    }
+                )
+            }
+            phase_b._emit_perf_headers(spec, phase_a_other, lock, PATCH_ROOT_73, gen_other, {})
+            abi_other = (gen_other / "perf_abi.h").read_text(encoding="ascii")
+            self.assertIn("#define AKAINE_PERF_IS_731 0", abi_other)
+            self.assertIn("constexpr uintptr_t kRelroStart = 0x1a00000;", abi_other)
 
 
 if __name__ == "__main__":
