@@ -321,17 +321,35 @@ def _compile_all_gates(
             f"PHDR[1] VA-gap capacity exceeded: needed {needed_space:#x}, available {avail:#x}"
         )
 
+    obj_defined_symbols: set[str] = {
+        op.entry_symbol for op in trampoline_ops if op.entry_symbol
+    }
+    for obj in objs:
+        obj_nm = _run_tool(
+            tools["llvm_nm"], ["--defined-only", "--format=posix", str(obj)], cwd=asm_dir
+        ).decode("ascii", errors="replace")
+        for line in obj_nm.splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[1].isupper():
+                obj_defined_symbols.add(parts[0])
+
     defsyms: dict[str, int] = {}
     for sym_id, va in resolved.items():
-        defsyms[sym_id.replace(".", "_")] = va
+        alias = sym_id.replace(".", "_")
+        if alias not in obj_defined_symbols:
+            defsyms[alias] = va
     for mbx_id, va in mailbox_plan.vas.items():
-        defsyms[mbx_id.replace(".", "_")] = va
+        alias = mbx_id.replace(".", "_")
+        if alias not in obj_defined_symbols:
+            defsyms[alias] = va
     for op in trampoline_ops:
         if op.binds_mailbox and "mailbox_symbol" in op.extra:
             defsyms[str(op.extra["mailbox_symbol"])] = mailbox_plan.vas[op.binds_mailbox]
         if "resume_symbol" in op.extra and "asm_resume_name" in op.extra:
             defsyms[str(op.extra["asm_resume_name"])] = resolved[str(op.extra["resume_symbol"])]
         for k, v in op.extra.get("defsyms", {}).items():
+            if k in obj_defined_symbols:
+                raise ValueError(f"Explicit defsym {k!r} collides with symbol defined in gate object")
             defsyms[k] = resolved[v] if isinstance(v, str) and v in resolved else parse_int(v)
 
     entry = trampoline_ops[0].entry_symbol
@@ -471,7 +489,13 @@ def build_phase_a_core(
         site_va = resolved[op.site_symbol]
         if op.kind == "va_gap_trampoline_branch":
             assert op.entry_symbol is not None
-            new_bytes: bytes | bytearray = encode_branch(site_va, gate_symbols[op.entry_symbol], link=op.link)
+            target_va = gate_symbols[op.entry_symbol]
+            if target_va == site_va or target_va < rx.p_filesz:
+                raise ValueError(
+                    f"Trampoline {op.id} entry {op.entry_symbol!r} resolved to {target_va:#x} "
+                    f"(site={site_va:#x}, expected >= {rx.p_filesz:#x})"
+                )
+            new_bytes: bytes | bytearray = encode_branch(site_va, target_va, link=op.link)
         elif op.kind in ("direct_bytes", "mov_ret"):
             assert op.after_hex is not None
             new_bytes = bytes.fromhex(op.after_hex)

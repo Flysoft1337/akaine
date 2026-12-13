@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from akaine_build import android as stock
 from akaine_build import apk
+from akaine_build import phase_a
 from akaine_build.builder73 import (
     DEFAULT_FEATURE_ORDER,
     PATCH_ROOT_73,
@@ -20,7 +21,7 @@ from akaine_build.builder73 import (
     build_routes_dict,
     select_active_specs,
 )
-from akaine_build.elf_tools import FeatureSpec, PortLock, RevertManifest, apply_revert
+from akaine_build.elf_tools import FeatureSpec, MailboxPlan, PatchOpSpec, PortLock, RevertManifest, apply_revert
 from akaine_build.phase_a import (
     _SHARED_ROUTE_KS32,
     decode_catalogue_key_bytes,
@@ -253,6 +254,80 @@ class AndroidClientBuilderTests(unittest.TestCase):
         self.assertIn("packs", ids)
         self.assertIn("video_af", ids)
         self.assertIn("perf_120fps", ids)
+
+    def test_compile_all_gates_skips_defsym_for_gate_defined_symbols(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gate_src = root / "mod_gates.S"
+            gate_src.write_text(".global mod_sidebar_gate\nmod_sidebar_gate:\n    ret\n", encoding="utf-8")
+            work_dir = root / "work"
+            tools = {
+                "clang": root / "clang",
+                "llvm_nm": root / "llvm-nm",
+                "ld_lld": root / "ld.lld",
+                "llvm_objcopy": root / "llvm-objcopy",
+            }
+            captured_ld_args: list[list[str]] = []
+
+            def fake_run_tool(tool: Path, args: list[str], cwd: Path | None = None) -> bytes:
+                if tool == tools["clang"]:
+                    Path(args[args.index("-o") + 1]).write_bytes(b"ELF-OBJ")
+                    return b""
+                if tool == tools["llvm_nm"]:
+                    target_path = Path(args[-1])
+                    if target_path.name == "gates.elf":
+                        return b"mod_sidebar_gate T 0000000001b16a40\n"
+                    return b"mod_sidebar_gate T 0000000000000000\n"
+                if tool == tools["ld_lld"]:
+                    captured_ld_args.append(list(args))
+                    Path(args[args.index("-o") + 1]).write_bytes(b"ELF-OUT")
+                    return b""
+                if tool == tools["llvm_objcopy"]:
+                    Path(args[-1]).write_bytes(b"\x00" * 16)
+                    return b""
+                raise AssertionError(f"Unexpected tool call: {tool}")
+
+            op = PatchOpSpec(
+                id="mod.sidebar_trampoline",
+                target_binary="libcocos2dcpp.so",
+                kind="va_gap_trampoline_branch",
+                site_symbol="mod.sidebar_gate",
+                section_name=".mod_gates",
+                trampoline_template=str(gate_src),
+                entry_symbol="mod_sidebar_gate",
+            )
+            resolved = {"mod.sidebar_gate": 0x10A6890, "mod.helper": 0x10A0000}
+            mbx_plan = MailboxPlan(vas={}, old_rw_memsz=0, new_rw_memsz=0, old_bss_size=0, new_bss_size=0)
+
+            with patch.object(phase_a, "_run_tool", side_effect=fake_run_tool), patch.object(
+                phase_a, "inspect_relocatable_section", return_value=(16, 4)
+            ):
+                _, gate_symbols = phase_a._compile_all_gates(
+                    [op], 0x1B15000, 0x1B19690, resolved, mbx_plan, {}, root, work_dir, tools
+                )
+
+            self.assertEqual(gate_symbols["mod_sidebar_gate"], 0x1B16A40)
+            self.assertEqual(len(captured_ld_args), 1)
+            self.assertIn("--defsym=mod_helper=0x10a0000", captured_ld_args[0])
+            self.assertFalse(any(a.startswith("--defsym=mod_sidebar_gate=") for a in captured_ld_args[0]))
+
+            colliding_op = PatchOpSpec(
+                id="mod.sidebar_trampoline",
+                target_binary="libcocos2dcpp.so",
+                kind="va_gap_trampoline_branch",
+                site_symbol="mod.sidebar_gate",
+                section_name=".mod_gates",
+                trampoline_template=str(gate_src),
+                entry_symbol="mod_sidebar_gate",
+                extra={"defsyms": {"mod_sidebar_gate": 0x10A6890}},
+            )
+            with patch.object(phase_a, "_run_tool", side_effect=fake_run_tool), patch.object(
+                phase_a, "inspect_relocatable_section", return_value=(16, 4)
+            ):
+                with self.assertRaisesRegex(ValueError, "collides with symbol defined in gate object"):
+                    phase_a._compile_all_gates(
+                        [colliding_op], 0x1B15000, 0x1B19690, resolved, mbx_plan, {}, root, work_dir, tools
+                    )
 
 
 if __name__ == "__main__":
