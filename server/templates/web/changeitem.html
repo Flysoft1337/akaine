@@ -1,47 +1,17 @@
 {% extends 'base.html' %}
-{% block header %}
-<h1>{% block title %}Change the items{% endblock %}</h1>
-{% endblock %}
-
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('编辑物品') }}{% endblock %}
+{% block header %}<h1>{{ tr('编辑物品') }}</h1>{% endblock %}
 {% block content %}
-<form action="/web/changeitem" method="post">
-    <div class="title">Add the item</div>
-    <label for="item_id">ID of the item</label>
-    <input name="item_id" id="item_id" required>
-    <label for="type">Type</label>
-    <div>
-        <select name="type">
-            <option value='single' selected>Single</option>
-            <option value='pack'>Pack</option>
-            <option value='world_song'>World song</option>
-            <option value='character'>Character</option>
-        </select>
-    </div>
-    <br />
-    <div><label for="is_available">是否可用 Is available:</label>
-        <br />
-        <br />
-        <label><input type="radio" name="is_available" checked value=1>True</label>
-        <br />
-        <label><input type="radio" name="is_available" value=0>False</label>
-    </div>
-    <br />
-    <input type="submit" value="Add">
-</form>
-<form action="/web/changeitem/delete" method="post">
-    <div class="title">Delete the item</div>
-    <label for="item_id">ID of the item</label>
-    <input name="item_id" id="item_id" required>
-    <label for="type">Type</label>
-    <div>
-        <select name="type">
-            <option value='single' selected>Single</option>
-            <option value='pack'>Pack</option>
-            <option value='world_song'>World song</option>
-            <option value='character'>Character</option>
-        </select>
-    </div>
-    <br />
-    <input type="submit" value="Delete">
-</form>
+<div class="panels">
+{% call ui.panel(tr('添加物品'), 'changeitem', tr('添加物品'), '') %}
+    {{ ui.field('item_id') }}
+    {{ ui.kind('item') }}
+    {{ ui.choice('is_available',tr('是否可用'),'1',tr('可用'),'0',tr('不可用')) }}
+{% endcall %}
+{% call ui.panel(tr('删除物品'), 'changeitem/delete', tr('删除物品'), tr('删除后无法撤销，确认继续？')) %}
+    {{ ui.field('item_id') }}
+    {{ ui.kind('item') }}
+{% endcall %}
+</div>
 {% endblock %}

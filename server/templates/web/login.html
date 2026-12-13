@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block title %}{{ tr('管理员登录') }}{% endblock %}
+{% block header %}
+<div class="eyebrow">{{ tr('Arclight   /   管理中心') }}</div>
+<h1>{{ tr('管理员登录') }}</h1>
+{% endblock %}
+{% block content %}
+<form method="post">
+  <label for="username">{{ tr('管理员用户名') }}</label>
+  <input id="username" name="username" placeholder="{{ tr('输入用户名') }}" autocomplete="username" required autofocus>
+  <label for="password">{{ tr('密码') }}</label>
+  <div class="password">
+    <input type="password" name="password" id="password" placeholder="{{ tr('输入密码') }}" autocomplete="current-password" required>
+    <button type="button" aria-label="{{ tr('显示密码') }}" aria-pressed="false" id="eye">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3 21 21"/></svg>
+    </button>
+  </div>
+  <button type="submit">{{ tr('登录后台') }} <span aria-hidden="true">→</span></button>
+</form>
+<script>
+const eye = document.getElementById('eye');
+const password = document.getElementById('password');
+eye.onclick = () => {
+  const show = password.type === 'password';
+  password.type = show ? 'text' : 'password';
+  eye.setAttribute('aria-pressed', String(show));
+  eye.setAttribute('aria-label', show ? '{{ tr('隐藏密码') }}' : '{{ tr('显示密码') }}');
+};
+</script>
+{% endblock %}

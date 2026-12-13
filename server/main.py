@@ -149,7 +149,9 @@ def tcp_server_run():
         from waitress import serve  # type: ignore
         logger = logging.getLogger('waitress')
         logger.setLevel(logging.INFO)
-        serve(app, host=Config.HOST, port=Config.PORT)
+        serve(app, host=Config.HOST, port=Config.PORT, threads=32,
+              trusted_proxy='127.0.0.1', trusted_proxy_count=1,
+              trusted_proxy_headers={'x-forwarded-for', 'x-forwarded-proto'})
     else:
         if Config.SSL_CERT and Config.SSL_KEY:
             app.run(Config.HOST, Config.PORT, ssl_context=(

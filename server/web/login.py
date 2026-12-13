@@ -3,12 +3,19 @@ import hmac
 import secrets
 import time
 
+from web.i18n import LANGUAGES, admin_language, tr
 from core.config_manager import Config
 from core.limiter import ArcLimiter
 from flask import (Blueprint, abort, flash, g, redirect, render_template,
                    request, session, url_for)
 
 bp = Blueprint('login', __name__, url_prefix='/web')
+
+bp.add_app_template_global(tr, 'tr')
+bp.add_app_template_global(admin_language, 'admin_language')
+@bp.app_context_processor
+def admin_languages():
+    return {'admin_languages': LANGUAGES}
 
 web_login_limiter = ArcLimiter(Config.WEB_LOGIN_RATE_LIMIT, 'web_login')
 _WEB_SESSION_TTL_SECONDS = 8 * 3600
@@ -54,7 +61,7 @@ def login():
     if request.method == 'POST':
         client_ip = request.remote_addr or 'unknown'
         if not web_login_limiter.hit(client_ip):
-            return 'Too many login attempts.', 429
+            return tr('登录尝试过于频繁，请稍后再试。'), 429
         username = request.form.get('username', '')
         password = request.form.get('password', '')
         error = None
@@ -62,7 +69,7 @@ def login():
         user_ok = hmac.compare_digest(username.encode('utf-8'), Config.USERNAME.encode('utf-8'))
         pass_ok = hmac.compare_digest(password.encode('utf-8'), Config.PASSWORD.encode('utf-8'))
         if not (user_ok and pass_ok):
-            error = '错误的用户名或密码 Incorrect username or password.'
+            error = '用户名或密码错误。'
 
         if error is None:
             now = time.time()
@@ -89,7 +96,7 @@ def logout():
     if isinstance(sid, str):
         _ACTIVE_WEB_SESSIONS.pop(sid, None)
     session.clear()
-    flash('成功登出 Successfully log out.')
+    flash('已退出登录。')
     return redirect(url_for('index.index'))
 
 

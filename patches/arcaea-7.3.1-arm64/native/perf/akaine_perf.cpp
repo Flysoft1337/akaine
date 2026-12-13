@@ -3393,7 +3393,7 @@ bool patch_slot(Addr slot_addr, void* replacement, void** saved_orig,
     }
     if (saved_orig) *saved_orig = reinterpret_cast<void*>(cur);
     __atomic_store_n(reinterpret_cast<Addr*>(slot_addr), reinterpret_cast<Addr>(replacement), __ATOMIC_RELEASE);
-    if (page >= base + kRwVa && page + static_cast<Addr>(pg) <= base + kRelroEnd) {
+    if (kRelroEnd > kRelroStart && page >= base + kRelroStart && page + static_cast<Addr>(pg) <= base + kRelroEnd) {
         mprotect(reinterpret_cast<void*>(page), static_cast<size_t>(pg), PROT_READ);
     }
     return true;
@@ -3937,7 +3937,7 @@ bool patch_slot(Addr slot_addr, void* replacement, void** saved_orig, const char
     }
     if (saved_orig) *saved_orig = reinterpret_cast<void*>(cur);
     __atomic_store_n(reinterpret_cast<Addr*>(slot_addr), reinterpret_cast<Addr>(replacement), __ATOMIC_RELEASE);
-    if (kRelroEnd > kRwVa && page >= base + kRwVa && page + static_cast<Addr>(pg) <= base + kRelroEnd) {
+    if (kRelroEnd > kRelroStart && page >= base + kRelroStart && page + static_cast<Addr>(pg) <= base + kRelroEnd) {
         mprotect(reinterpret_cast<void*>(page), static_cast<size_t>(pg), PROT_READ);
     }
     return true;

@@ -71,6 +71,14 @@ rating real default 0,
 score_v2 real default 0,
 primary key(user_id, song_id, difficulty)
 );
+create table if not exists best_pass_score(
+    user_id integer, song_id text, difficulty integer, score integer not null,
+    primary key(user_id, song_id, difficulty)
+);
+create trigger if not exists remove_pass_score after delete on best_score
+begin
+    delete from best_pass_score where user_id=old.user_id and song_id=old.song_id and difficulty=old.difficulty;
+end;
 create table if not exists user_char(user_id int,
 character_id int,
 level int,

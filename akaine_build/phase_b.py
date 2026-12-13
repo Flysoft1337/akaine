@@ -465,6 +465,7 @@ def _emit_perf_headers(
     mapping = {
         "kRxEnd": layout["rx_end"],
         "kRwVa": layout["rw_va"],
+        "kRelroStart": layout["relro_start"],
         "kRelroEnd": layout["relro_end"],
         "kVtDisplayLinkDirector": _resolve_va("perf.vt_display_link_director", lock),
         "kVtPackSelectionCell": _resolve_va("perf.vt_pack_selection_cell", lock),
@@ -478,7 +479,7 @@ def _emit_perf_headers(
         "kGotDeleteBuffers": _resolve_va("perf.got_gl_delete_buffers", lock),
         "kGotBufferSubData": _resolve_va("perf.got_gl_buffer_sub_data", lock),
     }
-    is_731 = 1 if int(layout["rw_va"]) == 0x1B19690 else 0
+    is_731 = 1 if int(layout["relro_start"]) == 0x1B19690 else 0
     lines = [
         "#pragma once",
         "#include <cstdint>",

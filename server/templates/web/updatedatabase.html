@@ -1,56 +1,21 @@
 {% extends 'base.html' %}
-{% block header %}
-<h1>{% block title %}Update databases{% endblock %}</h1>
-{% endblock %}
-
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('数据库维护') }}{% endblock %}
+{% block header %}<h1>{{ tr('数据库维护') }}</h1>{% endblock %}
 {% block content %}
-<form method="post" enctype="multipart/form-data">
-    <label for="name">Old database</label>
-    <input type="file" name="file">
-    <input type="submit" value="Submit">
-</form>
-<div class="content">
-    这里可以将旧版本的数据库同步到新版本的数据库，并刷新用户拥有的全角色列表。<br />
-    可上传文件: arcaea_database.db<br />
-    新数据库不存在的数据会被添加，存在的重复数据也会被改变。<br /><br />
-    Here you can synchronize the old version of the database to the new version of the database and refresh the list of
-    full
-    characters owned by players.<br />
-    Uploadable files: arcaea_database.db<br />
-    Data that does not exist in the new database will be added and the existing duplicate data will also be changed.
+<div class="panels">
+{% call ui.panel(tr('导入旧数据库'), 'updatedatabase', tr('导入数据库'), tr('确认已备份数据库并继续导入？')) %}
+    <p class="hint">{{ tr('请选择原始数据库文件。新记录将被添加，已有记录可能被覆盖，并更新玩家的角色列表。') }}</p>
+    {{ ui.field('file') }}
+{% endcall %}
+{% call ui.panel(tr('刷新歌曲校验值'), 'updatedatabase/refreshsonghash', tr('刷新校验值'), '') %}
+    <p class="hint">{{ tr('歌曲文件更新后，重新计算歌曲目录下的文件校验值。') }}</p>
+{% endcall %}
+{% call ui.panel(tr('重新计算评分'), 'updatedatabase/refreshsongrating', tr('重算全部成绩'), tr('此操作影响全部玩家，确认继续？')) %}
+    <p class="hint">{{ tr('修改谱面定数后，重新计算全部成绩的评分。') }}</p>
+{% endcall %}
+{% call ui.panel(tr('刷新热更新缓存'), 'updatedatabase/refreshsbundle', tr('刷新缓存'), '') %}
+    <p class="hint">{{ tr('修改热更新文件后，重新加载资源清单和分卷信息。') }}</p>
+{% endcall %}
 </div>
-<br />
-<hr />
-<form action="/web/updatedatabase/refreshsonghash" method="post">
-    <div class="title">Refresh songs' hash</div>
-    <br />
-    <input type="submit" value="Refresh">
-
-    <div class="content">这里可以刷新储存在数据库中的songs文件夹下所有文件的Hash值。目的是应对歌曲谱面文件的更新。</div>
-    <div class="content">Here you can refresh the hash values of all the files stored in the songs folder in the
-        database. The purpose is to deal with the updating of songs' files.</div>
-</form>
-<br />
-<hr />
-<form action="/web/updatedatabase/refreshsongrating" method="post">
-    <div class="title">Refresh songs' rating</div>
-    <br />
-    <input type="submit" value="Refresh">
-
-    <div class="content">这里可以刷新数据库中所有成绩的评分。目的是应对歌曲谱面定数的更新。</div>
-    <div class="content">Here you can refresh the ratings of all scores in the database. The purpose is to deal
-        with the updating of songs' chart consts.</div>
-</form>
-<br />
-<hr />
-<form action="/web/updatedatabase/refreshsbundle" method="post">
-    <div class="title">Refresh content bundles</div>
-    <br />
-    <input type="submit" value="Refresh">
-
-    <div class="content">这里可以刷新储存在内存中的 bundle 文件夹下所有热更新文件的信息。目的是应对热更新文件的修改。</div>
-    <div class="content">Here you can refresh the information of all the files stored in the bundle folder in memory.
-        The purpose
-        is to deal with the updating of content bundles.</div>
-</form>
 {% endblock %}

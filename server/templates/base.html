@@ -1,23 +1,74 @@
 <!doctype html>
-<title>{% block title %}{% endblock %} - Arcaea Server</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<html lang="{{ admin_language() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ tr('管理后台') }}{% endblock %} · Arclight</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=3) }}">
+</head>
+<body class="{{ 'login' if not g.user else 'console' }}">
 <nav>
-    <h1>Arcaea Server</h1>
-    <ul>
-        {% if g.user %}
-        <li><span>{{ g.user['username'] }}</span>
-        <li><a href="{{ url_for('index.index') }}">Home</a>
-        <li><a href="{{ url_for('login.logout') }}">Log Out</a> {% else %}
-        <li><a href="{{ url_for('login.login') }}">Log In</a> {% endif %}
-    </ul>
+  <a class="brand" href="{{ url_for('index.index') if g.user else url_for('login.login') }}">
+    <svg width="36" height="36" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M2 35 20 3l4 7-14 25zm13 0 11-20 12 20h-8l-4-7-4 7z"/></svg>
+    Arclight
+  </a>
+  {% if g.user %}
+  <a href="{{ url_for('index.index') }}">{{ tr('管理首页') }}</a>
+  <a href="{{ url_for('index.all_player') }}">{{ tr('玩家列表') }}</a>
+  <a href="{{ url_for('login.logout') }}">{{ tr('退出登录') }}</a>
+  {% else %}<span>{{ tr('服务端   /   7.3.1') }}</span>{% endif %}
+  <select id="language" aria-label="{{ tr('语言') }}">
+    {% for code, label in admin_languages.items() %}
+    <option value="{{ code }}" {% if admin_language() == code %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
 </nav>
-<section class="content">
-    <header>
-        {% block header %}{% endblock %}
-    </header>
-    {% for message in get_flashed_messages() %}
-    <div class="flash">{{ message }}</div>
-    {% endfor %} {% block content %}{% endblock %}
-</section>
-
-<footer id="footer" class="footer">Made by Lost@2020-2022</footer>
+<script>
+document.getElementById('language').addEventListener('change', function () {
+  document.cookie = 'arclight_lang=' + this.value + '; Path=/web; Max-Age=31536000; SameSite=Lax'
+    + (location.protocol === 'https:' ? '; Secure' : '');
+  location.replace(location.pathname + location.search);
+});
+</script>
+<main class="content">
+  {% if g.user and request.endpoint != "index.index" %}<a class="back" href="{{ url_for('index.index') }}">{{ tr('← 返回管理首页') }}</a>{% endif %}
+  <header>{% block header %}{% endblock %}</header>
+  {% for message in get_flashed_messages() %}<div class="flash" role="status">{{ tr(message) }}</div>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<footer>{{ tr('Arclight 7.3.1   ·   原项目作者 Lost') }}</footer>
+{% if g.user %}
+<template id="filter">
+  <div class="filter">
+    <input type="search" aria-label="{{ tr('筛选当前列表') }}" placeholder="{{ tr('输入名称或编号筛选') }}">
+    <output aria-live="polite"></output>
+  </div>
+</template>
+<script>
+const list = document.querySelector('.records');
+if (list && list.children.length > 1) {
+  const filter = document.querySelector('#filter').content.firstElementChild.cloneNode(true);
+  const input = filter.querySelector('input');
+  const rows = Array.from(list.children, node => [node, node.textContent.toLowerCase()]);
+  function update() {
+    const query = input.value.trim().toLowerCase();
+    let visible = 0;
+    for (const [node, text] of rows) {
+      node.hidden = !text.includes(query);
+      if (!node.hidden) visible++;
+    }
+    filter.querySelector('output').textContent = query ? `{{ tr('匹配') }} ${visible} {{ tr('条，共') }} ${rows.length} {{ tr('条') }}` : `{{ tr('共') }} ${visible} {{ tr('条') }}`;
+  }
+  input.addEventListener('input', update);
+  list.before(filter);
+  update();
+}
+document.addEventListener('submit', event => {
+  const message = event.target.dataset.confirm;
+  if (message && !window.confirm(message)) event.preventDefault();
+});
+</script>
+{% endif %}
+</body>
+</html>

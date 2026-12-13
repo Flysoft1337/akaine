@@ -230,7 +230,8 @@ class SonglistParser:
         if song.get('world_unlock', False):
             x.world_songs.add(song['id'])
 
-        if song['purchase'] == '':
+        if song['purchase'] == '' and (
+                Config.CLIENT_7_3_ENABLED is not True or song.get('world_unlock', False)):
             return None
 
         x.pack_info.setdefault(song['set'], set()).add(song['id'])

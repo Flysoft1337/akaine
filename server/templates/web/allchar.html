@@ -1,87 +1,19 @@
 {% extends 'base.html' %}
-{% block header %}
-<h1>{% block title %}All characters{% endblock %}</h1>
-{% endblock %}
-
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('角色列表') }}{% endblock %}
+{% block header %}<h1>{{ tr('角色列表') }}</h1>{% endblock %}
 {% block content %}
-{% if posts %}<br />
-{% for char in posts %}
-
-<div class="char-item">
-    <span>Id: </span>
-    <span class="char-id">{{char['character_id']}}</span>
-    <br />
-
-    <span>Name: </span>
-    <span class="char-name">{{char['name']}}</span>
-    <br />
-
-    <span>Max level: </span>
-    <span class="char-num">{{char['max_level']}}</span>
-    <br />
-
-    <span>Frag-level 1: </span>
-    <span class="char-num">{{char['frag1']}}</span>
-    <br />
-
-    <span>Prog-level 1: </span>
-    <span class="char-num">{{char['prog1']}}</span>
-    <br />
-
-    <span>Overdrive-level 1: </span>
-    <span class="char-num">{{char['overdrive1']}}</span>
-    <br />
-
-    <span>Frag-level 20: </span>
-    <span class="char-num">{{char['frag20']}}</span>
-    <br />
-
-    <span>Prog-level 20: </span>
-    <span class="char-num">{{char['prog20']}}</span>
-    <br />
-
-    <span>Overdrive-level 20: </span>
-    <span class="char-num">{{char['overdrive20']}}</span>
-    <br />
-
-    <span>Frag-level 30: </span>
-    <span class="char-num">{{char['frag30']}}</span>
-    <br />
-
-    <span>Prog-level 30: </span>
-    <span class="char-num">{{char['prog30']}}</span>
-    <br />
-
-    <span>Overdrive-level 30: </span>
-    <span class="char-num">{{char['overdrive30']}}</span>
-    <br />
-
-    <span>Skill id: </span>
-    <span class="char-num">{{char['skill_id']}}</span>
-    <br />
-
-    <span>Skill unlock level: </span>
-    <span class="char-num">{{char['skill_unlock_level']}}</span>
-    <br />
-
-    <span>Uncapped skill id: </span>
-    <span class="char-num">{{char['skill_id_uncap']}}</span>
-    <br />
-
-    <span>Is uncapped: </span>
-    <span class="char-num">{{char['is_uncapped']}}</span>
-    <br />
-
-
-
-
+<div class="records">
+{% for p in posts %}
+<article class="record">
+<h3>{{ p.name }} <small>{{ tr('编号') }} {{ p.character_id }}</small></h3>
+<p>{{ tr('等级上限') }} {{ p.max_level }} · {{ tr('已觉醒') if p.is_uncapped else tr('未觉醒') }}</p>
+<table><thead><tr><th>{{ tr('等级') }}</th><th>FRAG</th><th>STEP</th><th>OVER</th></tr></thead>
+<tbody>{% for n in [1,20,30] %}<tr><td>{{ n }}</td>
+{% for stat in ['frag','prog','overdrive'] %}<td>{{ p[stat ~ n] }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+<p>{{ tr('技能编号') }} {{ p.skill_id or tr('无') }} {{ tr('· 解锁等级') }} {{ p.skill_unlock_level }}</p>
+<small>{{ tr('觉醒技能编号') }} {{ p.skill_id_uncap or tr('无') }}</small>
+</article>
+{% else %}{% if not get_flashed_messages() %}<p class="hint">{{ tr('暂无记录。') }}</p>{% endif %}{% endfor %}
 </div>
-{% if not loop.last %}
-<br />
-<hr />
-<br />
-{% endif %}
-{% endfor %}
-
-{% endif %}
 {% endblock %}

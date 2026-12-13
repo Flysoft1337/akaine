@@ -1,0 +1,103 @@
+{% set types = {'single':tr('单曲'),'pack':tr('曲包'),'world_song':tr('世界模式歌曲'),'world_unlock':tr('世界模式场景'),'character':tr('角色'),'core':tr('角色核心'),'fragment':'Fragments','memory':'Memories','anni5tix':tr('五周年兑换券'),'pick_ticket':tr('自选券'),'course_banner':'Course banner'} %}
+{% set levels = ['Past','Present','Future','Beyond','Eternal'] %}
+{% set clears = ['Track Lost','Track Complete','Full Recall','Pure Memory','Easy Clear','Hard Clear'] %}
+{% set fields = {
+ 'name':tr('玩家名'),'user_code':tr('好友码'),'ticket':tr('Memories余额'),'pwd':tr('新密码'),'pwd2':tr('确认新密码'),
+ 'present_id':tr('奖励编号'),'description':tr('奖励说明'),'expire_ts':tr('过期时间'),'id':tr('角色编号'),'level':tr('等级上限'),
+ 'sid':tr('歌曲编号'),'sid_filter':tr('歌曲编号'),'name_en':tr('歌曲英文名'),'rating_pst':tr('Past定数'),'rating_prs':tr('Present定数'),
+ 'rating_ftr':tr('Future定数'),'rating_byd':tr('Beyond定数'),'rating_etr':tr('Eternal定数'),'item_id':tr('物品编号'),
+ 'amount':tr('物品数量'),'purchase_name':tr('商品名称'),'price':tr('售价'),'orig_price':tr('原价'),
+ 'discount_from':tr('折扣开始时间'),'discount_to':tr('折扣结束时间'),'code':tr('兑换码'),'code_optional':tr('指定兑换码（10 至 20 位）'),
+ 'redeem_amount':tr('随机生成数量（最多 1000 个）'),'file':tr('数据库文件（arcaea_database.db）')} %}
+
+{% macro panel(title, path, submit, warning='') %}
+<form method="post" class="panel" {% if path %}action="/web/{{ path }}"{% endif %}
+      {% if path == 'updatedatabase' %}enctype="multipart/form-data"{% endif %}
+      {% if warning %}data-confirm="{{ warning }}"{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+    <h2>{{ title }}</h2>
+    {{ caller() }}
+    <button type="submit">{{ submit }}</button>
+</form>
+{% endmacro %}
+
+{% macro field(key) %}
+{% set name = {'sid_filter':'sid','code_optional':'code'}.get(key,key) %}
+{% set kind = {'pwd':'password','pwd2':'password','discount_from':'datetime-local','discount_to':'datetime-local','expire_ts':'datetime-local','file':'file'}.get(name,'text') %}
+<label>{{ fields[key] }}
+<input name="{{ name }}" type="{{ kind }}"
+    {% if key not in ['name','user_code','ticket','level','sid_filter','price','orig_price','discount_from','discount_to','code_optional','redeem_amount'] %}required{% endif %}
+    {% if key == 'amount' %}value="1"{% endif %}
+    {% if kind == 'password' %}autocomplete="new-password"{% endif %}>
+</label>
+{% endmacro %}
+
+{% macro player_fields() %}
+<p class="hint">{{ tr('玩家名和好友码任选一项填写，优先使用好友码。') }}</p>
+<div class="pair">{{ field('name') }}{{ field('user_code') }}</div>
+{% endmacro %}
+
+{% macro skill(name,label) %}
+<label>{{ label }}
+<select name="{{ name }}"><option value="">{{ tr('保持不变') }}</option>
+{% for id in skill_ids %}<option value="{{ id }}">{{ tr('无技能') if id == 'No_skill' else id }}</option>{% endfor %}
+</select></label>
+{% endmacro %}
+
+{% macro kind(scope) %}
+<label>{{ tr('物品类型') }}<select name="type">
+{% for key,label in types.items() %}
+{% if (scope == 'redeem' and key != 'course_banner')
+   or (scope == 'present' and key not in ['pack','course_banner'])
+   or (scope in ['item','purchase'] and key in ['single','pack','world_song','character'])
+   or (scope == 'purchase' and key == 'core') %}
+<option value="{{ key }}">{{ label }}</option>
+{% endif %}
+{% endfor %}
+</select></label>
+{% endmacro %}
+
+{% macro choice(name,title,v1,a,v2,b) %}
+<fieldset><legend>{{ title }}</legend>
+<label><input type="radio" name="{{ name }}" value="{{ v1 }}" {% if name in ['redeem_type','is_available'] %}checked{% endif %} required> {{ a }}</label>
+<label><input type="radio" name="{{ name }}" value="{{ v2 }}"> {{ b }}</label></fieldset>
+{% endmacro %}
+
+{% macro access() %}{{ choice('method',tr('全部单曲与曲包'),'0',tr('解锁'),'1',tr('锁定')) }}{% endmacro %}
+
+{% macro difficulty(all=false) %}
+<label>{{ tr('谱面难度') }}<select name="difficulty">
+{% if all %}<option value="-1">{{ tr('全部难度') }}</option>{% endif %}
+{% for label in levels %}<option value="{{ loop.index0 }}">{{ label }}</option>{% endfor %}
+</select></label>
+{% endmacro %}
+
+{% macro contents(row) %}
+{% for item in row['items'] or [] %}
+<div class="line"><span>{{ types.get(item.type,item.type) }}</span><b>{{ item.item_id }}</b><span>× {{ item.amount }}</span></div>
+{% endfor %}
+{% endmacro %}
+
+{% macro score(p,ranked=false) %}
+<article class="record">
+<h3>{% if p.rank %}<small>{{ tr('第') }} {{ p.rank }} {{ tr('名') }}</small> {% endif %}
+{% if ranked %}{{ p.name }} <small>{{ tr('玩家编号') }} {{ p.user_id }}</small>
+{% else %}{{ p.song_id }} <small>{{ levels[p.difficulty|int] }}</small>{% endif %}</h3>
+<strong>{{ p.score }}</strong>　{{ clears[p.clear_type|int] }}
+{% if p.best_clear_type is defined %} {{ tr('· 最佳状态') }} {{ clears[p.best_clear_type|int] }}{% endif %}
+<p>Pure {{ p.perfect_count }} (Shiny {{ p.shiny_perfect_count }}) · Far {{ p.near_count }} · Lost {{ p.miss_count }}</p>
+<small>{% if p.rating is defined %}Play rating {{ p.rating }} · {% endif %}{{ p.time_played }}</small>
+</article>
+{% endmacro %}
+
+{% macro player(p) %}
+<article class="record">
+<h3>{{ p.name }} {% if p.ban_flag %}<small>{{ tr('已封禁') }}</small>{% endif %}</h3>
+<p>{{ tr('玩家编号') }} {{ p.user_id }}　{{ tr('好友码') }} {{ p.user_code }}</p>
+{% if p.rating_ptt is defined %}
+<p>Potential <strong>{{ '%.3f'|format(p.rating_ptt/100) }}</strong>　Memories {{ p.ticket }}</p>
+<small>{{ tr('注册于') }} {{ p.join_date }}</small>
+{% if p.song_id %}<h4>{{ tr('最近游玩') }}</h4>{{ score(p) }}{% endif %}
+{% endif %}
+</article>
+{% endmacro %}

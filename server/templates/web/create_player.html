@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block header %}<h1>{% block title %}{{ tr('创建玩家账号') }}{% endblock %}</h1>{% endblock %}
+{% block content %}
+<form method="post" class="panel">
+    <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+    <label for="username">{{ tr('用户名') }}</label>
+    <input id="username" name="username" value="{{ name }}" required pattern="[A-Za-z0-9]{3,16}"
+           maxlength="16" placeholder="{{ tr('3 至 16 位英文字母或数字') }}" autocomplete="off" autofocus>
+    <label for="password">{{ tr('登录密码') }}</label>
+    <input id="password" name="password" type="password" required minlength="8" maxlength="32"
+           placeholder="{{ tr('8 至 32 位，首尾不能有空格') }}" autocomplete="new-password">
+    <label for="confirm">{{ tr('确认密码') }}</label>
+    <input id="confirm" name="confirm" type="password" required minlength="8" maxlength="32" autocomplete="new-password">
+    <input type="submit" value="{{ tr('创建账号') }}">
+</form>
+<p><a href="{{ url_for('index.all_player') }}">{{ tr('查看所有玩家') }}</a></p>
+{% endblock %}

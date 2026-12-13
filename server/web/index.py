@@ -6,15 +6,19 @@ from werkzeug.utils import secure_filename
 
 import web.system
 import web.webscore
+from core.account_provisioning import USERNAME_PATTERN, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH
+from core.constant import Constant
+from tools.create_user_cli import create_account
 from core.init import FileChecker
 from core.operation import (DeleteUserScore, RefreshAllScoreRating,
                             RefreshBundleCache, RefreshSongFileCache,
                             SaveUpdateScore, UnlockUserItem)
 from core.rank import RankList
-from core.ptt_v7 import BEST_COUNT
+from core.ptt_v7 import BEST_COUNT, best_potential, stored_potential
 from core.score import Potential
 from core.sql import Connect
 from core.user import User
+from web.i18n import tr
 from web.login import enforce_web_guard, login_required
 
 UPLOAD_FOLDER = 'database'
@@ -45,6 +49,31 @@ def index():
     return render_template('web/index.html')
 
 
+@bp.route('/create-player', methods=['GET', 'POST'])
+@login_required
+def create_player():
+    name = request.form.get('username', '').strip()
+    if request.method == 'POST':
+        password = request.form.get('password', '')
+        if not USERNAME_PATTERN.fullmatch(name):
+            flash('用户名限 3 至 16 位英文字母或数字。')
+        elif not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH or password != password.strip():
+            flash('密码限 8 至 32 位，首尾不能有空格。')
+        elif password != request.form.get('confirm'):
+            flash('两次输入的密码不一致。')
+        else:
+            try:
+                player = create_account(Constant.SQLITE_DATABASE_PATH, name, password)
+            except ValueError as error:
+                if str(error) != 'username already exists':
+                    raise
+                flash('用户名已被使用，请换一个。')
+            else:
+                flash(tr('已创建玩家 {name}，好友码 {code}。').format(name=name, code=player['user_code']))
+                return redirect(url_for('index.create_player'), code=303)
+    return render_template('web/create_player.html', name=name)
+
+
 @bp.route('/singleplayer', methods=['POST', 'GET'])
 @login_required
 def single_player_score():
@@ -68,12 +97,12 @@ def single_player_score():
                     user_id = user_id[0]
                     posts = web.webscore.get_user_score(c, user_id)
                     if not posts:
-                        error = '无成绩 No score.'
+                        error = '暂无成绩。'
                 else:
-                    error = '玩家不存在 The player does not exist.'
+                    error = '玩家不存在'
 
         else:
-            error = '输入为空 Null Input.'
+            error = '请填写查询条件。'
 
         if error:
             flash(error)
@@ -111,14 +140,14 @@ def single_player_ptt():
                     p = Potential(c, u)
                     recent = p.recent_30_to_dict_list()
                     if not posts:
-                        error = '无成绩 No score.'
+                        error = '暂无成绩。'
                     else:
-                        bestptt = p.value
+                        bestptt = stored_potential(p.value) / 100
                 else:
-                    error = '玩家不存在 The player does not exist.'
+                    error = '玩家不存在'
 
         else:
-            error = '输入为空 Null Input.'
+            error = '请填写查询条件。'
 
         if error:
             flash(error)
@@ -171,7 +200,7 @@ def all_player():
                               'ban_flag': ban_flag
                               })
         else:
-            error = '没有玩家数据 No player data.'
+            error = '没有玩家数据'
 
     if error:
         flash(error)
@@ -208,7 +237,7 @@ def all_song():
                     'rating_etr': defnum(i[6])
                 })
         else:
-            error = '没有谱面数据 No song data.'
+            error = '没有谱面数据'
 
     if error:
         flash(error)
@@ -246,7 +275,7 @@ def single_chart_top():
                     i['time_played'] = time.strftime('%Y-%m-%d %H:%M:%S',
                                                      time.localtime(i['time_played']))
             else:
-                error = '查询为空 No song.'
+                error = '没有找到匹配的歌曲。'
 
         if not error:
             return render_template('web/singlecharttop.html', posts=posts, song_name_en=x[1], song_id=x[0], difficulty=difficulty)
@@ -268,25 +297,25 @@ def update_database():
     error = None
     if request.method == 'POST':
         if 'file' not in request.files:
-            flash('无文件 No file part.')
+            flash('请选择要上传的文件。')
             return redirect(request.url)
         file = request.files['file']
         if file.filename == '':
-            flash('未选择文件 No selected file.')
+            flash('未选择文件')
             return redirect(request.url)
 
         if file and allowed_file(file.filename) and file.filename in ['arcaea_database.db']:
             filename = 'old_' + secure_filename(file.filename)
             file.save(os.path.join(UPLOAD_FOLDER, filename))
-            flash('上传成功 Success upload.')
+            flash('上传成功')
             try:
                 FileChecker.update_database(
                     os.path.join(UPLOAD_FOLDER, filename))
-                flash('数据更新成功 Success update data.')
+                flash('数据更新成功')
             except:
-                flash('数据更新失败 Cannot update data.')
+                flash('数据更新失败')
         else:
-            error = '上传失败 Upload error.'
+            error = '上传失败'
 
         if error:
             flash(error)
@@ -300,9 +329,9 @@ def update_song_hash():
     # 更新数据库内谱面文件hash值
     try:
         RefreshSongFileCache().run()
-        flash('数据刷新成功 Success refresh data.')
+        flash('数据刷新成功')
     except:
-        flash('Something error!')
+        flash('操作失败，请检查输入。')
     return render_template('web/updatedatabase.html')
 
 
@@ -312,9 +341,9 @@ def update_content_bundle():
     # 更新 bundle
     try:
         RefreshBundleCache().run()
-        flash('数据刷新成功 Success refresh data.')
+        flash('数据刷新成功')
     except:
-        flash('Something error!')
+        flash('操作失败，请检查输入。')
     return render_template('web/updatedatabase.html')
 
 
@@ -323,7 +352,7 @@ def update_content_bundle():
 def update_song_rating():
     # 更新所有分数的rating
     RefreshAllScoreRating().run()
-    flash('数据刷新成功 Success refresh data.')
+    flash('数据刷新成功')
     return render_template('web/updatedatabase.html')
 
 
@@ -368,9 +397,9 @@ def add_song():
         if c.fetchone() == (0,):
             c.execute('''insert into chart values(:a,:b,:c,:d,:e,:f,:g)''', {
                 'a': song_id, 'b': name_en, 'c': rating_pst, 'd': rating_prs, 'e': rating_ftr, 'f': rating_byd, 'g': rating_etr})
-            flash('歌曲添加成功 Successfully add the song.')
+            flash('歌曲添加成功')
         else:
-            error = '歌曲已存在 The song exists.'
+            error = '歌曲已存在'
 
     if error:
         flash(error)
@@ -390,9 +419,9 @@ def delete_song():
             '''select exists(select * from chart where song_id=:a)''', {'a': song_id})
         if c.fetchone() == (1,):
             c.execute('''delete from chart where song_id=:a''', {'a': song_id})
-            flash('歌曲删除成功 Successfully delete the song.')
+            flash('歌曲删除成功')
         else:
-            error = "歌曲不存在 The song doesn't exist."
+            error = '歌曲不存在'
 
     if error:
         flash(error)
@@ -430,7 +459,7 @@ def all_character():
                               'is_uncapped': i[17] == 1
                               })
         else:
-            error = '没有角色数据 No character data.'
+            error = '没有角色数据'
 
     if error:
         flash(error)
@@ -458,14 +487,14 @@ def edit_char():
     try:
         character_id = int(request.form['id'])
         level = request.form['level']
-        skill_id = request.form['skill_id']
-        skill_id_uncap = request.form['skill_id_uncap']
+        skill_id = request.form['skill_id'] or None
+        skill_id_uncap = request.form['skill_id_uncap'] or None
         if level:
             level = int(level)
         else:
             level = None
     except:
-        error = '数据错误 Wrong data.'
+        error = '输入的数据格式有误。'
         flash(error)
         return redirect(url_for('index.change_character'))
 
@@ -474,7 +503,7 @@ def edit_char():
             '''select exists(select * from character where character_id=:a)''', {'a': character_id})
         if c.fetchone() == (1,):
             if level is None and skill_id is None and skill_id_uncap is None:
-                error = '无修改 No change.'
+                error = '没有需要修改的内容。'
             else:
                 sql = '''update character set '''
                 sql_dict = {'character_id': character_id}
@@ -497,9 +526,9 @@ def edit_char():
                 sql = sql[:-2]
                 sql += ' where character_id = :character_id'
                 c.execute(sql, sql_dict)
-                flash('角色修改成功 Successfully edit the character.')
+                flash('角色修改成功')
         else:
-            error = '角色不存在 The character does not exist.'
+            error = '角色不存在'
 
     if error:
         flash(error)
@@ -514,7 +543,7 @@ def update_character():
     with Connect() as c:
         web.system.update_user_char(c)
 
-    flash('数据更新成功 Success update data.')
+    flash('数据更新成功')
     return redirect(url_for('index.change_character'))
 
 
@@ -542,7 +571,7 @@ def edit_user():
         else:
             ticket = None
     except:
-        error = '数据错误 Wrong data.'
+        error = '输入的数据格式有误。'
         flash(error)
         return redirect(url_for('index.change_user'))
 
@@ -552,12 +581,12 @@ def edit_user():
         if 'name' not in request.form and 'user_code' not in request.form:
             flag = False
             if not ticket:
-                error = '无修改 No change.'
+                error = '没有需要修改的内容。'
             else:
                 sql = '''update user set ticket = :ticket'''
                 sql_dict = {'ticket': ticket}
                 c.execute(sql, sql_dict)
-                flash("全部用户信息修改成功 Successfully edit all the users' information.")
+                flash('全部用户信息修改成功')
 
         else:
             name = request.form['name']
@@ -579,19 +608,19 @@ def edit_user():
                 user_id = user_id[0]
 
                 if not ticket:
-                    error = '无修改 No change.'
+                    error = '没有需要修改的内容。'
                 else:
                     sql = '''update user set ticket = :ticket where user_id = :user_id'''
                     sql_dict = {'ticket': ticket, 'user_id': user_id}
                     c.execute(sql, sql_dict)
-                    flash('用户信息修改成功 Successfully edit the user information.')
+                    flash('用户信息修改成功')
 
             else:
-                error = '玩家不存在 The player does not exist.'
+                error = '玩家不存在'
 
         else:
             if flag:
-                error = '输入为空 Null Input.'
+                error = '请填写查询条件。'
 
     if error:
         flash(error)
@@ -619,7 +648,7 @@ def edit_user_purchase():
     try:
         method = request.form['method']
     except:
-        flash('输入为空 Null Input.')
+        flash('请填写查询条件。')
         return redirect(url_for('index.change_user_purchase'))
 
     with Connect() as c:
@@ -633,7 +662,7 @@ def edit_user_purchase():
                 c.execute(
                     '''delete from user_item where type in ('pack', 'single')''')
 
-            flash("全部用户购买信息修改成功 Successfully edit all the users' purchase information.")
+            flash('全部用户购买信息修改成功')
 
         else:
             name = request.form['name']
@@ -660,14 +689,14 @@ def edit_user_purchase():
                 else:
                     c.execute('''delete from user_item where type in ('pack', 'single') and user_id = :user_id''', {
                         'user_id': user_id})
-                flash('用户购买信息修改成功 Successfully edit the user purchase information.')
+                flash('用户购买信息修改成功')
 
             else:
-                error = '玩家不存在 The player does not exist.'
+                error = '玩家不存在'
 
         else:
             if flag:
-                error = '输入为空 Null Input.'
+                error = '请填写查询条件。'
 
     if error:
         flash(error)
@@ -683,7 +712,7 @@ def all_item():
     error = None
     posts = web.system.get_all_item()
     if not posts:
-        error = '没有物品数据 No item data.'
+        error = '没有物品数据'
 
     if error:
         flash(error)
@@ -712,7 +741,7 @@ def change_item():
                 is_available = 0
 
         except:
-            error = '数据错误 Wrong data.'
+            error = '输入的数据格式有误。'
             flash(error)
             return redirect(url_for('index.change_item'))
 
@@ -722,9 +751,9 @@ def change_item():
             if c.fetchone() == (0,):
                 c.execute('''insert into item values(?,?,?)''',
                           (item_id, item_type, is_available))
-                flash('物品添加成功 Successfully add the item.')
+                flash('物品添加成功')
             else:
-                error = '物品已存在 The item exists.'
+                error = '物品已存在'
 
         if error:
             flash(error)
@@ -742,7 +771,7 @@ def change_item_delete():
         item_id = request.form['item_id']
         item_type = request.form['type']
     except:
-        error = '数据错误 Wrong data.'
+        error = '输入的数据格式有误。'
         flash(error)
         return redirect(url_for('index.change_item'))
 
@@ -752,9 +781,9 @@ def change_item_delete():
         if c.fetchone() == (1,):
             c.execute('''delete from item where item_id=? and type=?''',
                       (item_id, item_type))
-            flash('物品删除成功 Successfully delete the item.')
+            flash('物品删除成功')
         else:
-            error = '物品不存在 The item does not exist.'
+            error = '物品不存在'
 
     if error:
         flash(error)
@@ -770,7 +799,7 @@ def all_purchase():
     error = None
     posts = web.system.get_all_purchase()
     if not posts:
-        error = '没有购买数据 No purchase data.'
+        error = '没有购买数据'
 
     if error:
         flash(error)
@@ -817,7 +846,7 @@ def change_purchase():
                 discount_reason = ''
 
         except:
-            error = '数据错误 Wrong data.'
+            error = '输入的数据格式有误。'
             flash(error)
             return redirect(url_for('index.change_purchase'))
 
@@ -828,9 +857,9 @@ def change_purchase():
                 c.execute('''insert into purchase values(?,?,?,?,?,?)''',
                           (purchase_name, price, orig_price, discount_from, discount_to, discount_reason))
 
-                flash('购买项目添加成功 Successfully add the purchase.')
+                flash('购买项目添加成功')
             else:
-                error = '购买项目已存在 The purchase exists.'
+                error = '购买项目已存在'
 
         if error:
             flash(error)
@@ -847,7 +876,7 @@ def change_purchase_delete():
     try:
         purchase_name = request.form['purchase_name']
     except:
-        error = '数据错误 Wrong data.'
+        error = '输入的数据格式有误。'
         flash(error)
         return redirect(url_for('index.change_purchase'))
 
@@ -859,9 +888,9 @@ def change_purchase_delete():
                       (purchase_name,))
             c.execute('''delete from purchase_item where purchase_name=?''',
                       (purchase_name,))
-            flash('购买信息删除成功 Successfully delete the purchase.')
+            flash('购买信息删除成功')
         else:
-            error = '购买信息不存在 The purchase does not exist.'
+            error = '购买信息不存在'
 
     if error:
         flash(error)
@@ -882,7 +911,7 @@ def change_purchase_item():
             item_type = request.form['type']
             amount = int(request.form['amount'])
         except:
-            error = '数据错误 Wrong data.'
+            error = '输入的数据格式有误。'
             flash(error)
             return redirect(url_for('index.change_purchase_item'))
 
@@ -898,13 +927,13 @@ def change_purchase_item():
                     if c.fetchone() == (1,):
                         c.execute('''insert into purchase_item values(?,?,?,?)''',
                                   (purchase_name, item_id, item_type, amount))
-                        flash('''购买项目的物品添加成功 Successfully add the purchase's item.''')
+                        flash('商品中的物品添加成功')
                     else:
-                        error = '''物品不存在 The item does not exist.'''
+                        error = '物品不存在'
                 else:
-                    error = '''购买项目不存在 The purchase does not exist.'''
+                    error = '购买项目不存在'
             else:
-                error = '''购买项目的物品已存在 The purchase's item exists.'''
+                error = '商品中的物品已存在'
 
         if error:
             flash(error)
@@ -923,7 +952,7 @@ def change_purchase_item_delete():
         item_id = request.form['item_id']
         item_type = request.form['type']
     except:
-        error = '数据错误 Wrong data.'
+        error = '输入的数据格式有误。'
         flash(error)
         return redirect(url_for('index.change_purchase_item'))
 
@@ -934,9 +963,9 @@ def change_purchase_item_delete():
             c.execute('''delete from purchase_item where purchase_name=? and item_id=? and type=?''',
                       (purchase_name, item_id, item_type))
 
-            flash('''购买项目的物品删除成功 Successfully delete the purchase's item.''')
+            flash('商品中的物品删除成功')
         else:
-            error = '''购买项目的物品不存在 The purchase's item does not exist.'''
+            error = '商品中的物品不存在'
 
     if error:
         flash(error)
@@ -963,7 +992,7 @@ def update_user_save():
         if 'name' not in request.form and 'user_code' not in request.form:
             flag = False
             SaveUpdateScore().run()
-            flash("全部用户存档同步成功 Successfully update all users' saves.")
+            flash('全部用户存档同步成功')
 
         else:
             name = request.form['name']
@@ -985,14 +1014,14 @@ def update_user_save():
                 user = User()
                 user.user_id = user_id
                 SaveUpdateScore(user).run()
-                flash("用户存档同步成功 Successfully update the user's saves.")
+                flash('用户存档同步成功')
 
             else:
-                error = '玩家不存在 The player does not exist.'
+                error = '玩家不存在'
 
         else:
             if flag:
-                error = '输入为空 Null Input.'
+                error = '请填写查询条件。'
 
     if error:
         flash(error)
@@ -1027,7 +1056,7 @@ def all_present():
                               'description': i[2]
                               })
         else:
-            error = '没有奖励数据 No present data.'
+            error = '没有奖励数据'
 
     if error:
         flash(error)
@@ -1062,7 +1091,7 @@ def add_present():
         expire_ts = int(time.mktime(time.strptime(
             expire_ts, "%Y-%m-%dT%H:%M"))) * 1000
     except:
-        flash('数据错误 Wrong data.')
+        flash('输入的数据格式有误。')
         return redirect(url_for('index.change_present'))
 
     if len(present_id) >= 256:
@@ -1108,14 +1137,14 @@ def deliver_present():
 
     with Connect() as c:
         if not web.system.is_present_available(c, present_id):
-            flash("奖励不存在 The present does not exist.")
+            flash('奖励不存在')
             return render_template('web/deliverpresent.html')
 
         # 全修改
         if 'name' not in request.form and 'user_code' not in request.form:
             flag = False
             web.system.deliver_all_user_present(c, present_id)
-            flash("全部用户奖励分发成功 Successfully deliver the present to all users.")
+            flash('全部用户奖励分发成功')
         else:
             name = request.form['name']
             user_code = request.form['user_code']
@@ -1133,14 +1162,14 @@ def deliver_present():
             if user_id:
                 user_id = user_id[0]
                 web.system.deliver_one_user_present(c, present_id, user_id)
-                flash("用户奖励分发成功 Successfully deliver the present to the user.")
+                flash('用户奖励分发成功')
 
             else:
-                error = '玩家不存在 The player does not exist.'
+                error = '玩家不存在'
 
         else:
             if flag:
-                error = '输入为空 Null Input.'
+                error = '请填写查询条件。'
 
     if error:
         flash(error)
@@ -1174,7 +1203,7 @@ def all_redeem():
                               'type': i[1]
                               })
         else:
-            error = '没有兑换码数据 No redeem code data.'
+            error = '没有兑换码数据'
 
     if error:
         flash(error)
@@ -1209,28 +1238,28 @@ def add_redeem():
         if redeem_amount:
             redeem_amount = int(redeem_amount)
     except:
-        flash('数据错误 Wrong data.')
+        flash('输入的数据格式有误。')
         return redirect(url_for('index.change_redeem'))
 
     if code and not redeem_amount:
         if len(code) > 20 or len(code) < 10:
-            flash('兑换码长度不合适 Inappropriate length of redeem code.')
+            flash('兑换码长度应为 10 至 20 位。')
             return redirect(url_for('index.change_redeem'))
 
         message = web.system.add_one_redeem(
             code, redeem_type, item_id, item_type, item_amount)
     elif redeem_amount and not code:
         if redeem_amount <= 0 or redeem_amount > 1000:
-            flash('数量错误 Wrong amount.')
+            flash('生成数量应为 1 至 1000。')
             return redirect(url_for('index.change_redeem'))
 
         message = web.system.add_some_random_redeem(
             redeem_amount, redeem_type, item_id, item_type, item_amount)
     elif redeem_amount and code:
-        flash('只能使用一种添加方式 Only one add method can be used.')
+        flash('请在指定兑换码和随机生成之间选择一种。')
         return redirect(url_for('index.change_redeem'))
     else:
-        flash('空输入 Null input.')
+        flash('请填写必要信息。')
         return redirect(url_for('index.change_redeem'))
 
     if message:
@@ -1270,7 +1299,7 @@ def one_redeem(code):
                               'user_code': i[2]
                               })
         else:
-            error = '没有数据 No data.'
+            error = '没有数据'
 
     if error:
         flash(error)
@@ -1293,11 +1322,11 @@ def edit_userpwd():
     pwd = request.form['pwd']
     pwd2 = request.form['pwd2']
     if pwd != pwd2:
-        flash('两次输入的密码不一致 Entered passwords differ!')
+        flash('两次输入的密码不一致')
         return render_template('web/changeuserpwd.html')
     else:
         if len(pwd) < 8 or len(pwd) > 20:
-            flash('密码太长或太短 Password is too long or too short!')
+            flash('密码长度不符合要求。')
             return render_template('web/changeuserpwd.html')
 
     with Connect() as c:
@@ -1314,13 +1343,13 @@ def edit_userpwd():
             if user_id:
                 user_id = user_id[0]
                 web.system.change_userpwd(c, user_id, pwd)
-                flash('用户密码修改成功 Successfully edit the user information.')
+                flash('用户密码修改成功')
 
             else:
-                error = '玩家不存在 The player does not exist.'
+                error = '玩家不存在'
 
         else:
-            error = '输入为空 Null Input.'
+            error = '请填写查询条件。'
 
     if error:
         flash(error)
@@ -1353,13 +1382,13 @@ def ban_user():
             if user_id:
                 user_id = user_id[0]
                 web.system.ban_one_user(c, user_id)
-                flash('用户封禁成功 Successfully ban the user.')
+                flash('用户封禁成功')
 
             else:
-                error = '玩家不存在 The player does not exist.'
+                error = '玩家不存在'
 
         else:
-            error = '输入为空 Null Input.'
+            error = '请填写查询条件。'
 
     if error:
         flash(error)
@@ -1392,13 +1421,13 @@ def delete_user_score():
                           'a': user_id})
                 c.connection.commit()
                 DeleteUserScore().set_params(user_id=user_id).run()
-                flash("用户成绩删除成功 Successfully delete the user's scores.")
+                flash('用户成绩删除成功')
 
             else:
-                error = '玩家不存在 The player does not exist.'
+                error = '玩家不存在'
 
         else:
-            error = '输入为空 Null Input.'
+            error = '请填写查询条件。'
 
     if error:
         flash(error)
@@ -1426,7 +1455,7 @@ def delete_score():
     name = request.form['name']
     user_code = request.form['user_code']
 
-    error = 'Unknown error.'
+    error = '操作失败，请检查输入。'
     flag = [False, False, False]
     if song_id:
         flag[0] = True
@@ -1447,7 +1476,7 @@ def delete_score():
                 user_id = user_id[0]
                 flag[2] = True
             else:
-                flash('玩家不存在 The player does not exist.')
+                flash('玩家不存在')
                 return redirect(url_for('index.change_score'))
 
         if flag[0] or flag[1] or flag[2]:
@@ -1465,11 +1494,15 @@ def delete_score():
             if sql[-4:-1] == 'and':
                 sql = sql[:-4]
 
+            affected = c.execute(sql.replace('delete from', 'select distinct user_id from'), sql_dict).fetchall()
             c.execute(sql, sql_dict)
-            flash('成功删除成绩 Successfully delete the scores.')
+            for (uid,) in affected:
+                c.execute('update user set rating_ptt=? where user_id=?',
+                          (stored_potential(best_potential(c, uid)), uid))
+            flash('成功删除成绩')
             error = None
         else:
-            error = '输入为空 Null Input.'
+            error = '请填写查询条件。'
 
     if error:
         flash(error)

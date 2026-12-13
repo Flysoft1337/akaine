@@ -1,44 +1,15 @@
 {% extends 'base.html' %}
-{% block header %}
-<h1>{% block title %}Change user purchase information{% endblock %}</h1>
-{% endblock %}
-
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('编辑玩家购买记录') }}{% endblock %}
+{% block header %}<h1>{{ tr('编辑玩家购买记录') }}</h1>{% endblock %}
 {% block content %}
-<form action="/web/changeuserpurchase/edituser" method="post">
-    <div class="title">Edit the user</div>
-    <label for="name">Arcaea Username</label>
-    <input name="name" id="name">
-    or<br />
-    <label for="user_code">Arcaea User Code</label>
-    <input name="user_code" id="user_code">
-    <br />
-    <br />
-
-    <div>对所有单曲和曲包的操作 Operation to all singles and packs:
-        <br />
-        <br />
-        <label><input type="radio" name="method" value="0">解锁 Unlock</label>
-        <br />
-        <label><input type="radio" name="method" value="1">封绝 Lock</label>
-    </div>
-
-
-    <br />
-    <input type="submit" value="Execute">
-</form>
-<br />
-<hr />
-<form action="/web/changeuserpurchase/edituser" method="post">
-    <div class="title">Edit all the users</div>
-    <br />
-    <div>对所有单曲和曲包的操作 Operation to all singles and packs:
-        <br />
-        <br />
-        <label><input type="radio" name="method" value="0">解锁 Unlock</label>
-        <br />
-        <label><input type="radio" name="method" value="1">封绝 Lock</label>
-    </div>
-    <br />
-    <input type="submit" value="Execute">
-</form>
+<div class="panels">
+{% call ui.panel(tr('单个玩家'), 'changeuserpurchase/edituser', tr('应用修改'), '') %}
+    {{ ui.player_fields() }}
+    {{ ui.access() }}
+{% endcall %}
+{% call ui.panel(tr('全部玩家'), 'changeuserpurchase/edituser', tr('应用到全部玩家'), tr('此操作影响全部玩家，确认继续？')) %}
+    {{ ui.access() }}
+{% endcall %}
+</div>
 {% endblock %}

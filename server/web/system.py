@@ -112,11 +112,11 @@ def add_one_present(present_id, expire_ts, description, item_id, item_type, item
                     'a': present_id, 'b': expire_ts, 'c': description})
                 c.execute('''insert into present_item values(?,?,?,?)''',
                           (present_id, item_id, item_type, item_amount))
-                message = '添加成功 Successfully add it.'
+                message = '添加成功'
             else:
-                message = '物品不存在 The item does not exist.'
+                message = '物品不存在'
         else:
-            message = '奖励已存在 The present exists.'
+            message = '奖励已存在'
 
     return message
 
@@ -135,9 +135,9 @@ def delete_one_present(present_id):
                 'a': present_id})
             c.execute('''delete from present_item where present_id =:a''', {
                 'a': present_id})
-            message = '删除成功 Successfully delete it.'
+            message = '删除成功'
         else:
-            message = '奖励不存在 The present does not exist.'
+            message = '奖励不存在'
 
     return message
 
@@ -192,11 +192,11 @@ def add_one_redeem(code, redeem_type, item_id, item_type, item_amount):
                     'a': code, 'c': redeem_type})
                 c.execute('''insert into redeem_item values(?,?,?,?)''',
                           (code, item_id, item_type, item_amount))
-                message = '添加成功 Successfully add it.'
+                message = '添加成功'
             else:
-                message = '物品不存在 The item does not exist.'
+                message = '物品不存在'
         else:
-            message = '兑换码已存在 The redeem code exists.'
+            message = '兑换码已存在'
 
     return message
 
@@ -209,7 +209,7 @@ def add_some_random_redeem(amount, redeem_type, item_id, item_type, item_amount)
         c.execute(
             '''select exists(select * from item where item_id=? and type=?)''', (item_id, item_type))
         if c.fetchone() == (0,):
-            return '物品不存在 The item does not exist.'
+            return '物品不存在'
         i = 1
         while i <= amount:
             code = random_str()
@@ -222,7 +222,7 @@ def add_some_random_redeem(amount, redeem_type, item_id, item_type, item_amount)
                           (code, item_id, item_type, item_amount))
                 i += 1
 
-        message = '添加成功 Successfully add it.'
+        message = '添加成功'
 
     return message
 
@@ -240,9 +240,9 @@ def delete_one_redeem(code):
                 '''delete from user_redeem where code =:a''', {'a': code})
             c.execute(
                 '''delete from redeem_item where code =:a''', {'a': code})
-            message = '删除成功 Successfully delete it.'
+            message = '删除成功'
         else:
-            message = '兑换码不存在 The redeem code does not exist.'
+            message = '兑换码不存在'
 
     return message
 

@@ -1,36 +1,19 @@
 {% extends 'base.html' %}
-{% block header %}
-<h1>{% block title %}Change the purchases{% endblock %}</h1>
-{% endblock %}
-
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('编辑商品') }}{% endblock %}
+{% block header %}<h1>{{ tr('编辑商品') }}</h1>{% endblock %}
 {% block content %}
-<form action="/web/changepurchase" method="post">
-    <div class="title">Add the purchase</div>
-    <label for="purchase_name">Purchase name</label>
-    <input name="purchase_name" id="purchase_name" required>
-    <label for="price">Price</label>
-    <input name="price" id="price">
-    <label for="orig_price">Original price</label>
-    <input name="orig_price" id="orig_price">
-    <label for="discount_from">Discount from</label>
-    <input type="datetime-local" name="discount_from" id="discount_from">
-    <label for="discount_to">Discount to</label>
-    <input type="datetime-local" name="discount_to" id="discount_to">
-    <div>是否允许使用兑换券购买 Whether it is allowed to purchase with Anniversary 5 ticket:
-        <label><input type="radio" name="discount_reason" value="0">No</label>
-        <label><input type="radio" name="discount_reason" value="anni5tix">Yes</label>
-    </div>
-    <div class="content">时间填写是一个HTML5控件</div>
-    <div class="content">Time filling is an HTML5 control.</div>
-    <br />
-    <input type="submit" value="Add">
-</form>
-
-<form action="/web/changepurchase/delete" method="post">
-    <div class="title">Delete the purchase</div>
-    <label for="purchase_name">Purchase name</label>
-    <input name="purchase_name" id="purchase_name" required>
-    <br />
-    <input type="submit" value="Delete">
-</form>
+<div class="panels">
+{% call ui.panel(tr('添加商品'), 'changepurchase', tr('添加商品'), '') %}
+    {{ ui.field('purchase_name') }}
+    {{ ui.field('price') }}
+    {{ ui.field('orig_price') }}
+    {{ ui.field('discount_from') }}
+    {{ ui.field('discount_to') }}
+    {{ ui.choice('discount_reason',tr('允许使用五周年兑换券'),'0',tr('否'),'anni5tix',tr('是')) }}
+{% endcall %}
+{% call ui.panel(tr('删除商品'), 'changepurchase/delete', tr('删除商品'), tr('删除后无法撤销，确认继续？')) %}
+    {{ ui.field('purchase_name') }}
+{% endcall %}
+</div>
 {% endblock %}

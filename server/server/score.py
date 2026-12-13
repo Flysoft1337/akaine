@@ -173,7 +173,7 @@ def song_score_post(user_id):
             raise InputError('Invalid score.', 107)
         x.song.song_id = canonical_score_song_id(x.song.song_id)
         if x.song.song_id in APRIL_FOOLS_SONG_IDS:
-            x.user.select_user_one_column('rating_ptt', 0, int)
+            x.user.select_user_one_column('rating_ptt', 0, float)
             return success_return({
                 'user_rating': rating_ptt_for_app_version(
                     x.user.rating_ptt, request.headers.get('AppVersion')

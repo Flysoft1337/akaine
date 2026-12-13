@@ -1,65 +1,15 @@
 {% extends 'base.html' %}
-{% block header %}
-<h1>{% block title %}All purchases{% endblock %}</h1>
-{% endblock %}
-
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('商品列表') }}{% endblock %}
+{% block header %}<h1>{{ tr('商品列表') }}</h1>{% endblock %}
 {% block content %}
-{% if posts %}<br />
-{% for item in posts %}
-
-<div class="char-item">
-    <span>Name: </span>
-    <span class="name">{{item['purchase_name']}}</span>
-    <br />
-
-    <span>Price: </span>
-    <span class="char-num">{{item['price']}}</span>
-    <br />
-
-    <span>Original price: </span>
-    <span class="char-num">{{item['orig_price']}}</span>
-    <br />
-
-    <span>Discount from: </span>
-    <span class="char-num">{{item['discount_from']}}</span>
-    <br />
-
-    <span>Discount to: </span>
-    <span class="char-num">{{item['discount_to']}}</span>
-    <br />
-
-    <span>Whether it is allowed to purchase with exchange certificate: </span>
-    <span class="char-num">{{item['discount_reason']}}</span>
-    <br />
-    {% if item['items'] %}<br />
-    {% for x in item['items'] %}
-    <span>Item id: </span>
-    <span class="char-num">{{x['item_id']}}</span>
-    <br />
-
-    <span>Item type: </span>
-    <span class="char-num">{{x['type']}}</span>
-    <br />
-
-    <span>Amount: </span>
-    <span class="char-num">{{x['amount']}}</span>
-    <br />
-
-
-
-    {% if not loop.last %}
-    <br />
-    {% endif %}
-    {% endfor %}
-    {% endif %}
-
+<div class="records">
+{% for p in posts %}
+<article class="record"><h3>{{ p.purchase_name }}</h3>
+<p>{{ tr('售价') }} {{ p.price }} {{ tr('· 原价') }} {{ p.orig_price }}</p>
+<small>{{ tr('折扣开始') }} {{ p.discount_from or tr('未设置') }}<br>{{ tr('折扣结束') }} {{ p.discount_to or tr('未设置') }}</small>
+<p>{{ tr('五周年兑换券') }}{{ tr('可用') if p.discount_reason == 'Yes' else tr('不可用') }}</p>
+{{ ui.contents(p) }}</article>
+{% else %}{% if not get_flashed_messages() %}<p class="hint">{{ tr('暂无记录。') }}</p>{% endif %}{% endfor %}
 </div>
-{% if not loop.last %}
-<br />
-<hr />
-<br />
-{% endif %}
-{% endfor %}
-
-{% endif %}
 {% endblock %}

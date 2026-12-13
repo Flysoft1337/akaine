@@ -1,0 +1,134 @@
+* {box-sizing:border-box}
+html {background:#f1f2fa;padding:0}
+body {margin:0;max-width:none;background:none;color:#22263e;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;min-height:100svh;display:flex;flex-direction:column}
+h1,h2 {font-family:inherit;color:inherit;line-height:1.35}
+a {color:#5849a1;text-decoration:none}
+a:hover {color:#372379;text-decoration:underline}
+nav {display:flex;align-items:center;gap:26px;padding:17px max(5vw,calc(50vw - 570px));background:#222342;color:white;font-size:14px}
+nav a,nav a:hover {color:white}
+.brand {display:flex;gap:10px;align-items:center;font-size:24px;font-weight:650;letter-spacing:.5px;margin-right:auto}
+.brand:hover {text-decoration:none}
+.content {margin:36px auto;padding:32px;width:min(1140px,92vw);background:#fff;border-radius:18px;box-shadow:0 8px 36px #2025480a;overflow-wrap:anywhere;overflow-x:auto}
+.content>header {display:flex;align-items:center;gap:16px;flex-wrap:wrap;border:0;margin:0 0 24px}
+.content>header h1 {margin:0;font-size:26px}
+.content form {margin:0 0 20px;gap:7px}
+.content label {margin:0;font-size:14px;font-weight:600}
+.content input,.content textarea,select,button,.primary {font:inherit;border:1px solid #dcddeb;border-radius:9px;padding:10px 14px;color:inherit;background:#fafaff;max-width:100%;min-width:0;margin:0 0 10px}
+input:focus,textarea:focus,select:focus,button:focus-visible {outline:3px solid #7769cf30;border-color:#8372cc}
+input::placeholder {color:#83859c}
+button,input[type=submit],.primary {cursor:pointer}
+.content input[type=submit],.content button[type=submit],.primary {color:white;background:#5745a6;border:0;font-weight:600;margin:6px 0;padding:11px 21px}
+.content input[type=submit]:hover,.content button[type=submit]:hover,.primary:hover {color:white;background:#45338e;text-decoration:none}
+.content input.danger {background:#a02d49}
+.flash {padding:12px 16px;background:#edeafd;color:#45368c;border:0;border-radius:10px;margin:12px 0}
+footer {text-align:center;font-size:12px;color:#73758c;margin-top:auto;padding:18px}
+.groups {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(292px,100%),1fr));gap:18px;align-items:start}
+.groups section,#user-info {border:1px solid #e5e6f1;border-radius:14px;padding:17px}
+.groups h2 {margin:4px 10px 12px;font-size:18px}
+.groups a {display:flex;justify-content:space-between;padding:9px 10px;border-radius:7px;color:#41455e}
+.groups a:hover {background:#f0eefc;text-decoration:none}
+.groups span {color:#8172bc}
+#user-info {margin-bottom:14px}
+#user-info .name {color:#45368c;font-size:18px}
+#user-info .rank {font-size:13px;color:#626680;margin-left:10px}
+table {border-collapse:collapse;width:100%}
+th,td {padding:9px;border-bottom:1px solid #e4e6f1;text-align:left}
+.login {background:#24254c url('dusk.svg') 30% center/cover no-repeat}
+.login nav {background:none;padding:4vh 5vw}
+.login nav span,.eyebrow {font-size:12px;letter-spacing:2px;font-weight:600}
+.login .content {margin:auto 12vw auto auto;padding:clamp(30px,3.5vw,56px);width:min(440px,44vw);border-radius:24px;box-shadow:0 28px 96px #10122c45}
+.login .content>header {display:block;margin-bottom:30px}
+.eyebrow {color:#7061af;margin-bottom:10px}
+.login .content h1 {font-size:30px}
+.login form {margin:0;gap:8px}
+.login input {width:100%;height:48px}
+.login .flash {color:#922c4b;background:#ffeff3;font-size:14px}
+.password {position:relative}
+#password {padding-right:48px}
+#eye {position:absolute;right:2px;top:2px;background:transparent;display:grid;place-items:center;border:0;color:#686b84;height:44px}
+#eye[aria-pressed=false] .slash {display:none}
+.login button[type=submit] {height:50px;margin:10px 0 0;display:flex;justify-content:center;align-items:center;gap:12px}
+.login button span {font-size:21px}
+.login footer {margin:0;color:#e3def6}
+@media(max-width:760px){
+  nav {gap:12px;font-size:13px;flex-wrap:wrap}
+  .brand {font-size:20px;gap:5px}
+  .brand svg {width:27px}
+  .content {padding:20px;margin:20px auto}
+  .login {background-position:30% center}
+  .login .content {width:min(420px,90vw);margin:auto;padding:28px}
+  .login .content h1 {font-size:26px}
+  .content>header h1 {font-size:21px}
+  .login nav span {font-size:10px}
+}
+
+/* 管理页 */
+.console {background:linear-gradient(180deg,#e8e7fa,transparent 390px),#f4f5fb}
+.console nav {background:#24254c url('dusk.svg') center 38%/cover;box-shadow:inset 0 0 0 1000px #17163180}
+.console .content {padding:clamp(20px,3vw,40px);overflow:visible}
+.console h2 {font-size:18px;margin:22px 0 14px}
+.console h3 {margin:0;font-size:17px;line-height:1.5}
+.console h4 {margin:16px 0 6px}
+.console .back {font-size:14px;display:inline-block;margin-bottom:12px}
+.console .hint,.console small {font-size:13px;font-weight:400;color:#656782;line-height:1.7}
+.panels,.records {display:grid;gap:18px;align-items:start}
+.panels {grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
+.records {grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr))}
+.console .panel,.record {padding:22px;background:#fcfcff;border:1px solid #e1e2f0;border-radius:14px;min-width:0}
+.console .panel {gap:14px;margin:0}
+.console .panel h2 {margin:0 0 2px}
+.console .panel h2:before,.groups h2:before {content:"";display:inline-block;background:#8371ce;width:4px;height:16px;border-radius:4px;margin:0 10px -2px 0}
+.console .groups h2 {margin:4px 10px 12px}
+.console .panel p {margin:0}
+.console .panel label {display:block;min-width:0}
+.console .panel input:not([type=radio]):not([type=submit]),.console .panel select {display:block;margin:5px 0 0;width:100%;background:white;font-weight:400;height:45px}
+.console .panel input[type=file] {padding:8px}
+.console .panel select {cursor:pointer}
+.console .panel input[type=radio] {margin:0;accent-color:#5745a6}
+.console fieldset {padding:0;border:0;margin:0;min-width:0}
+.console legend {font-size:14px;font-weight:600;padding:0;margin-bottom:6px}
+.console fieldset label {display:inline-flex;align-items:center;gap:4px;margin-right:16px;font-weight:400}
+.console .panel button {align-self:start;margin:5px 0 0}
+.console .panel[data-confirm] {background:#fffcfb;border-color:#efdfdf}
+.console .panel[data-confirm] h2:before {background:#ba5772}
+.console .panel[data-confirm] button {background:#a33856}
+.console .panel[data-confirm] button:hover {background:#852340}
+.console .content>.panel {max-width:570px;margin-bottom:20px}
+.pair {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.record {background:white;font-variant-numeric:tabular-nums}
+.record p {margin:8px 0}
+.record strong {color:#534192;font-size:20px}
+.record .record {background:#f4f3fc;padding:14px;border:0}
+.record h3 small,.ratings span {display:inline-block;font-size:12px;color:#544297;background:#efecfd;padding:3px 8px;border-radius:6px}
+.ratings {display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.ratings span:nth-child(1) {background:#e2f4fb;color:#195573}
+.ratings span:nth-child(2) {background:#e1f5ea;color:#17654b}
+.line {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid #ebebf4}
+.line span {color:#60627b;font-size:14px}
+.record table {margin:12px 0;font-size:14px}
+.record td,.record th {padding:6px}
+@media(max-width:560px){
+  .console .panel,.record {padding:15px}
+  .pair {grid-template-columns:1fr}
+  .console nav {padding:14px 4vw;gap:10px}
+  .console .brand {font-size:17px}
+  .console .content {margin:16px auto;padding:16px}
+  .console .panel button {width:100%}
+}
+.filter {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 18px}
+.console .filter input {margin:0;width:min(100%,360px)}
+.filter output {color:#686b84;font-size:14px}
+.console .content>.panel label+input {margin-top:0}
+.console .panel input[type=submit] {margin-top:12px}
+.console .content>.panel:not(:has(h2)) {gap:6px}
+.console .content>.panel:not(:has(h2)) input+label {margin-top:10px}
+nav #language {width:auto;margin:0;padding:7px 9px;background:#252449;color:#fff;border:1px solid #ffffff60;font-size:14px}
+nav {flex-wrap:wrap}
+html:not([lang="zh-CN"]) .eyebrow {letter-spacing:1px}
+html:not([lang="zh-CN"]) .panel button {height:auto;white-space:normal}
+@media(max-width:640px){
+  .login nav span {display:none}
+  .console nav .brand {width:55%}
+  .console nav #language {order:-1}
+  .console nav .brand {order:-2}
+}

@@ -1,24 +1,13 @@
 {% extends 'base.html' %}
-{% block header %}
-<h1>{% block title %}Change user password{% endblock %}</h1>
-{% endblock %}
-
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('修改玩家密码') }}{% endblock %}
+{% block header %}<h1>{{ tr('修改玩家密码') }}</h1>{% endblock %}
 {% block content %}
-<form action="/web/changeuserpwd" method="post">
-    <div class="title">Edit the user's password</div>
-    <label for="name">Arcaea Username</label>
-    <input name="name" id="name">
-    or<br />
-    <label for="user_code">Arcaea User Code</label>
-    <input name="user_code" id="user_code">
-    <br />
-    <br />
-
-    <label for="pwd">Password</label>
-    <input type="password" name="pwd" id="pwd" required>
-    <label for="pwd2">Enter again</label>
-    <input type="password" name="pwd2" id="pwd2" required>
-    
-    <input type="submit" value="Edit">
-</form>
+<div class="panels">
+{% call ui.panel(tr('重置密码'), 'changeuserpwd', tr('重置密码'), tr('确认修改该玩家的密码？')) %}
+    {{ ui.player_fields() }}
+    {{ ui.field('pwd') }}
+    {{ ui.field('pwd2') }}
+{% endcall %}
+</div>
 {% endblock %}

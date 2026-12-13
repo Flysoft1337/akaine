@@ -36,19 +36,19 @@ def _tcp_aes_key() -> bytes:
     return hashlib.sha256(secret.encode('utf-8')).digest()[:16]
 
 
-def _wire_rating_ptt(rating_ptt: int) -> int:
+def _wire_rating_ptt(rating_ptt: float) -> int:
     '''Scale canonical 100x SQLite rating_ptt to 1000x for Arcaea 7.3.1 Link Play UI.'''
-    val = max(0, int(rating_ptt or 0))
+    val = max(0, rating_ptt or 0)
     if getattr(Config, 'CLIENT_7_3_ENABLED', False):
-        val *= 10
-    return min(val, 0xffff)
+        val = round(val * 10)
+    return min(int(val), 0xffff)
 
 
-def _match_rating_ptt_from_wire(wire_ptt: int) -> int:
+def _match_rating_ptt_from_wire(wire_ptt: int) -> float:
     '''Normalize wire rating_ptt back to canonical 100x scale for MatchStore comparisons.'''
     val = max(0, int(wire_ptt or 0))
     if getattr(Config, 'CLIENT_7_3_ENABLED', False):
-        return val // 10
+        return val / 10
     return val
 
 

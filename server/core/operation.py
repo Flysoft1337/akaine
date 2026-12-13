@@ -54,13 +54,18 @@ class RefreshAllScoreRating(BaseOperation):
                     if i[j+1] is not None and i[j+1] > 0:
                         defnum = float(i[j+1]) / 10
 
-                    c.execute('''select user_id, score, shiny_perfect_count, perfect_count, near_count, miss_count from best_score where song_id=:a and difficulty=:b''', {
+                    c.execute('''select user_id, score, shiny_perfect_count, perfect_count, near_count, miss_count, clear_type,
+                        (select score from best_pass_score p where p.user_id=best_score.user_id
+                         and p.song_id=best_score.song_id and p.difficulty=best_score.difficulty)
+                        from best_score where song_id=:a and difficulty=:b''', {
                               'a': i[0], 'b': j})
                     y = c.fetchall()
                     values = []
                     where_values = []
                     for k in y:
-                        ptt = Score.calculate_rating(defnum, k[1])
+                        ptt = Score.calculate_rating(defnum, k[1], k[6])
+                        if k[7] is not None:
+                            ptt = max(ptt, Score.calculate_rating(defnum, k[7], 1))
                         ptt = max(ptt, 0)
                         score_v2 = Score.calculate_score_v2(
                             defnum, k[2], k[3], k[4], k[5])
@@ -86,13 +91,13 @@ class RefreshAllScoreRating(BaseOperation):
                 where_values = []
                 user_id = i[0]
                 c.execute(
-                    '''select r_index, song_id, difficulty, score from recent30 where user_id = ?''', (user_id,))
+                    '''select r_index, song_id, difficulty, score, clear_type from recent30 where user_id = ?''', (user_id,))
                 for j in c.fetchall():
                     if j[1] in song_defum:
                         defnum = song_defum[j[1]][j[2]]
                     else:
                         defnum = -10
-                    ptt = Score.calculate_rating(defnum, j[3])
+                    ptt = Score.calculate_rating(defnum, j[3], j[4])
                     ptt = max(ptt, 0)
 
                     values.append((ptt,))
@@ -192,20 +197,17 @@ class SaveUpdateScore(BaseOperation):
                 if i['song_id'] in song_chart_const:
                     defnum = song_chart_const[i['song_id']
                                               ][i['difficulty']] / 10
-                    rating = Score.calculate_rating(defnum, i['score'])
+                    rating = Score.calculate_rating(defnum, i['score'], i.get('clear_type', 0))
                     rating = max(rating, 0)
 
                     score_v2 = Score.calculate_score_v2(
                         defnum, i['shiny_perfect_count'], i['perfect_count'], i['near_count'], i['miss_count'])
 
-                y = f'{i["song_id"]}{i["difficulty"]}'
-                if y in clear_state:
-                    clear_type = clear_state[y]
-                else:
-                    clear_type = 0
+                clear_type = i.get('clear_type', 0)
+                lamp = clear_state.get(f'{i["song_id"]}{i["difficulty"]}', clear_type)
 
                 new_scores.append((self.user.user_id, i['song_id'], i['difficulty'], i['score'], i['shiny_perfect_count'], i['perfect_count'],
-                                   i['near_count'], i['miss_count'], i['health'], i['modifier'], i['time_played'], clear_type, clear_type, rating, score_v2))
+                                   i['near_count'], i['miss_count'], i['health'], i['modifier'], i['time_played'], lamp, clear_type, rating, score_v2))
 
             c.executemany(
                 '''insert or replace into best_score values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', new_scores)
@@ -235,20 +237,17 @@ class SaveUpdateScore(BaseOperation):
                     if i['song_id'] in song_chart_const:
                         defnum = song_chart_const[i['song_id']
                                                   ][i['difficulty']] / 10
-                        rating = Score.calculate_rating(defnum, i['score'])
+                        rating = Score.calculate_rating(defnum, i['score'], i.get('clear_type', 0))
                         rating = max(rating, 0)
 
                         score_v2 = Score.calculate_score_v2(
                             defnum, i['shiny_perfect_count'], i['perfect_count'], i['near_count'], i['miss_count'])
 
-                    y = f'{i["song_id"]}{i["difficulty"]}'
-                    if y in clear_state:
-                        clear_type = clear_state[y]
-                    else:
-                        clear_type = 0
+                    clear_type = i.get('clear_type', 0)
+                    lamp = clear_state.get(f'{i["song_id"]}{i["difficulty"]}', clear_type)
 
                     new_scores.append((user.user_id, i['song_id'], i['difficulty'], i['score'], i['shiny_perfect_count'], i['perfect_count'],
-                                       i['near_count'], i['miss_count'], i['health'], i['modifier'], i['time_played'], clear_type, clear_type, rating, score_v2))
+                                       i['near_count'], i['miss_count'], i['health'], i['modifier'], i['time_played'], lamp, clear_type, rating, score_v2))
 
                 c.executemany(
                     '''insert or replace into best_score values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', new_scores)

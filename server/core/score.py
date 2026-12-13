@@ -17,10 +17,10 @@ from .util import get_today_timestamp, md5
 from .world import BeyondWorldPlay, BreachedWorldPlay, WorldPlay
 
 
-def rating_ptt_for_app_version(rating_ptt: int, app_version: str = None) -> int:
+def rating_ptt_for_app_version(rating_ptt: float, app_version: str = None) -> int:
     if uses_current_contract(app_version) and rating_ptt >= 0:
-        return rating_ptt * 10
-    return rating_ptt
+        return round(rating_ptt * 10)
+    return int(rating_ptt)
 
 
 class Score:
@@ -118,7 +118,7 @@ class Score:
         return True
 
     @staticmethod
-    def calculate_rating(defnum: float, score: int) -> float:
+    def calculate_rating(defnum: float, score: int, clear_type: int) -> float:
         '''计算rating，谱面定数小于等于0视为Unrank，返回值会为-1，这里的defnum = Chart const'''
         if not defnum or defnum <= 0:
             # 谱面没定数或者定数小于等于0被视作Unrank
@@ -128,11 +128,11 @@ class Score:
             ptt = defnum + 2
         elif score < 9800000:
             ptt = defnum + (score-9500000) / 300000
-            ptt = max(ptt, 0)
         else:
             ptt = defnum + 1 + (score-9800000) / 200000
 
-        return ptt
+        bonus = 0.2 if Score.get_song_state(clear_type) else 0
+        return max(0, ptt + bonus)
 
     @staticmethod
     def calculate_score_v2(defnum: float, shiny_perfect_count: int, perfect_count: int, near_count: int, miss_count: int) -> float:
@@ -156,7 +156,7 @@ class Score:
         if not self.song.defnum:
             self.song.c = self.c
             self.song.select()
-        self.rating = self.calculate_rating(self.song.chart_const, self.score)
+        self.rating = self.calculate_rating(self.song.chart_const, self.score, self.clear_type)
         self.score_v2 = self.calculate_score_v2(
             self.song.chart_const, self.shiny_perfect_count, self.perfect_count, self.near_count, self.miss_count)
         return self.rating
@@ -539,9 +539,19 @@ class UserPlay(UserScore):
                     'a': self.clear_type, 'b': self.user.user_id, 'c': self.song.song_id, 'd': self.song.difficulty})
             if self.score >= int(x[0]):  # best成绩更新
                 self.new_best_protect_flag = True
-                self.c.execute('''update best_score set score = :d, shiny_perfect_count = :e, perfect_count = :f, near_count = :g, miss_count = :h, health = :i, modifier = :j, clear_type = :k, rating = :l, time_played = :m, score_v2 = :n  where user_id = :a and song_id = :b and difficulty = :c ''', {
+                self.c.execute('''update best_score set score = :d, shiny_perfect_count = :e, perfect_count = :f, near_count = :g, miss_count = :h, health = :i, modifier = :j, clear_type = :k, rating = max(rating, :l), time_played = :m, score_v2 = :n  where user_id = :a and song_id = :b and difficulty = :c ''', {
                     'a': self.user.user_id, 'b': self.song.song_id, 'c': self.song.difficulty, 'd': self.score, 'e': self.shiny_perfect_count, 'f': self.perfect_count, 'g': self.near_count, 'h': self.miss_count, 'i': self.health, 'j': self.modifier, 'k': self.clear_type, 'l': self.rating, 'm': self.time_played, 'n': self.score_v2})
                 self.user.update_global_rank()
+
+            else:
+                self.c.execute("""UPDATE best_score SET rating=max(rating, ?)
+                    WHERE user_id=? AND song_id=? AND difficulty=?""",
+                    (self.rating, self.user.user_id, self.song.song_id, self.song.difficulty))
+
+        if self.song_state:
+            self.c.execute("""INSERT INTO best_pass_score VALUES(?,?,?,?)
+                ON CONFLICT(user_id,song_id,difficulty) DO UPDATE SET score=max(score,excluded.score)""",
+                (self.user.user_id, self.song.song_id, self.song.difficulty, self.score))
 
         self.ptt = Potential(self.c, self.user)
         if not self.unrank_flag:
