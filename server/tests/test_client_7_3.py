@@ -458,3 +458,57 @@ class Client73Test(TestCase):
             body = resp.get_json()
             self.assertTrue(body['success'])
             self.assertEqual(captured.get('app_version'), '7.3.1')
+
+    def test_download_catalogue_indexes_731_empty_purchase_songs(self):
+        songlist = self.root / 'songs.json'
+        metadata = self.root / 'song_metadata.json'
+        rows = [
+            {'id': 'packsong', 'set': 'arknights', 'purchase': '', 'remote_dl': True,
+             'difficulties': [{'ratingClass': 0}]},
+            {'id': 'singlesong', 'set': 'single', 'purchase': '', 'remote_dl': True,
+             'difficulties': [{'ratingClass': 0}]},
+            {'id': 'fractureray', 'set': 'luminous', 'purchase': '', 'remote_dl': True,
+             'world_unlock': True, 'difficulties': [{'ratingClass': 0}]},
+        ]
+        songlist.write_text(json.dumps({'songs': rows}), encoding='utf-8')
+        hashes = {
+            row['id']: {'files': ['base.ogg', '0.aff'],
+                        'hashes': {'base.ogg': 'a' * 32, '0.aff': 'b' * 32}}
+            for row in rows
+        }
+        metadata.write_text(json.dumps(hashes), encoding='utf-8')
+        original_init = SonglistParser.__init__
+        for clear_cache in (DownloadList.get_one_song_file_names.cache_clear,
+                            DownloadList.get_all_song_ids.cache_clear):
+            clear_cache()
+            self.addCleanup(clear_cache)
+
+        with patch.multiple(
+                Config, SONGLIST_7_3_SHA256=sha256(songlist.read_bytes()).hexdigest(),
+                SONG_METADATA_7_3_SHA256=sha256(metadata.read_bytes()).hexdigest(),
+                SONG_FILE_HASH_PRE_CALCULATE=False, DOWNLOAD_FORBID_WHEN_NO_ITEM=True,
+                DOWNLOAD_LINK_PREFIX_7_3_1='https://stage.invalid/songs/',
+        ), patch.multiple(
+                SonglistParser, has_songlist=False, songs={}, pack_info={},
+                free_songs=set(), world_songs=set(), qa73_waves={},
+        ), patch.object(SonglistParser, '__init__', lambda instance: original_init(instance, songlist)), \
+                patch('core.download.SONG_METADATA_PATH', metadata), \
+                patch('core.download.song_metadata', {}), patch('core.download.reload_dynamic_pack_catalog'):
+            DownloadList.initialize_cache()
+            for packs, singles, world, expected in (
+                ([], [], [], set()),
+                (['arknights'], [], [], {'packsong'}),
+                ([], ['singlesong'], [], {'singlesong'}),
+                (['luminous'], [], [], set()),
+                ([], [], ['fractureray'], {'fractureray'}),
+            ):
+                user = SimpleNamespace(owned_pack_ids=packs, singles=singles, world_songs=world)
+                downloads = DownloadList(user=user, app_version='7.3.1')
+                downloads.add_songs(['packsong', 'singlesong', 'fractureray'])
+                self.assertEqual(set(downloads.urls), expected)
+
+        with patch.object(Config, 'CLIENT_7_3_ENABLED', False), \
+                patch.multiple(SonglistParser, pack_info={}, free_songs=set(), world_songs=set()):
+            parser = SonglistParser.__new__(SonglistParser)
+            parser.parse_one_unlock({'id': 'legacy_empty', 'set': 'arknights', 'purchase': ''})
+            self.assertEqual(SonglistParser.pack_info, {})
