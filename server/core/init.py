@@ -14,6 +14,7 @@ from core.course import Course
 from core.download import DownloadList, SonglistParser
 from core.client_packs import reload_dynamic_pack_catalog
 from core.purchase import Purchase
+from core.ptt_v7 import ensure_pass_scores
 from core.sql import (Connect, DatabaseMigrator, LogDatabaseMigrator,
                       MemoryDatabase)
 from core.util import try_rename
@@ -47,6 +48,7 @@ class DatabaseInit:
         '''初始化数据库结构'''
         with open(self.sql_path, 'r', encoding='utf-8') as f:
             self.c.executescript(f.read())
+        ensure_pass_scores(self.c)
         self.c.execute('''insert into config values("version", :a);''', {
             'a': ARCAEA_DATABASE_VERSION})
 
@@ -381,6 +383,8 @@ class FileChecker:
             existing = {row[1] for row in c.execute('PRAGMA table_info(user)').fetchall()}
             if not existing:
                 return
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='best_score'").fetchone():
+                ensure_pass_scores(c)
             for col_name, col_def in required_columns:
                 if col_name not in existing:
                     c.execute(f'ALTER TABLE user ADD COLUMN {col_name} {col_def}')

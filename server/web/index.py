@@ -11,7 +11,7 @@ from core.operation import (DeleteUserScore, RefreshAllScoreRating,
                             RefreshBundleCache, RefreshSongFileCache,
                             SaveUpdateScore, UnlockUserItem)
 from core.rank import RankList
-from core.ptt_v7 import BEST_COUNT
+from core.ptt_v7 import BEST_COUNT, best_potential, stored_potential
 from core.score import Potential
 from core.sql import Connect
 from core.user import User
@@ -1465,7 +1465,11 @@ def delete_score():
             if sql[-4:-1] == 'and':
                 sql = sql[:-4]
 
+            affected = c.execute(sql.replace('delete from', 'select distinct user_id from'), sql_dict).fetchall()
             c.execute(sql, sql_dict)
+            for (uid,) in affected:
+                c.execute('update user set rating_ptt=? where user_id=?',
+                          (stored_potential(best_potential(c, uid)), uid))
             flash('成功删除成绩 Successfully delete the scores.')
             error = None
         else:
