@@ -1,6 +1,7 @@
 # encoding: utf-8
 
 import os
+import re
 import time
 from importlib import import_module
 
@@ -21,11 +22,12 @@ from logging.config import dictConfig
 from multiprocessing import Process, set_start_method
 from traceback import format_exc
 
-from flask import Flask, make_response, request, send_from_directory
+from flask import Flask, abort, make_response, request, send_from_directory
 
 import api
 import server
 from server import external_v1
+from server.multiplayer import render_room_share_page
 import web.index
 import web.login
 # import webapi
@@ -65,6 +67,13 @@ app.register_blueprint(external_v1.create_blueprint())
 @app.route('/')
 def hello():
     return "Hello World!"
+
+
+@app.route('/<string:share_token>', methods=['GET'])
+def linkplay_share_page(share_token: str):
+    if not re.fullmatch(r'[A-Za-z0-9]{10}', share_token):
+        abort(404)
+    return render_room_share_page(share_token)
 
 
 @app.route('/zp/time', methods=['GET'])

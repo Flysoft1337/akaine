@@ -31,6 +31,7 @@ def _build_parser() -> argparse.ArgumentParser:
     bld.add_argument("--output", type=Path, required=True, help="Output .apk path (or directory) outside the repository")
     bld.add_argument("--api-url", required=True, help="HTTPS API base URL ending in '/' (max 31 ASCII chars, e.g. https://api.example.com/)")
     bld.add_argument("--login-url", help="Optional separate HTTPS login URL (default: <api-url>auth/login)")
+    bld.add_argument("--linkplay-share-url", help="Optional Link Play share base URL replacing http://link.arcaea.app/ (max 23 ASCII chars)")
     bld.add_argument("--package", default="akai.arc.lmao", help="Android applicationId (default: akai.arc.lmao)")
     bld.add_argument("--label", default="Akaine", help="Android launcher app label (default: Akaine)")
 
@@ -81,6 +82,7 @@ def main(argv: list[str] | None = None) -> int:
             output=args.output,
             api_url=args.api_url,
             login_url=args.login_url,
+            linkplay_share_url=args.linkplay_share_url,
             package=args.package,
             label=args.label,
             catalogue_key=args.catalogue_key,

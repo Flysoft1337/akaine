@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import html
+import json
 import logging
 import re
 
-from flask import Blueprint, request
+from flask import Blueprint, abort, make_response, request
 
 from core.config_manager import Config
 from core.error import ArcError, RateLimit
@@ -313,3 +315,136 @@ def chat_poll():
             raise RateLimit('Too many Link Play chat requests.', status=429) from e
         raise
     return success_return(data)
+
+
+def render_room_share_page(share_token: str):
+    """Render mobile-friendly Link Play room invite & Android Intent launch page."""
+    if not isinstance(share_token, str) or not _SHARE_TOKEN_RE.fullmatch(share_token):
+        abort(404)
+
+    room_code: str | None = None
+    if Config.LINKPLAY_HOST:
+        try:
+            room_code = RemoteMultiPlayer().select_room(share_token=share_token).get('room_code')
+        except ArcError:
+            room_code = None
+
+    host = (request.host or '47.100.211.146').split(':')[0]
+    safe_token = html.escape(share_token, quote=True)
+    safe_host = html.escape(host, quote=True)
+    intent_url = f'intent://{safe_host}/{safe_token}#Intent;scheme=https;package=top.flysoft.arclight;end'
+
+    if room_code:
+        safe_code = html.escape(str(room_code), quote=True)
+        status_badge = '<span class="badge ok">房间在线</span>'
+        code_block = f'''
+        <div class="code-box">
+          <div class="code-label">6 位房间码</div>
+          <div class="code-value" id="roomCode">{safe_code}</div>
+          <button class="btn secondary" id="copyBtn" type="button" onclick="copyCode()">复制房间码</button>
+        </div>'''
+        auto_launch_js = f'if (isAndroid && !isInApp) {{ setTimeout(function() {{ window.location.href = {json.dumps(intent_url)}; }}, 250); }}'
+        js_code_var = json.dumps(str(room_code))
+    else:
+        status_badge = '<span class="badge off">房间已关闭或邀请已过期</span>'
+        code_block = '''
+        <div class="code-box expired">
+          <div class="code-label">邀请状态</div>
+          <div class="expired-text">未找到活跃房间，请向房主获取最新房间码或邀请链接。</div>
+        </div>'''
+        auto_launch_js = ''
+        js_code_var = '""'
+
+    page = f'''<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Arclight Link Play 房间邀请</title>
+  <style>
+    :root {{ color-scheme: dark; }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      padding: 20px; background: radial-gradient(circle at top, #23203d, #0f101a 70%);
+      color: #eef1f8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }}
+    .card {{
+      width: 100%; max-width: 420px; padding: 24px; border-radius: 18px;
+      background: rgba(24, 26, 42, 0.92); border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }}
+    .head {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }}
+    h1 {{ margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 0.3px; }}
+    .badge {{ font-size: 12px; padding: 4px 10px; border-radius: 999px; font-weight: 600; }}
+    .badge.ok {{ background: rgba(46, 204, 113, 0.16); color: #6ee7a0; border: 1px solid rgba(46, 204, 113, 0.35); }}
+    .badge.off {{ background: rgba(231, 76, 60, 0.16); color: #ff8b80; border: 1px solid rgba(231, 76, 60, 0.35); }}
+    .sub {{ margin: 0 0 18px; color: #a7b0c7; font-size: 14px; line-height: 1.5; }}
+    .code-box {{
+      padding: 16px; border-radius: 14px; text-align: center; margin-bottom: 16px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
+    }}
+    .code-label {{ font-size: 12px; color: #9aa4be; margin-bottom: 6px; }}
+    .code-value {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 34px; font-weight: 800; letter-spacing: 6px; color: #ffffff; margin-bottom: 12px;
+    }}
+    .expired-text {{ font-size: 14px; color: #cbd2e4; line-height: 1.5; }}
+    .btn {{
+      display: block; width: 100%; padding: 13px 16px; border-radius: 12px; border: 0;
+      font-size: 15px; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer;
+    }}
+    .btn.primary {{ background: linear-gradient(135deg, #6c5ce7, #4f8cff); color: #fff; margin-bottom: 10px; }}
+    .btn.secondary {{ background: rgba(255, 255, 255, 0.1); color: #eef1f8; }}
+    .btn.outline {{
+      background: transparent; color: #b9c3dc; border: 1px solid rgba(255, 255, 255, 0.16);
+      margin-top: 10px; font-size: 14px; padding: 11px 14px;
+    }}
+    .tip {{
+      display: none; margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+      line-height: 1.5; background: rgba(255, 193, 7, 0.12); color: #ffd970;
+      border: 1px solid rgba(255, 193, 7, 0.28);
+    }}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="head">
+      <h1>Arclight Link Play</h1>
+      {status_badge}
+    </div>
+    <p class="sub">邀请口令：<code>{safe_token}</code></p>
+    {code_block}
+    <a class="btn primary" href="{intent_url}">打开 Arclight 加入房间</a>
+    <a class="btn outline" href="/app/Arclight-7.3.1.apk">下载 / 更新 Arclight 客户端 (APK)</a>
+    <div class="tip" id="uaTip">检测到当前在微信 / QQ 内打开，若无法直接拉起游戏，请点击右上角「在浏览器中打开」，或复制上方 6 位房间码在游戏内手动加入。</div>
+  </main>
+  <script>
+    var ua = navigator.userAgent || "";
+    var isAndroid = /Android/i.test(ua);
+    var isInApp = /MicroMessenger|QQ\\//i.test(ua);
+    if (isInApp) {{ document.getElementById("uaTip").style.display = "block"; }}
+    function copyCode() {{
+      var code = {js_code_var};
+      if (!code) return;
+      var btn = document.getElementById("copyBtn");
+      if (navigator.clipboard && navigator.clipboard.writeText) {{
+        navigator.clipboard.writeText(code).then(function() {{ btn.textContent = "已复制: " + code; }});
+      }} else {{
+        var ta = document.createElement("textarea");
+        ta.value = code;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        btn.textContent = "已复制: " + code;
+      }}
+    }}
+    {auto_launch_js}
+  </script>
+</body>
+</html>'''
+    resp = make_response(page, 200)
+    resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp

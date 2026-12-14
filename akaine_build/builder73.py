@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tempfile
 from typing import Any
+from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from .android import MERGED_73, prepare_input
@@ -25,6 +26,7 @@ from .phase_b import compile_native_modules_parallel, generate_abi_and_pins
 PATCH_ROOT_73 = ROOT / "patches" / "arcaea-7.3.1-arm64"
 STOCK_PACKAGE = "moe.low.arc"
 STOCK_LABEL = "Arcaea"
+STOCK_LINKPLAY_SHARE_URL = "http://link.arcaea.app/"
 COPY_BUFFER = 4 * 1024 * 1024
 PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
 
@@ -57,6 +59,7 @@ class BuildConfig:
     java: Path
     jadx: Path
     login_url: str | None = None
+    linkplay_share_url: str | None = None
     package: str = "akai.arc.lmao"
     label: str = "Akaine"
     catalogue_key: Path | None = None
@@ -128,6 +131,42 @@ def resolve_toolchain(cfg: BuildConfig) -> dict[str, Path]:
         "java": java,
         "jadx": jadx,
     }
+
+
+def _validate_linkplay_share_url(url: str) -> tuple[str, str]:
+    """Validate an in-place replacement URL for http://link.arcaea.app/ (<= 23 ASCII bytes)."""
+    if not isinstance(url, str) or not url:
+        raise ValueError("Link Play share URL must not be empty")
+    if any(ch.isspace() for ch in url):
+        raise ValueError("Link Play share URL must not contain whitespace")
+    try:
+        raw = url.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise ValueError("Link Play share URL must be pure ASCII") from exc
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("Link Play share URL must start with http:// or https://")
+    if parts.query or parts.fragment:
+        raise ValueError("Link Play share URL must not contain query parameters or fragments")
+    if not url.endswith("/"):
+        raise ValueError("Link Play share URL must end with '/'")
+    if len(raw) > len(STOCK_LINKPLAY_SHARE_URL):
+        raise ValueError(
+            f"Link Play share URL {url!r} is {len(raw)} bytes; maximum supported length is "
+            f"{len(STOCK_LINKPLAY_SHARE_URL)} ASCII bytes"
+        )
+    return url, parts.hostname
+
+
+def _patch_linkplay_share_url(elf_bytes: bytes, url: str) -> bytes:
+    """Replace the stock Link Play share URL C-string in-place without shifting ELF offsets."""
+    _validate_linkplay_share_url(url)
+    needle = STOCK_LINKPLAY_SHARE_URL.encode("ascii") + b"\x00"
+    count = elf_bytes.count(needle)
+    if count != 1:
+        raise ValueError(f"Expected 1 occurrence of {STOCK_LINKPLAY_SHARE_URL!r} in libcocos2dcpp.so, found {count}")
+    replacement = url.encode("ascii") + b"\x00" * (len(needle) - len(url))
+    return elf_bytes.replace(needle, replacement, 1)
 
 
 def build_routes_dict(api_url: str, login_url: str | None = None) -> dict[str, str]:
@@ -355,6 +394,10 @@ def build_apk_731(cfg: BuildConfig, patch_root: Path = PATCH_ROOT_73) -> dict[st
     """Run all 4 phases (ELF gates, native .so modules, DEX/res/CSB, zipalign+sign) in one call."""
     out_apk = _validate_build_config(cfg)
     routes = build_routes_dict(cfg.api_url, cfg.login_url)
+    share_url: str | None = None
+    share_host: str | None = None
+    if cfg.linkplay_share_url:
+        share_url, share_host = _validate_linkplay_share_url(cfg.linkplay_share_url)
     tools = resolve_toolchain(cfg)
     lock = PortLock.load(patch_root / "lock73.json")
     active_specs = select_active_specs(cfg, patch_root)
@@ -404,8 +447,11 @@ def build_apk_731(cfg: BuildConfig, patch_root: Path = PATCH_ROOT_73) -> dict[st
                     generate_catalogue_key=cfg.generate_catalogue_key,
                 )
                 phase_a_results[bin_name] = res
+                patched_bytes = res.patched_bytes
+                if bin_name == "libcocos2dcpp.so" and share_url is not None:
+                    patched_bytes = _patch_linkplay_share_url(patched_bytes, share_url)
                 patched_path = phase_a_dir / bin_name
-                patched_path.write_bytes(res.patched_bytes)
+                patched_path.write_bytes(patched_bytes)
                 replacements[arch_path] = patched_path
 
         # Phase B: Generate ABI/pin headers & compile native .so modules in parallel
@@ -462,6 +508,7 @@ def build_apk_731(cfg: BuildConfig, patch_root: Path = PATCH_ROOT_73) -> dict[st
                     old_pkg=STOCK_PACKAGE,
                     new_pkg=cfg.package,
                     debuggable=cfg.debuggable,
+                    linkplay_share_host=share_host,
                 )
             )
             replacements["AndroidManifest.xml"] = manifest_out
@@ -522,6 +569,7 @@ def build_apk_731(cfg: BuildConfig, patch_root: Path = PATCH_ROOT_73) -> dict[st
             "package": cfg.package,
             "label": cfg.label,
             "routes": routes,
+            **({"linkplay_share_url": share_url} if share_url is not None else {}),
             "features": [s.id for s in active_specs],
             "output_apk": out_apk.name,
             "output_sha256": sha256_file(out_apk),

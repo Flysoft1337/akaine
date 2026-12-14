@@ -1024,23 +1024,30 @@ def patch_manifest_axml(
     old_pkg: str,
     new_pkg: str,
     debuggable: bool = False,
+    linkplay_share_host: str | None = None,
 ) -> bytes:
     """Rewrite package prefix entries in AndroidManifest.xml and enforce debuggable policy."""
     rows = _chunks(blob, 3)
     values, flags = _read_pool(next(d for k, d in rows if k == 1))
     rewritten: list[str] = []
     changed_count = 0
+    share_host_count = 0
     for val in values:
         new_val = val
         if val == old_pkg or val.startswith(old_pkg + "."):
             new_val = new_pkg + val[len(old_pkg) :]
         elif val == "cct." + old_pkg:
             new_val = "cct." + new_pkg
+        elif linkplay_share_host and val == "link.arcaea.app":
+            new_val = linkplay_share_host
+            share_host_count += 1
         if new_val != val:
             changed_count += 1
         rewritten.append(new_val)
     if old_pkg != new_pkg and changed_count < 1:
         raise ValueError(f"Expected package {old_pkg!r} entries inside AndroidManifest.xml")
+    if linkplay_share_host and share_host_count < 1:
+        raise ValueError("Expected 'link.arcaea.app' entry inside AndroidManifest.xml")
 
     res_chunk = next(d for k, d in rows if k == 0x180)
     ids = list(struct.unpack_from(f"<{(len(res_chunk) - 8) // 4}I", res_chunk, 8))
