@@ -1,5 +1,6 @@
 from flask import Blueprint, request
 
+from core.constant import Constant
 from core.sql import Connect
 from core.user import UserOnline, code_get_id
 
@@ -13,12 +14,13 @@ bp = Blueprint('friend', __name__, url_prefix='/friend')
 @auth_required(request)
 @arc_try
 def friend_me(user_id):
+    app_version = request.headers.get('AppVersion')
     with Connect() as c:
         user = UserOnline(c, user_id)
         return success_return({
             "user_id": user.user_id,
-            "friends": user.friends,
-            "max_friend": 50
+            "friends": user.friends_for_app_version(app_version),
+            "max_friend": Constant.MAX_FRIEND_COUNT
         })
 
 
@@ -26,6 +28,7 @@ def friend_me(user_id):
 @auth_required(request)
 @arc_try
 def add_friend(user_id):
+    app_version = request.headers.get('AppVersion')
     with Connect() as c:
         friend_code = request.form['friend_code']
         friend_id = code_get_id(c, friend_code)
@@ -36,7 +39,7 @@ def add_friend(user_id):
             "user_id": user.user_id,
             "updatedAt": "2020-09-07T07:32:12.740Z",
             "createdAt": "2020-09-06T10:05:18.471Z",
-            "friends": user.friends
+            "friends": user.friends_for_app_version(app_version)
         })
 
 
@@ -44,6 +47,7 @@ def add_friend(user_id):
 @auth_required(request)
 @arc_try
 def delete_friend(user_id):
+    app_version = request.headers.get('AppVersion')
     with Connect() as c:
         friend_id = int(request.form['friend_id'])
         user = UserOnline(c, user_id)
@@ -53,5 +57,5 @@ def delete_friend(user_id):
             "user_id": user.user_id,
             "updatedAt": "2020-09-07T07:32:12.740Z",
             "createdAt": "2020-09-06T10:05:18.471Z",
-            "friends": user.friends
+            "friends": user.friends_for_app_version(app_version)
         })

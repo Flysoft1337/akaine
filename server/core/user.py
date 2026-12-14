@@ -561,6 +561,19 @@ class UserInfo(User):
 
         return self.__friends
 
+    def friends_for_app_version(self, app_version: str = None) -> list:
+        """Project friend rows and rating PTT for the client contract."""
+        return [
+            dict(
+                character_row_for_app_version(friend, app_version),
+                recent_score=score_rows_for_app_version(
+                    friend.get('recent_score', []), app_version
+                ),
+                rating=rating_ptt_for_app_version(friend['rating'], app_version),
+            )
+            for friend in self.friends
+        ]
+
     @property
     def recent_score_list(self) -> list:
         # 用户最近一次成绩，是列表
@@ -617,15 +630,7 @@ class UserInfo(User):
 
         character_id = self.character.character_id if self.character.character_id in character_list else 0
 
-        friends = [dict(
-            character_row_for_app_version(friend, app_version),
-            recent_score=score_rows_for_app_version(
-                friend.get('recent_score', []), app_version
-            ),
-        ) for friend in self.friends]
-        if uses_current_contract(app_version):
-            friends = [dict(friend, rating=rating_ptt_for_app_version(
-                friend['rating'], app_version)) for friend in friends]
+        friends = self.friends_for_app_version(app_version)
 
         recent_score = score_rows_for_app_version(
             self.recent_score_list, app_version
