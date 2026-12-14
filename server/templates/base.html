@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ tr('管理后台') }}{% endblock %} · Arclight</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=7) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=8) }}">
 </head>
 <body class="{{ 'login' if not g.user else 'console' }}">
 {% if not g.user %}
@@ -58,35 +58,50 @@
       <button id="nav-close" class="icon-btn" type="button" aria-label="{{ tr('关闭菜单') }}">×</button>
     </div>
     {% set ep = request.endpoint or '' %}
-    {% set nav_sections = [
+    {% set primary_groups = [
       (tr('总览与运维'), [
-        ('index.index', tr('管理首页')),
-        ('index.system_status', tr('系统状态与备份')),
-        ('index.linkplay_monitor', tr('Link Play 房间')),
-        ('index.portal_ops', tr('玩家门户运维')),
-        ('index.audit_log', tr('操作审计日志')),
+        ('index.index', tr('运营总览'), ['index.index']),
+        ('index.system_status', tr('系统状态与备份'), ['index.system_status']),
+        ('index.linkplay_monitor', tr('Link Play 房间'), ['index.linkplay_monitor']),
+        ('index.portal_ops', tr('玩家门户运维'), ['index.portal_ops']),
       ]),
-      (tr('玩家管理'), [
-        ('index.all_player', tr('玩家列表')),
-        ('index.create_player', tr('创建玩家账号')),
+      (tr('玩家与内容'), [
+        ('index.all_player', tr('玩家管理'), ['index.all_player', 'index.player_detail', 'index.create_player']),
+        ('index.leaderboard', tr('全服排行榜'), ['index.leaderboard']),
+        ('index.play_log', tr('游玩记录'), ['index.play_log']),
+        ('index.all_song', tr('谱面曲库'), ['index.all_song', 'index.change_song']),
+      ]),
+      (tr('系统与安全'), [
+        ('index.api_keys', tr('查分 API Key'), ['index.api_keys']),
+        ('index.update_database', tr('数据库与缓存'), ['index.update_database']),
+        ('index.audit_log', tr('操作审计日志'), ['index.audit_log']),
+      ]),
+    ] %}
+    {% for sec_title, items in primary_groups %}
+    <div class="nav-group">
+      <div class="nav-group-title">{{ sec_title }}</div>
+      {% for target_ep, label, match_eps in items %}
+      <a class="nav-item {{ 'active' if ep in match_eps else '' }}" href="{{ url_for(target_ep) }}">{{ label }}</a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+
+    {% set more_sections = [
+      (tr('玩家批量工具'), [
         ('index.change_user', tr('编辑玩家信息')),
         ('index.user_items', tr('道具与搭档')),
         ('index.ban_user', tr('封禁管理')),
         ('index.edit_userpwd', tr('修改密码')),
-        ('index.change_user_purchase', tr('编辑玩家购买记录')),
-        ('index.update_user_save', tr('更新玩家存档')),
+        ('index.change_user_purchase', tr('购买记录')),
+        ('index.update_user_save', tr('同步云存档')),
       ]),
-      (tr('成绩与曲库'), [
-        ('index.leaderboard', tr('全服排行榜')),
-        ('index.play_log', tr('游玩记录')),
+      (tr('成绩查询工具'), [
         ('index.single_player_score', tr('玩家成绩')),
-        ('index.single_player_ptt', tr('Potential详情')),
-        ('index.all_song', tr('谱面列表')),
-        ('index.change_song', tr('编辑歌曲')),
+        ('index.single_player_ptt', tr('Potential 详情')),
         ('index.single_chart_top', tr('谱面排行榜')),
         ('index.change_score', tr('删除成绩')),
       ]),
-      (tr('角色与商店'), [
+      (tr('角色 / 商城 / 奖励'), [
         ('index.all_character', tr('角色列表')),
         ('index.change_character', tr('编辑角色')),
         ('index.all_item', tr('物品列表')),
@@ -94,25 +109,30 @@
         ('index.all_purchase', tr('商品列表')),
         ('index.change_purchase', tr('编辑商品')),
         ('index.change_purchase_item', tr('编辑商品内容')),
-      ]),
-      (tr('奖励与系统'), [
         ('index.all_present', tr('奖励列表')),
         ('index.change_present', tr('编辑奖励')),
         ('index.deliver_present', tr('发放奖励')),
         ('index.all_redeem', tr('兑换码列表')),
         ('index.change_redeem', tr('编辑兑换码')),
-        ('index.api_keys', tr('查分 API Key')),
-        ('index.update_database', tr('更新数据库')),
       ]),
     ] %}
-    {% for sec_title, items in nav_sections %}
-    <div class="nav-group">
-      <div class="nav-group-title">{{ sec_title }}</div>
-      {% for target_ep, label in items %}
-      <a class="nav-item {{ 'active' if ep == target_ep else '' }}" href="{{ url_for(target_ep) }}">{{ label }}</a>
+    {% set ns = namespace(more_open=false) %}
+    {% for _, sub_items in more_sections %}
+      {% for tep, _ in sub_items %}
+        {% if ep == tep %}{% set ns.more_open = true %}{% endif %}
       {% endfor %}
-    </div>
     {% endfor %}
+    <details class="nav-more" {% if ns.more_open %}open{% endif %}>
+      <summary class="nav-more-toggle">{{ tr('更多工具与配置') }}</summary>
+      <div class="nav-more-body">
+        {% for sub_title, sub_items in more_sections %}
+        <div class="nav-more-sub">{{ sub_title }}</div>
+        {% for target_ep, label in sub_items %}
+        <a class="nav-item nav-item-sub {{ 'active' if ep == target_ep else '' }}" href="{{ url_for(target_ep) }}">{{ label }}</a>
+        {% endfor %}
+        {% endfor %}
+      </div>
+    </details>
   </aside>
 
   <div class="console-main">

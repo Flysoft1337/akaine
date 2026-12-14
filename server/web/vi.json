@@ -545,5 +545,16 @@
   "核心资料": "Profile",
   "段位与任务": "Courses & Missions",
   "好友与邮箱": "Friends & Inbox",
-  "安全与会话": "Security & Sessions"
+  "安全与会话": "Security & Sessions",
+  "玩家与内容": "Players & Content",
+  "系统与安全": "System & Security",
+  "谱面曲库": "Song Charts",
+  "数据库与缓存": "Database & Cache",
+  "更多工具与配置": "More Tools & Config",
+  "玩家批量工具": "Player Bulk Tools",
+  "成绩查询工具": "Score Lookup Tools",
+  "角色 / 商城 / 奖励": "Partners / Shop / Presents",
+  "Potential 详情": "Potential Details",
+  "购买记录": "Purchases",
+  "同步云存档": "Sync Cloud Save"
 }
