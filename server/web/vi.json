@@ -303,5 +303,13 @@
   "Arclight   /   管理中心": "Arclight / Quản trị",
   "Arclight 7.3.1   ·   原项目作者 Lost": "Arclight 7.3.1 · Tác giả dự án gốc Lost",
   "服务端   /   7.3.1": "Máy chủ / 7.3.1",
-  "已创建玩家 {name}，好友码 {code}。": "Đã tạo người chơi {name}, mã bạn bè {code}."
+  "已创建玩家 {name}，好友码 {code}。": "Đã tạo người chơi {name}, mã bạn bè {code}.",
+  "编辑单个玩家": "Chỉnh sửa người chơi",
+  "统一设置余额": "Đặt số dư cho tất cả",
+  "新用户名（3 至 16 位）": "Tên mới (3-16 ký tự)",
+  "新好友码（9 位数字）": "Mã bạn bè mới (9 chữ số)",
+  "Potential（如 12.345）": "Potential (vd 12.345)",
+  "残片余额": "Số dư Fragments",
+  "不修改的属性请留空。": "Để trống các mục không muốn thay đổi.",
+  "不修改的属性请留空。将所有玩家的余额改为相同数值。": "Để trống các mục không muốn thay đổi. Đặt cùng một số dư cho tất cả người chơi."
 }

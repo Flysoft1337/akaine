@@ -303,5 +303,13 @@
   "Arclight   /   管理中心": "Arclight / Admin",
   "Arclight 7.3.1   ·   原项目作者 Lost": "Arclight 7.3.1 · Original project by Lost",
   "服务端   /   7.3.1": "Server / 7.3.1",
-  "已创建玩家 {name}，好友码 {code}。": "Created player {name}, friend code {code}."
+  "已创建玩家 {name}，好友码 {code}。": "Created player {name}, friend code {code}.",
+  "编辑单个玩家": "Edit player",
+  "统一设置余额": "Set balance for all",
+  "新用户名（3 至 16 位）": "New username (3-16 chars)",
+  "新好友码（9 位数字）": "New friend code (9 digits)",
+  "Potential（如 12.345）": "Potential (e.g. 12.345)",
+  "残片余额": "Fragments",
+  "不修改的属性请留空。": "Leave fields blank to keep existing values.",
+  "不修改的属性请留空。将所有玩家的余额改为相同数值。": "Leave fields blank to keep existing values. Sets every player's balance to the same amount."
 }

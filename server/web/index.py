@@ -165,6 +165,12 @@ def all_player():
     with Connect() as c:
         c.execute('''select * from user order by rating_ptt DESC''')
         x = c.fetchall()
+        frag_map = {
+            row[0]: row[1]
+            for row in c.execute(
+                "select user_id, amount from user_item where item_id = 'fragment' and type = 'fragment'"
+            ).fetchall()
+        }
         if x:
             posts = []
             for i in x:
@@ -197,6 +203,7 @@ def all_player():
                               'clear_type': i[21],
                               'rating': i[22],
                               'ticket': i[26],
+                              'fragment': frag_map.get(i[0], 0),
                               'ban_flag': ban_flag
                               })
         else:
@@ -561,66 +568,101 @@ def edit_user():
     # 修改用户数据
 
     error = None
-    flag = True
-    name = None
-    user_code = None
     try:
-        ticket = request.form['ticket']
-        if ticket:
-            ticket = int(ticket)
+        raw_ticket = request.form.get('ticket', '').strip()
+        ticket = int(raw_ticket) if raw_ticket != '' else None
+        if ticket is not None and ticket < 0:
+            raise ValueError('negative ticket')
+
+        raw_fragment = request.form.get('fragment', '').strip()
+        fragment = int(raw_fragment) if raw_fragment != '' else None
+        if fragment is not None and fragment < 0:
+            raise ValueError('negative fragment')
+
+        raw_ptt = request.form.get('rating_ptt', '').strip()
+        if raw_ptt != '':
+            ptt_val = float(raw_ptt)
+            if not 0.0 <= ptt_val <= 20.0:
+                raise ValueError('ptt out of range')
+            rating_ptt = stored_potential(ptt_val)
         else:
-            ticket = None
-    except:
-        error = '输入的数据格式有误。'
-        flash(error)
+            rating_ptt = None
+    except ValueError:
+        flash('输入的数据格式有误。')
         return redirect(url_for('index.change_user'))
 
-    with Connect() as c:
+    new_name = request.form.get('new_name', '').strip()
+    new_user_code = request.form.get('new_user_code', '').strip()
 
-       # 全修改
+    with Connect() as c:
+        # 全修改（仅 Memories / 残片）
         if 'name' not in request.form and 'user_code' not in request.form:
-            flag = False
-            if not ticket:
+            if ticket is None and fragment is None:
                 error = '没有需要修改的内容。'
             else:
-                sql = '''update user set ticket = :ticket'''
-                sql_dict = {'ticket': ticket}
-                c.execute(sql, sql_dict)
+                if ticket is not None:
+                    c.execute('update user set ticket = :ticket', {'ticket': ticket})
+                if fragment is not None:
+                    c.execute(
+                        "insert or replace into user_item(user_id, item_id, type, amount) "
+                        "select user_id, 'fragment', 'fragment', ? from user",
+                        (fragment,),
+                    )
                 flash('全部用户信息修改成功')
-
         else:
-            name = request.form['name']
-            user_code = request.form['user_code']
-
-        # 指定修改
-
-        if name or user_code:
-
-            if user_code:
-                c.execute('''select user_id from user where user_code=:a''', {
-                    'a': user_code})
-            else:
-                c.execute(
-                    '''select user_id from user where name=:a''', {'a': name})
-
-            user_id = c.fetchone()
-            if user_id:
-                user_id = user_id[0]
-
-                if not ticket:
-                    error = '没有需要修改的内容。'
-                else:
-                    sql = '''update user set ticket = :ticket where user_id = :user_id'''
-                    sql_dict = {'ticket': ticket, 'user_id': user_id}
-                    c.execute(sql, sql_dict)
-                    flash('用户信息修改成功')
-
-            else:
-                error = '玩家不存在'
-
-        else:
-            if flag:
+            name = request.form.get('name', '').strip()
+            user_code = request.form.get('user_code', '').strip()
+            if not name and not user_code:
                 error = '请填写查询条件。'
+            else:
+                if user_code:
+                    c.execute('select user_id from user where user_code = :a', {'a': user_code})
+                else:
+                    c.execute('select user_id from user where name = :a', {'a': name})
+                row = c.fetchone()
+                if not row:
+                    error = '玩家不存在'
+                else:
+                    user_id = row[0]
+                    if new_name and not (3 <= len(new_name) <= 16):
+                        error = '用户名长度需为 3 至 16 位。'
+                    elif new_name and c.execute(
+                        'select 1 from user where name = ? and user_id != ?',
+                        (new_name, user_id),
+                    ).fetchone():
+                        error = '用户名已存在。'
+                    elif new_user_code and not (len(new_user_code) == 9 and new_user_code.isdigit()):
+                        error = '好友码必须为 9 位数字。'
+                    elif new_user_code and c.execute(
+                        'select 1 from user where user_code = ? and user_id != ?',
+                        (new_user_code, user_id),
+                    ).fetchone():
+                        error = '好友码已存在。'
+                    else:
+                        user_updates = {}
+                        if new_name:
+                            user_updates['name'] = new_name
+                        if new_user_code:
+                            user_updates['user_code'] = new_user_code
+                        if rating_ptt is not None:
+                            user_updates['rating_ptt'] = rating_ptt
+                        if ticket is not None:
+                            user_updates['ticket'] = ticket
+
+                        if not user_updates and fragment is None:
+                            error = '没有需要修改的内容。'
+                        else:
+                            if user_updates:
+                                set_clause = ', '.join(f'{col} = :{col}' for col in user_updates)
+                                params = dict(user_updates, user_id=user_id)
+                                c.execute(f'update user set {set_clause} where user_id = :user_id', params)
+                            if fragment is not None:
+                                c.execute(
+                                    "insert or replace into user_item(user_id, item_id, type, amount) "
+                                    "values (?, 'fragment', 'fragment', ?)",
+                                    (user_id, fragment),
+                                )
+                            flash('用户信息修改成功')
 
     if error:
         flash(error)

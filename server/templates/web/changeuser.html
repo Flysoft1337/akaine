@@ -4,13 +4,16 @@
 {% block header %}<h1>{{ tr('编辑玩家信息') }}</h1>{% endblock %}
 {% block content %}
 <div class="panels">
-{% call ui.panel(tr('调整玩家Memories'), 'changeuser/edituser', tr('保存修改'), '') %}
+{% call ui.panel(tr('编辑单个玩家'), 'changeuser/edituser', tr('保存修改'), '') %}
     {{ ui.player_fields() }}
-    {{ ui.field('ticket') }}
+    <p class="hint">{{ tr('不修改的属性请留空。') }}</p>
+    <div class="pair">{{ ui.field('new_name') }}{{ ui.field('new_user_code') }}</div>
+    {{ ui.field('rating_ptt') }}
+    <div class="pair">{{ ui.field('ticket') }}{{ ui.field('fragment') }}</div>
 {% endcall %}
-{% call ui.panel(tr('统一设置Memories'), 'changeuser/edituser', tr('修改全部玩家'), tr('此操作影响全部玩家，确认继续？')) %}
-    <p class="hint">{{ tr('将所有玩家的余额改为相同数值。') }}</p>
-    {{ ui.field('ticket') }}
+{% call ui.panel(tr('统一设置余额'), 'changeuser/edituser', tr('修改全部玩家'), tr('此操作影响全部玩家，确认继续？')) %}
+    <p class="hint">{{ tr('不修改的属性请留空。将所有玩家的余额改为相同数值。') }}</p>
+    <div class="pair">{{ ui.field('ticket') }}{{ ui.field('fragment') }}</div>
 {% endcall %}
 </div>
 {% endblock %}
