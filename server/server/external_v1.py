@@ -4,13 +4,14 @@ import hashlib
 import os
 import re
 import sqlite3
+import sys
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 
-from flask import Blueprint, g, jsonify, request, send_from_directory
+from flask import Blueprint, Response, g, jsonify, request, send_from_directory
 
 
 PLAYER_COLUMNS = (
@@ -50,6 +51,43 @@ ADMIN_REQUEST_LIMIT = 300
 KEY_WINDOW_SECONDS = 60
 MAX_TRACKED_KEYS = 4096
 ASSET_LIST_CACHE_TTL_SECONDS = 300
+DIFFICULTY_ALIASES = {
+    "0": 0,
+    "pst": 0,
+    "past": 0,
+    "1": 1,
+    "prs": 1,
+    "present": 1,
+    "2": 2,
+    "ftr": 2,
+    "future": 2,
+    "3": 3,
+    "byd": 3,
+    "beyond": 3,
+    "4": 4,
+    "etr": 4,
+    "eternal": 4,
+}
+
+
+def _load_renderers(root: Path, asset_root: Path):
+    tools_dir = str(root / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import b30n_generator
+    import discord_bot_core
+    import score_card_renderer
+
+    for mod in (score_card_renderer, b30n_generator):
+        if hasattr(mod, "JACKETS_DIR"):
+            mod.JACKETS_DIR = asset_root / "jackets"
+        if hasattr(mod, "CHAR_DIR"):
+            mod.CHAR_DIR = asset_root / "char"
+        if hasattr(mod, "IMG_DIR"):
+            mod.IMG_DIR = asset_root / "img"
+        if hasattr(mod, "THEME_DIR"):
+            mod.THEME_DIR = asset_root / "card_theme"
+    return b30n_generator, score_card_renderer, discord_bot_core
 
 
 def _readonly(path: Path) -> sqlite3.Connection:
@@ -264,6 +302,9 @@ def create_blueprint(
             resources["assets"] = {
                 "paths": ["/assets/jackets", "/assets/characters"],
             }
+        resources["render"] = {
+            "paths": ["/render/b30", "/render/recent", "/render/score"],
+        }
         return jsonify({
             "version": 1,
             "access": {
@@ -539,5 +580,372 @@ def create_blueprint(
     @bp.get("/assets/characters/<path:asset_path>")
     def character_asset(asset_path: str):
         return asset_response("char", asset_path)
+
+    def resolve_player(connection: sqlite3.Connection, restricted: bool):
+        user_code = request.args.get("user_code")
+        username = request.args.get("username")
+        if user_code is not None:
+            user_code = user_code.strip()
+            if not USER_CODE_PATTERN.fullmatch(user_code):
+                return None, (jsonify({"error": "invalid_user_code"}), 400)
+        elif username is not None:
+            username = username.strip()
+            if not username or len(username) > 64:
+                return None, (jsonify({"error": "invalid_username"}), 400)
+        else:
+            return None, (jsonify({"error": "missing_player_query"}), 400)
+
+        user_cols = {row[1] for row in connection.execute("PRAGMA table_info(user)").fetchall()}
+        hide_col = "COALESCE(is_hide_rating, 0)" if "is_hide_rating" in user_cols else "0"
+        pub_col = "COALESCE(is_profile_public, 0)" if "is_profile_public" in user_cols else "0"
+        uncap_ov_col = "COALESCE(is_char_uncapped_override, 0)" if "is_char_uncapped_override" in user_cols else "0"
+        uncap_col = "COALESCE(is_char_uncapped, 0)" if "is_char_uncapped" in user_cols else "0"
+        optional_cols = []
+        for col, default in (
+            ("character_id", "NULL"),
+            ("song_id", "NULL"),
+            ("difficulty", "NULL"),
+            ("score", "0"),
+            ("shiny_perfect_count", "0"),
+            ("perfect_count", "0"),
+            ("near_count", "0"),
+            ("miss_count", "0"),
+            ("clear_type", "0"),
+            ("rating", "0.0"),
+            ("time_played", "0"),
+        ):
+            optional_cols.append(col if col in user_cols else f"{default} AS {col}")
+
+        where_parts = ["user_code = ?"] if user_code is not None else ["LOWER(name) = LOWER(?)"]
+        params: list[object] = [user_code if user_code is not None else username]
+        if restricted:
+            where_parts.append(f"{pub_col} = 1")
+        row = connection.execute(
+            f"SELECT user_id, name, user_code, rating_ptt, {hide_col} AS is_hide_rating, "
+            f"{uncap_ov_col} AS is_char_uncapped_override, {uncap_col} AS is_char_uncapped, "
+            f"{', '.join(optional_cols)} "
+            f"FROM user WHERE {' AND '.join(where_parts)} LIMIT 1",
+            tuple(params),
+        ).fetchone()
+        if row is None:
+            return None, (jsonify({"error": "player_not_found"}), 404)
+        return dict(row), None
+
+    def build_score_card(
+        connection: sqlite3.Connection,
+        bot_core,
+        user_row: dict,
+        play_row: dict,
+        *,
+        is_recent: bool,
+        recent_index: int = 1,
+        recent_total: int = 1,
+    ):
+        tables = {
+            str(r[0])
+            for r in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        song_id = str(play_row["song_id"])
+        diff_id = int(play_row["difficulty"] if play_row["difficulty"] is not None else 2)
+        score = int(play_row["score"] or 0)
+        clear_type_id = int(play_row["clear_type"] or 0)
+        rating = float(play_row["rating"] or 0.0)
+        time_played = bot_core.normalize_timestamp_seconds(int(play_row["time_played"] or 0))
+        pure_count = int(play_row["perfect_count"] or 0)
+        shiny_count = int(play_row["shiny_perfect_count"] or 0)
+        near_count = int(play_row["near_count"] or 0)
+        miss_count = int(play_row["miss_count"] or 0)
+
+        title = song_id
+        constant = None
+        if "chart" in tables:
+            chart_row = connection.execute(
+                "SELECT name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr "
+                "FROM chart WHERE song_id = ? LIMIT 1",
+                (song_id,),
+            ).fetchone()
+            if chart_row is not None:
+                title = str(chart_row["name"] or song_id)
+                cc_cols = ("rating_pst", "rating_prs", "rating_ftr", "rating_byn", "rating_etr")
+                if 0 <= diff_id < len(cc_cols):
+                    raw_cc = chart_row[cc_cols[diff_id]]
+                    if raw_cc is not None and int(raw_cc) > 0:
+                        constant = round(int(raw_cc) / 10.0, 1)
+
+        pb_score = None
+        pb_delta = None
+        chart_rank = None
+        chart_total_players = 0
+        b30_rank = None
+        user_id = int(user_row["user_id"])
+
+        if "best_score" in tables:
+            pb_row = connection.execute(
+                "SELECT score FROM best_score WHERE user_id = ? AND song_id = ? AND difficulty = ?",
+                (user_id, song_id, diff_id),
+            ).fetchone()
+            if pb_row is not None:
+                pb_score = int(pb_row["score"])
+                pb_delta = score - pb_score
+            lb_row = connection.execute(
+                "SELECT COUNT(*) AS total_players, "
+                "SUM(CASE WHEN score > ? THEN 1 ELSE 0 END) AS higher_count "
+                "FROM best_score WHERE song_id = ? AND difficulty = ?",
+                (pb_score if pb_score is not None else score, song_id, diff_id),
+            ).fetchone()
+            if lb_row is not None and int(lb_row["total_players"]) > 0:
+                chart_total_players = int(lb_row["total_players"])
+                if pb_score is not None or not is_recent:
+                    chart_rank = int(lb_row["higher_count"] or 0) + 1
+            b30_rows = connection.execute(
+                "SELECT song_id, difficulty FROM best_score "
+                "WHERE user_id = ? AND rating > 0 ORDER BY rating DESC LIMIT 30",
+                (user_id,),
+            ).fetchall()
+            for idx, b_row in enumerate(b30_rows, 1):
+                if str(b_row["song_id"]) == song_id and int(b_row["difficulty"]) == diff_id:
+                    b30_rank = idx
+                    break
+
+        raw_ptt = (
+            -1
+            if int(user_row["is_hide_rating"]) == 1 or user_row["rating_ptt"] is None
+            else int(user_row["rating_ptt"])
+        )
+        is_uncapped = bool(user_row["is_char_uncapped_override"]) or bool(user_row["is_char_uncapped"])
+        character_id = int(user_row["character_id"]) if user_row["character_id"] is not None else None
+
+        return bot_core.ScoreCardData(
+            username=str(user_row["name"]),
+            user_ptt=bot_core.format_ptt(raw_ptt),
+            song_id=song_id,
+            song_title=title,
+            difficulty_id=diff_id,
+            difficulty=bot_core.difficulty_name(diff_id),
+            constant=constant,
+            score=score,
+            grade=bot_core.score_grade(score),
+            clear_type_id=clear_type_id,
+            clear_type=bot_core.clear_type_name(clear_type_id),
+            clear_short=bot_core.clear_type_short(clear_type_id),
+            pure_count=pure_count,
+            shiny_pure_count=shiny_count,
+            near_count=near_count,
+            miss_count=miss_count,
+            rating=rating,
+            time_played=time_played,
+            is_recent=is_recent,
+            recent_index=recent_index,
+            recent_total=recent_total,
+            pb_score=pb_score,
+            pb_delta=pb_delta,
+            b30_rank=b30_rank,
+            chart_rank=chart_rank,
+            chart_total_players=chart_total_players,
+            user_code=str(user_row["user_code"] or ""),
+            character_id=character_id,
+            is_char_uncapped=is_uncapped,
+            raw_ptt=raw_ptt,
+        )
+
+    @bp.get("/render/b30")
+    def render_b30():
+        style = (request.args.get("style") or "wide").strip().lower()
+        if style not in {"wide", "vertical"}:
+            return jsonify({"error": "invalid_style"}), 400
+        restricted = is_restricted()
+        connection = _readonly(game_db)
+        try:
+            player, err = resolve_player(connection, restricted)
+        finally:
+            connection.close()
+        if err is not None:
+            return err
+
+        b30n_gen, _, bot_core = _load_renderers(root, assets)
+        try:
+            image_bytes = (
+                b30n_gen.render_b30n2(game_db, int(player["user_id"]))
+                if style == "wide"
+                else b30n_gen.render_b30n(game_db, int(player["user_id"]))
+            )
+        except bot_core.ValidationError:
+            return jsonify({"error": "no_scores"}), 404
+        return Response(image_bytes, mimetype="image/jpeg")
+
+    @bp.get("/render/recent")
+    def render_recent():
+        raw_index = request.args.get("index", "1").strip()
+        try:
+            index = int(raw_index)
+        except ValueError:
+            return jsonify({"error": "invalid_index"}), 400
+        if not 1 <= index <= 30:
+            return jsonify({"error": "invalid_index"}), 400
+
+        restricted = is_restricted()
+        _, card_renderer, bot_core = _load_renderers(root, assets)
+        connection = _readonly(game_db)
+        try:
+            player, err = resolve_player(connection, restricted)
+            if err is not None:
+                return err
+
+            tables = {
+                str(r[0])
+                for r in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            play_rows: list[dict] = []
+            if "recent30" in tables:
+                play_rows = [
+                    dict(r)
+                    for r in connection.execute(
+                        "SELECT song_id, difficulty, score, clear_type, rating, time_played, "
+                        "perfect_count, shiny_perfect_count, near_count, miss_count "
+                        "FROM recent30 WHERE user_id = ? "
+                        "ORDER BY time_played DESC, r_index DESC LIMIT 30",
+                        (int(player["user_id"]),),
+                    ).fetchall()
+                ]
+            if player.get("song_id"):
+                latest_row = {
+                    "song_id": player["song_id"],
+                    "difficulty": player["difficulty"] if player["difficulty"] is not None else 2,
+                    "score": player["score"] or 0,
+                    "clear_type": player["clear_type"] or 0,
+                    "rating": player["rating"] or 0.0,
+                    "time_played": player["time_played"] or 0,
+                    "perfect_count": player["perfect_count"] or 0,
+                    "shiny_perfect_count": player["shiny_perfect_count"] or 0,
+                    "near_count": player["near_count"] or 0,
+                    "miss_count": player["miss_count"] or 0,
+                }
+                if not play_rows:
+                    play_rows = [latest_row]
+                else:
+                    latest_ts = bot_core.normalize_timestamp_seconds(int(latest_row["time_played"] or 0))
+                    top = play_rows[0]
+                    top_ts = bot_core.normalize_timestamp_seconds(int(top["time_played"] or 0))
+                    same_as_top = (
+                        str(top["song_id"]) == str(latest_row["song_id"])
+                        and int(top["difficulty"] if top["difficulty"] is not None else 2)
+                        == int(latest_row["difficulty"])
+                        and int(top["score"] or 0) == int(latest_row["score"] or 0)
+                        and abs(top_ts - latest_ts) <= 2
+                    )
+                    if not same_as_top and latest_ts >= top_ts:
+                        play_rows = [latest_row, *play_rows][:30]
+
+            if not play_rows or index > len(play_rows):
+                return jsonify({"error": "no_scores"}), 404
+
+            card = build_score_card(
+                connection,
+                bot_core,
+                player,
+                play_rows[index - 1],
+                is_recent=True,
+                recent_index=index,
+                recent_total=len(play_rows),
+            )
+        finally:
+            connection.close()
+
+        image_bytes = card_renderer.render_score_card(card)
+        return Response(image_bytes, mimetype="image/png")
+
+    @bp.get("/render/score")
+    def render_score():
+        song_query = (request.args.get("song") or "").strip()
+        if not song_query or len(song_query) > 80:
+            return jsonify({"error": "invalid_song_query"}), 400
+        raw_diff = request.args.get("difficulty")
+        parsed_diff = None
+        if raw_diff is not None and raw_diff.strip():
+            parsed_diff = DIFFICULTY_ALIASES.get(raw_diff.strip().lower())
+            if parsed_diff is None:
+                return jsonify({"error": "invalid_difficulty"}), 400
+
+        restricted = is_restricted()
+        _, card_renderer, bot_core = _load_renderers(root, assets)
+        connection = _readonly(game_db)
+        try:
+            player, err = resolve_player(connection, restricted)
+            if err is not None:
+                return err
+
+            tables = {
+                str(r[0])
+                for r in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "best_score" not in tables:
+                return jsonify({"error": "score_not_found"}), 404
+
+            song_id = None
+            if "chart" in tables:
+                q_lower = song_query.lower()
+                charts_rows = connection.execute(
+                    "SELECT song_id, name FROM chart"
+                ).fetchall()
+                exact_id = [r["song_id"] for r in charts_rows if str(r["song_id"]).lower() == q_lower]
+                exact_name = [r["song_id"] for r in charts_rows if str(r["name"] or "").lower() == q_lower]
+                prefix_match = [
+                    r["song_id"]
+                    for r in charts_rows
+                    if str(r["name"] or "").lower().startswith(q_lower)
+                    or str(r["song_id"]).lower().startswith(q_lower)
+                ]
+                sub_match = [
+                    r["song_id"]
+                    for r in charts_rows
+                    if q_lower in str(r["name"] or "").lower()
+                    or q_lower in str(r["song_id"]).lower()
+                ]
+                for bucket in (exact_id, exact_name, prefix_match, sub_match):
+                    if bucket:
+                        song_id = str(bucket[0])
+                        break
+            if song_id is None and SONG_ID_PATTERN.fullmatch(song_query):
+                song_id = song_query
+            if song_id is None:
+                return jsonify({"error": "song_not_found"}), 404
+
+            user_id = int(player["user_id"])
+            if parsed_diff is not None:
+                score_row = connection.execute(
+                    "SELECT song_id, difficulty, score, COALESCE(best_clear_type, clear_type) AS clear_type, "
+                    "rating, time_played, perfect_count, shiny_perfect_count, near_count, miss_count "
+                    "FROM best_score WHERE user_id = ? AND song_id = ? AND difficulty = ? LIMIT 1",
+                    (user_id, song_id, parsed_diff),
+                ).fetchone()
+            else:
+                score_row = connection.execute(
+                    "SELECT song_id, difficulty, score, COALESCE(best_clear_type, clear_type) AS clear_type, "
+                    "rating, time_played, perfect_count, shiny_perfect_count, near_count, miss_count "
+                    "FROM best_score WHERE user_id = ? AND song_id = ? ORDER BY difficulty DESC LIMIT 1",
+                    (user_id, song_id),
+                ).fetchone()
+
+            if score_row is None:
+                return jsonify({"error": "score_not_found"}), 404
+
+            card = build_score_card(
+                connection,
+                bot_core,
+                player,
+                dict(score_row),
+                is_recent=False,
+            )
+        finally:
+            connection.close()
+
+        image_bytes = card_renderer.render_score_card(card)
+        return Response(image_bytes, mimetype="image/png")
 
     return bp

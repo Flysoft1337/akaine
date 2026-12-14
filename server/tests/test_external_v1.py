@@ -289,6 +289,44 @@ class ExternalApiV1Tests(unittest.TestCase):
         ids = [row["user_id"] for row in res.get_json()["data"]]
         self.assertEqual(ids, [pub["user_id"]])
 
+    def test_render_endpoints_and_privacy(self) -> None:
+        repo, client = self._build_fixture()
+        repo.register_mapping(701, 101, "AlicePub", "101010101")
+        t_comm, _ = repo.issue_community_api_key(701, "comm-render")
+        t_admin = repo.rotate_external_api_key(702)
+        hc = {"Authorization": f"Bearer {t_comm}"}
+        ha = {"Authorization": f"Bearer {t_admin}"}
+
+        # Unauthenticated rejected
+        self.assertEqual(client.get("/external/v1/render/b30?username=AlicePub").status_code, 401)
+
+        # Wide & vertical B30 JPEG
+        r_wide = client.get("/external/v1/render/b30?username=AlicePub&style=wide", headers=hc)
+        self.assertEqual(r_wide.status_code, 200)
+        self.assertEqual(r_wide.mimetype, "image/jpeg")
+        self.assertTrue(r_wide.data.startswith(b"\xff\xd8\xff"))
+
+        r_vert = client.get("/external/v1/render/b30?user_code=101010101&style=vertical", headers=hc)
+        self.assertEqual(r_vert.status_code, 200)
+        self.assertEqual(r_vert.mimetype, "image/jpeg")
+        self.assertTrue(r_vert.data.startswith(b"\xff\xd8\xff"))
+
+        # Recent & single score PNG
+        r_recent = client.get("/external/v1/render/recent?username=AlicePub", headers=hc)
+        self.assertEqual(r_recent.status_code, 200)
+        self.assertEqual(r_recent.mimetype, "image/png")
+        self.assertTrue(r_recent.data.startswith(b"\x89PNG\r\n\x1a\n"))
+
+        r_score = client.get("/external/v1/render/score?username=AlicePub&song=test&difficulty=ftr", headers=hc)
+        self.assertEqual(r_score.status_code, 200)
+        self.assertEqual(r_score.mimetype, "image/png")
+        self.assertTrue(r_score.data.startswith(b"\x89PNG\r\n\x1a\n"))
+
+        # Privacy check: community cannot render EvePriv, admin can
+        self.assertEqual(client.get("/external/v1/render/b30?username=EvePriv", headers=hc).status_code, 404)
+        self.assertEqual(client.get("/external/v1/render/b30?username=EvePriv", headers=ha).status_code, 200)
+        self.assertEqual(client.get("/external/v1/render/b30?username=AlicePub&style=bad", headers=ha).status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()
