@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('道具与搭档') }}{% endblock %}
+{% block header %}<h1>{{ tr('道具与搭档') }}</h1>{% endblock %}
+{% block content %}
+<div class="panels">
+{% call ui.panel(tr('发放 / 设置道具'), 'useritems/grant', tr('应用道具修改'), '') %}
+    {{ ui.player_fields() }}
+    <div class="pair">
+      <label>{{ tr('物品类型') }}
+        <select name="item_type">
+          <option value="core">{{ tr('角色核心') }} (core)</option>
+          <option value="pick_ticket">{{ tr('自选券') }} (pick_ticket)</option>
+          <option value="anni5tix">{{ tr('五周年兑换券') }} (anni5tix)</option>
+          <option value="pack">{{ tr('曲包') }} (pack)</option>
+          <option value="single">{{ tr('单曲') }} (single)</option>
+          <option value="world_song">{{ tr('世界模式歌曲') }} (world_song)</option>
+          <option value="world_unlock">{{ tr('世界模式场景') }} (world_unlock)</option>
+          <option value="course_banner">Course banner</option>
+          <option value="fragment">Fragments</option>
+        </select>
+      </label>
+      <label>{{ tr('操作模式') }}
+        <select name="mode">
+          <option value="add">{{ tr('在现有数量上增加') }}</option>
+          <option value="set">{{ tr('直接设为指定数量') }}</option>
+        </select>
+      </label>
+    </div>
+    <div class="pair">
+      <label>{{ tr('物品编号') }}
+        <input name="item_id" list="item-id-options" placeholder="core_generic / pick_ticket" required>
+      </label>
+      <label>{{ tr('物品数量') }}
+        <input name="amount" type="number" min="0" value="1" required>
+      </label>
+    </div>
+    <datalist id="item-id-options">
+      {% for row in item_options %}
+      <option value="{{ row[0] }}">{{ row[1] }} · {{ row[0] }}</option>
+      {% endfor %}
+    </datalist>
+{% endcall %}
+
+{% call ui.panel(tr('搭档全部满级并觉醒'), 'useritems/chars', tr('全部满级觉醒'), tr('确认将该玩家的全部搭档设为满级并觉醒？')) %}
+    {{ ui.player_fields() }}
+    <input type="hidden" name="action" value="unlock_all_max">
+    <p class="hint">{{ tr('将角色表中的全部搭档授予该玩家，并直接设为满级与觉醒状态。') }}</p>
+{% endcall %}
+
+{% call ui.panel(tr('设置单个搭档等级与觉醒'), 'useritems/chars', tr('更新搭档'), '') %}
+    {{ ui.player_fields() }}
+    <input type="hidden" name="action" value="single">
+    <div class="pair">
+      <label>{{ tr('角色编号') }}
+        <input name="character_id" list="char-id-options" type="number" min="0" required>
+      </label>
+      {{ ui.field('char_level') }}
+    </div>
+    <label>{{ tr('觉醒状态') }}
+      <select name="is_uncapped">
+        <option value="">{{ tr('保持不变') }}</option>
+        <option value="1">{{ tr('已觉醒') }}</option>
+        <option value="0">{{ tr('未觉醒') }}</option>
+      </select>
+    </label>
+    <datalist id="char-id-options">
+      {% for cid, cname in char_options %}
+      <option value="{{ cid }}">#{{ cid }} {{ cname }}</option>
+      {% endfor %}
+    </datalist>
+{% endcall %}
+
+{% call ui.panel(tr('一键解锁全部内容'), 'useritems/unlockall', tr('解锁全部曲包与单曲'), tr('确认为该玩家解锁全部曲包、单曲与世界模式地图？')) %}
+    {{ ui.player_fields() }}
+    <p class="hint">{{ tr('授予该玩家全部曲包、单曲、世界模式曲目/场景与段位横幅，并解除世界模式地图锁定。') }}</p>
+{% endcall %}
+</div>
+{% endblock %}

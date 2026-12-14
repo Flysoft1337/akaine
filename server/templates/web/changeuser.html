@@ -8,12 +8,36 @@
     {{ ui.player_fields() }}
     <p class="hint">{{ tr('不修改的属性请留空。') }}</p>
     <div class="pair">{{ ui.field('new_name') }}{{ ui.field('new_user_code') }}</div>
-    {{ ui.field('rating_ptt') }}
+    <div class="pair">{{ ui.field('rating_ptt') }}{{ ui.field('stamina') }}</div>
     <div class="pair">{{ ui.field('ticket') }}{{ ui.field('fragment') }}</div>
+    <div class="pair">
+      <label>{{ tr('隐藏 Potential') }}
+        <select name="is_hide_rating">
+          <option value="">{{ tr('保持不变') }}</option>
+          <option value="0">{{ tr('显示') }}</option>
+          <option value="1">{{ tr('隐藏') }}</option>
+        </select>
+      </label>
+      <label>{{ tr('档案公开状态') }}
+        <select name="is_profile_public">
+          <option value="">{{ tr('保持不变') }}</option>
+          <option value="1">{{ tr('公开') }}</option>
+          <option value="0">{{ tr('私密') }}</option>
+        </select>
+      </label>
+    </div>
 {% endcall %}
 {% call ui.panel(tr('统一设置余额'), 'changeuser/edituser', tr('修改全部玩家'), tr('此操作影响全部玩家，确认继续？')) %}
     <p class="hint">{{ tr('不修改的属性请留空。将所有玩家的余额改为相同数值。') }}</p>
     <div class="pair">{{ ui.field('ticket') }}{{ ui.field('fragment') }}</div>
+{% endcall %}
+{% call ui.panel(tr('重算单人 Potential'), 'changeuser/recalcptt', tr('重新计算 PTT'), '') %}
+    {{ ui.player_fields() }}
+    <p class="hint">{{ tr('根据该玩家当前最佳成绩重新计算 7.3.1 Potential。') }}</p>
+{% endcall %}
+{% call ui.panel(tr('强制踢下线'), 'changeuser/kick', tr('清除登录状态'), tr('确认清除该玩家的登录会话？')) %}
+    {{ ui.player_fields() }}
+    <p class="hint">{{ tr('清除该玩家当前登录令牌与游玩会话，客户端需重新登录。') }}</p>
 {% endcall %}
 </div>
 {% endblock %}

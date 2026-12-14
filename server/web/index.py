@@ -1,9 +1,12 @@
+import io
 import os
 import time
+from pathlib import Path
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, request, send_file, session, url_for
 from werkzeug.utils import secure_filename
 
+import web.admin_ops as admin_ops
 import web.system
 import web.webscore
 from core.account_provisioning import USERNAME_PATTERN, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH
@@ -39,6 +42,16 @@ def is_number(s):
     except ValueError:
         pass
     return False
+
+
+def _find_user_id(c, name: str, user_code: str):
+    if user_code:
+        row = c.execute('select user_id from user where user_code = :a', {'a': user_code}).fetchone()
+    elif name:
+        row = c.execute('select user_id from user where name = :a', {'a': name}).fetchone()
+    else:
+        return None
+    return row[0] if row else None
 
 
 @bp.route('/index')
@@ -165,6 +178,7 @@ def all_player():
     with Connect() as c:
         c.execute('''select * from user order by rating_ptt DESC''')
         x = c.fetchall()
+        user_cols = {row[1]: idx for idx, row in enumerate(c.execute("pragma table_info(user)").fetchall())}
         frag_map = {
             row[0]: row[1]
             for row in c.execute(
@@ -174,7 +188,7 @@ def all_player():
         if x:
             posts = []
             for i in x:
-                join_data = None
+                join_date = None
                 time_played = None
                 if i[3]:
                     join_date = time.strftime('%Y-%m-%d %H:%M:%S',
@@ -186,6 +200,11 @@ def all_player():
                     ban_flag = True
                 else:
                     ban_flag = False
+
+                max_stam_ts = i[user_cols['max_stamina_ts']] if 'max_stamina_ts' in user_cols else 0
+                raw_stam = i[user_cols['stamina']] if 'stamina' in user_cols else 12
+                hide_rating = bool(i[user_cols['is_hide_rating']]) if 'is_hide_rating' in user_cols else False
+                profile_public = bool(i[user_cols['is_profile_public']]) if 'is_profile_public' in user_cols and i[user_cols['is_profile_public']] is not None else True
 
                 posts.append({'name': i[1],
                               'user_id': i[0],
@@ -204,6 +223,9 @@ def all_player():
                               'rating': i[22],
                               'ticket': i[26],
                               'fragment': frag_map.get(i[0], 0),
+                              'stamina': admin_ops.compute_current_stamina(max_stam_ts, raw_stam),
+                              'is_hide_rating': hide_rating,
+                              'is_profile_public': profile_public,
                               'ban_flag': ban_flag
                               })
         else:
@@ -587,6 +609,21 @@ def edit_user():
             rating_ptt = stored_potential(ptt_val)
         else:
             rating_ptt = None
+
+        raw_stamina = request.form.get('stamina', '').strip()
+        stamina = int(raw_stamina) if raw_stamina != '' else None
+        if stamina is not None and not (0 <= stamina <= 999):
+            raise ValueError('stamina out of range')
+
+        raw_hide_rating = request.form.get('is_hide_rating', '').strip()
+        if raw_hide_rating not in {'', '0', '1'}:
+            raise ValueError('invalid is_hide_rating')
+        is_hide_rating = int(raw_hide_rating) if raw_hide_rating != '' else None
+
+        raw_profile_public = request.form.get('is_profile_public', '').strip()
+        if raw_profile_public not in {'', '0', '1'}:
+            raise ValueError('invalid is_profile_public')
+        is_profile_public = int(raw_profile_public) if raw_profile_public != '' else None
     except ValueError:
         flash('输入的数据格式有误。')
         return redirect(url_for('index.change_user'))
@@ -648,14 +685,20 @@ def edit_user():
                             user_updates['rating_ptt'] = rating_ptt
                         if ticket is not None:
                             user_updates['ticket'] = ticket
+                        if is_hide_rating is not None:
+                            user_updates['is_hide_rating'] = is_hide_rating
+                        if is_profile_public is not None:
+                            user_updates['is_profile_public'] = is_profile_public
 
-                        if not user_updates and fragment is None:
+                        if not user_updates and fragment is None and stamina is None:
                             error = '没有需要修改的内容。'
                         else:
                             if user_updates:
                                 set_clause = ', '.join(f'{col} = :{col}' for col in user_updates)
                                 params = dict(user_updates, user_id=user_id)
                                 c.execute(f'update user set {set_clause} where user_id = :user_id', params)
+                            if stamina is not None:
+                                admin_ops.set_user_stamina(c, user_id, stamina)
                             if fragment is not None:
                                 c.execute(
                                     "insert or replace into user_item(user_id, item_id, type, amount) "
@@ -667,6 +710,43 @@ def edit_user():
     if error:
         flash(error)
 
+    return redirect(url_for('index.change_user'))
+
+
+@bp.route('/changeuser/recalcptt', methods=['POST'])
+@login_required
+def recalc_user_ptt():
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
+    if not name and not user_code:
+        flash('请填写查询条件。')
+        return redirect(url_for('index.change_user'))
+    with Connect() as c:
+        user_id = _find_user_id(c, name, user_code)
+        if not user_id:
+            flash('玩家不存在')
+            return redirect(url_for('index.change_user'))
+        new_ptt = stored_potential(best_potential(c, user_id))
+        c.execute('update user set rating_ptt = ? where user_id = ?', (new_ptt, user_id))
+    flash(f'已重算 Potential：{new_ptt / 100:.3f}')
+    return redirect(url_for('index.change_user'))
+
+
+@bp.route('/changeuser/kick', methods=['POST'])
+@login_required
+def kick_user():
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
+    if not name and not user_code:
+        flash('请填写查询条件。')
+        return redirect(url_for('index.change_user'))
+    with Connect() as c:
+        user_id = _find_user_id(c, name, user_code)
+        if not user_id:
+            flash('玩家不存在')
+            return redirect(url_for('index.change_user'))
+        removed = admin_ops.kick_user_sessions(c, user_id)
+    flash(f'已清除登录状态（{removed} 条会话）。')
     return redirect(url_for('index.change_user'))
 
 
@@ -1475,6 +1555,224 @@ def delete_user_score():
         flash(error)
 
     return redirect(url_for('index.ban_user'))
+
+
+@bp.route('/banuser/deleteuser', methods=['POST'])
+@login_required
+def delete_user_account():
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
+    if not name and not user_code:
+        flash('请填写查询条件。')
+        return redirect(url_for('index.ban_user'))
+    with Connect() as c:
+        user_id = _find_user_id(c, name, user_code)
+        if not user_id:
+            flash('玩家不存在')
+            return redirect(url_for('index.ban_user'))
+        admin_ops.delete_user_completely(c, user_id)
+    flash('已永久删除玩家账号')
+    return redirect(url_for('index.ban_user'))
+
+
+@bp.route('/useritems', methods=['GET'])
+@login_required
+def user_items():
+    with Connect() as c:
+        items = c.execute(
+            "select item_id, type from item where type in ('core', 'pick_ticket', 'anni5tix', 'pack', 'single', 'world_song', 'world_unlock') "
+            "order by type, item_id"
+        ).fetchall()
+        chars = c.execute(
+            "select character_id, name from character order by character_id"
+        ).fetchall()
+    return render_template('web/useritems.html', item_options=items, char_options=chars)
+
+
+@bp.route('/useritems/grant', methods=['POST'])
+@login_required
+def grant_user_item_route():
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
+    item_type = request.form.get('item_type', '').strip()
+    item_id = request.form.get('item_id', '').strip()
+    mode = request.form.get('mode', 'add').strip()
+    try:
+        amount = int(request.form.get('amount', '').strip())
+        if amount < 0:
+            raise ValueError('negative amount')
+    except ValueError:
+        flash('输入的数据格式有误。')
+        return redirect(url_for('index.user_items'))
+
+    if not name and not user_code:
+        flash('请填写查询条件。')
+        return redirect(url_for('index.user_items'))
+
+    with Connect() as c:
+        user_id = _find_user_id(c, name, user_code)
+        if not user_id:
+            flash('玩家不存在')
+            return redirect(url_for('index.user_items'))
+        try:
+            new_amount = admin_ops.grant_user_item(c, user_id, item_type, item_id, amount, mode)
+        except ValueError as exc:
+            flash(str(exc))
+            return redirect(url_for('index.user_items'))
+    flash(f'已更新物品 {item_type}:{item_id}，当前数量 {new_amount}')
+    return redirect(url_for('index.user_items'))
+
+
+@bp.route('/useritems/chars', methods=['POST'])
+@login_required
+def edit_user_chars_route():
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
+    action = request.form.get('action', 'unlock_all_max').strip()
+    if not name and not user_code:
+        flash('请填写查询条件。')
+        return redirect(url_for('index.user_items'))
+
+    with Connect() as c:
+        user_id = _find_user_id(c, name, user_code)
+        if not user_id:
+            flash('玩家不存在')
+            return redirect(url_for('index.user_items'))
+
+        if action == 'unlock_all_max':
+            count = admin_ops.unlock_all_user_characters(c, user_id)
+            flash(f'已为该玩家解锁并满级觉醒全部 {count} 个搭档。')
+        elif action == 'single':
+            try:
+                cid = int(request.form.get('character_id', '').strip())
+                raw_lvl = request.form.get('char_level', '').strip()
+                lvl = int(raw_lvl) if raw_lvl != '' else None
+                if lvl is not None and not (1 <= lvl <= 30):
+                    raise ValueError('level range')
+                raw_uncap = request.form.get('is_uncapped', '').strip()
+                if raw_uncap not in {'', '0', '1'}:
+                    raise ValueError('uncap range')
+                uncap = int(raw_uncap) if raw_uncap != '' else None
+            except ValueError:
+                flash('输入的数据格式有误。')
+                return redirect(url_for('index.user_items'))
+            if not admin_ops.set_single_user_character(c, user_id, cid, lvl, uncap):
+                flash('角色不存在')
+                return redirect(url_for('index.user_items'))
+            flash(f'已更新搭档 #{cid} 属性。')
+        else:
+            flash('无效的操作。')
+    return redirect(url_for('index.user_items'))
+
+
+@bp.route('/useritems/unlockall', methods=['POST'])
+@login_required
+def unlock_all_content_route():
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
+    if not name and not user_code:
+        flash('请填写查询条件。')
+        return redirect(url_for('index.user_items'))
+    with Connect() as c:
+        user_id = _find_user_id(c, name, user_code)
+        if not user_id:
+            flash('玩家不存在')
+            return redirect(url_for('index.user_items'))
+        count = admin_ops.unlock_all_user_content(c, user_id)
+    flash(f'已解锁全部曲包、单曲与世界模式条目（共 {count} 项）。')
+    return redirect(url_for('index.user_items'))
+
+
+@bp.route('/apikeys', methods=['GET'])
+@login_required
+def api_keys():
+    new_token = session.pop('_new_api_token', None)
+    keys = admin_ops.list_external_api_keys()
+    return render_template('web/apikeys.html', keys=keys, new_token=new_token)
+
+
+@bp.route('/apikeys/create', methods=['POST'])
+@login_required
+def create_api_key_route():
+    scope = request.form.get('scope', 'admin').strip()
+    label = request.form.get('label', '').strip()
+    try:
+        token = admin_ops.create_external_api_key(scope=scope, label=label, created_by='web-admin')
+    except ValueError as exc:
+        flash(str(exc))
+        return redirect(url_for('index.api_keys'))
+    session['_new_api_token'] = token
+    flash('已生成新的 API Key，请立即复制保存（页面刷新后不再显示明文）。')
+    return redirect(url_for('index.api_keys'))
+
+
+@bp.route('/apikeys/revoke', methods=['POST'])
+@login_required
+def revoke_api_key_route():
+    key_hash = request.form.get('key_hash', '').strip()
+    if admin_ops.revoke_external_api_key(key_hash):
+        flash('已吊销该 API Key。')
+    else:
+        flash('未找到对应的 API Key。')
+    return redirect(url_for('index.api_keys'))
+
+
+@bp.route('/status', methods=['GET'])
+@login_required
+def system_status():
+    with Connect() as c:
+        status = admin_ops.collect_system_status(c)
+    return render_template('web/status.html', status=status)
+
+
+@bp.route('/status/backup', methods=['POST'])
+@login_required
+def run_backup_route():
+    game_db = Path(Constant.SQLITE_DATABASE_PATH).resolve()
+    log_db = Path(Constant.SQLITE_LOG_DATABASE_PATH).resolve()
+    bot_db = admin_ops.get_api_key_db_path()
+    backup_dir = game_db.parent / 'backup'
+    created = []
+    for db_path in (game_db, log_db, bot_db):
+        if db_path.is_file():
+            out_path = admin_ops.create_online_backup(db_path, backup_dir)
+            created.append(out_path.name)
+    flash(f'热备份完成：{", ".join(created)}' if created else '未找到可备份的数据库文件。')
+    return redirect(url_for('index.system_status'))
+
+
+@bp.route('/status/download/<target>', methods=['GET'])
+@login_required
+def download_backup_route(target: str):
+    target_map = {
+        'game': Path(Constant.SQLITE_DATABASE_PATH).resolve(),
+        'log': Path(Constant.SQLITE_LOG_DATABASE_PATH).resolve(),
+        'bot': admin_ops.get_api_key_db_path(),
+    }
+    db_path = target_map.get(target)
+    if db_path is None or not db_path.is_file():
+        abort(404)
+    data, filename = admin_ops.export_db_gzip_bytes(db_path)
+    return send_file(
+        io.BytesIO(data),
+        mimetype='application/gzip',
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+@bp.route('/status/recalcptt-all', methods=['POST'])
+@login_required
+def recalc_all_ptt_route():
+    with Connect() as c:
+        user_ids = [row[0] for row in c.execute('select user_id from user').fetchall()]
+        for uid in user_ids:
+            c.execute(
+                'update user set rating_ptt = ? where user_id = ?',
+                (stored_potential(best_potential(c, uid)), uid),
+            )
+    flash(f'已重算全部 {len(user_ids)} 名玩家的 Potential。')
+    return redirect(url_for('index.system_status'))
 
 
 @bp.route('/changescore', methods=['GET'])

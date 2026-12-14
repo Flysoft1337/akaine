@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('系统状态与备份') }}{% endblock %}
+{% block header %}<h1>{{ tr('系统状态与备份') }}</h1>{% endblock %}
+{% block content %}
+<div class="stat-grid">
+  <div class="record"><h3>{{ tr('玩家总数') }}</h3><strong>{{ status.counts.users }}</strong><p class="hint">{{ tr('已封禁') }}: {{ status.counts.banned }}</p></div>
+  <div class="record"><h3>{{ tr('最佳成绩') }}</h3><strong>{{ status.counts.best_scores }}</strong><p class="hint">Recent30: {{ status.counts.recent_scores }}</p></div>
+  <div class="record"><h3>{{ tr('曲库 / 搭档') }}</h3><strong>{{ status.counts.charts }} / {{ status.counts.characters }}</strong><p class="hint">API Keys: {{ status.counts.api_keys }}</p></div>
+  <div class="record"><h3>{{ tr('在线会话 / Link Play') }}</h3><strong>{{ status.counts.sessions }}</strong><p class="hint">Link Play: {{ status.linkplay_status }}</p></div>
+  <div class="record"><h3>{{ tr('磁盘可用空间') }}</h3><strong>{{ status.disk.free_gb }} GB</strong><p class="hint">{{ tr('总计') }} {{ status.disk.total_gb }} GB ({{ status.disk.used_pct }}%)</p></div>
+</div>
+
+<h2>{{ tr('数据库文件与下载') }}</h2>
+<div class="record">
+  <table>
+    <thead>
+      <tr>
+        <th>{{ tr('文件') }}</th>
+        <th>{{ tr('大小') }}</th>
+        <th>{{ tr('最后修改') }}</th>
+        <th>{{ tr('下载热备份') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in status.db_files %}
+      <tr>
+        <td><code>{{ f.name }}</code></td>
+        <td>{{ f.size_kb }} KB</td>
+        <td>{{ f.mtime }}</td>
+        <td>
+          {% if f.name == 'arcaea_database.db' and f.mtime != '—' %}
+          <a href="{{ url_for('index.download_backup_route', target='game') }}">{{ tr('下载 .db.gz') }}</a>
+          {% elif f.name == 'arcaea_log.db' and f.mtime != '—' %}
+          <a href="{{ url_for('index.download_backup_route', target='log') }}">{{ tr('下载 .db.gz') }}</a>
+          {% elif f.name == 'discord_bot.db' and f.mtime != '—' %}
+          <a href="{{ url_for('index.download_backup_route', target='bot') }}">{{ tr('下载 .db.gz') }}</a>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<h2>{{ tr('维护操作') }}</h2>
+<div class="panels">
+{% call ui.panel(tr('立即执行在线热备份'), 'status/backup', tr('立即备份'), '') %}
+    <p class="hint">{{ tr('使用 sqlite3.backup() 在线热备份并做完整性校验，压缩保存至服务器 backup 目录。') }}</p>
+{% endcall %}
+{% call ui.panel(tr('重算全服 Potential'), 'status/recalcptt-all', tr('重算全部玩家 PTT'), tr('确认重新计算全服所有玩家的 Potential？')) %}
+    <p class="hint">{{ tr('按当前 best_score 与 7.3.1 算法批量刷新所有玩家的总 Potential。') }}</p>
+{% endcall %}
+</div>
+
+{% if status.backups %}
+<h2>{{ tr('最近备份文件') }}</h2>
+<div class="record">
+  <table>
+    <thead>
+      <tr><th>{{ tr('文件名') }}</th><th>{{ tr('目录') }}</th><th>{{ tr('大小') }}</th><th>{{ tr('时间') }}</th></tr>
+    </thead>
+    <tbody>
+      {% for b in status.backups %}
+      <tr><td><code>{{ b.name }}</code></td><td><code>{{ b.dir }}</code></td><td>{{ b.size_kb }} KB</td><td>{{ b.mtime }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

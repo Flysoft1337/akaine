@@ -6,11 +6,11 @@
 {% endblock %}
 {% block content %}
 {% set groups = [
-  (tr('玩家管理'), [('all_player',tr('玩家列表')),('change_user',tr('编辑玩家信息')),('edit_userpwd',tr('修改密码')),('change_user_purchase',tr('编辑玩家购买记录')),('update_user_save',tr('更新玩家存档')),('ban_user',tr('封禁管理'))]),
+  (tr('玩家管理'), [('all_player',tr('玩家列表')),('change_user',tr('编辑玩家信息')),('edit_userpwd',tr('修改密码')),('user_items',tr('道具与搭档')),('change_user_purchase',tr('编辑玩家购买记录')),('update_user_save',tr('更新玩家存档')),('ban_user',tr('封禁管理'))]),
   (tr('成绩与曲库'), [('single_player_score',tr('玩家成绩')),('single_player_ptt',tr('Potential详情')),('single_chart_top',tr('谱面排行榜')),('all_song',tr('谱面列表')),('change_song',tr('编辑歌曲')),('change_score',tr('删除成绩'))]),
   (tr('角色与商店'), [('all_character',tr('角色列表')),('change_character',tr('编辑角色')),('all_item',tr('物品列表')),('change_item',tr('编辑物品')),('all_purchase',tr('商品列表')),('change_purchase',tr('编辑商品')),('change_purchase_item',tr('编辑商品内容'))]),
   (tr('奖励与兑换'), [('all_present',tr('奖励列表')),('change_present',tr('编辑奖励')),('deliver_present',tr('发放奖励')),('all_redeem',tr('兑换码列表')),('change_redeem',tr('编辑兑换码'))]),
-  (tr('系统维护'), [('update_database',tr('更新数据库'))])
+  (tr('系统维护'), [('system_status',tr('系统状态与备份')),('api_keys',tr('查分 API Key')),('update_database',tr('更新数据库'))])
 ] %}
 <div class="groups">
 {% for title, links in groups %}

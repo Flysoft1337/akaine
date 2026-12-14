@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('查分 API Key') }}{% endblock %}
+{% block header %}<h1>{{ tr('查分 API Key') }}</h1>{% endblock %}
+{% block content %}
+{% if new_token %}
+<div class="token-box" role="status">
+  <strong>{{ tr('新生成的 Bearer Token（仅展示这一次，请立即复制保存）：') }}</strong>
+  <code>{{ new_token }}</code>
+</div>
+{% endif %}
+
+<div class="panels">
+{% call ui.panel(tr('生成 API Key'), 'apikeys/create', tr('生成新 Key'), '') %}
+    <label>{{ tr('备注名称') }}
+      <input name="label" type="text" maxlength="64" placeholder="maibot-qq / discord-bot">
+    </label>
+    <label>{{ tr('权限范围') }}
+      <select name="scope">
+        <option value="admin">{{ tr('管理员 (admin · 300 次/分 · 可查所有玩家)') }}</option>
+        <option value="community">{{ tr('社区 (community · 60 次/分 · 仅公开档案)') }}</option>
+      </select>
+    </label>
+    <p class="hint">{{ tr('用于 QQ 查分插件、第三方工具访问 /external/v1/* 只读与渲染接口。') }}</p>
+{% endcall %}
+</div>
+
+<h2>{{ tr('已签发的 Key') }}</h2>
+{% if keys %}
+<div class="record">
+  <table>
+    <thead>
+      <tr>
+        <th>{{ tr('备注') }}</th>
+        <th>{{ tr('权限') }}</th>
+        <th>{{ tr('哈希前缀') }}</th>
+        <th>{{ tr('签发者') }}</th>
+        <th>{{ tr('创建时间') }}</th>
+        <th>{{ tr('操作') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for k in keys %}
+      <tr>
+        <td>{{ k.label or '—' }}</td>
+        <td><code>{{ k.scope }}</code></td>
+        <td><code>{{ k.key_prefix }}…</code></td>
+        <td>{{ k.created_by }}</td>
+        <td>{{ k.created_at }}</td>
+        <td>
+          <form method="post" action="{{ url_for('index.revoke_api_key_route') }}" class="inline-form" data-confirm="{{ tr('确认吊销该 API Key？使用它的插件将立即失效。') }}">
+            <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+            <input type="hidden" name="key_hash" value="{{ k.key_hash }}">
+            <button type="submit" class="danger-btn">{{ tr('吊销') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="hint">{{ tr('暂无 API Key。') }}</p>
+{% endif %}
+{% endblock %}

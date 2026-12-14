@@ -132,3 +132,11 @@ html:not([lang="zh-CN"]) .panel button {height:auto;white-space:normal}
   .console nav #language {order:-1}
   .console nav .brand {order:-2}
 }
+.card-actions {display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:13px}
+.token-box {padding:14px 18px;background:#eefaf2;border:1px solid #9bd4b1;border-radius:12px;margin:0 0 18px;display:flex;flex-direction:column;gap:6px}
+.token-box code {font-size:14px;word-break:break-all;background:#fff;padding:8px 10px;border-radius:8px;border:1px solid #cde8d6}
+.stat-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:0 0 18px}
+.stat-grid .record {padding:16px}
+.inline-form {margin:0 !important;display:inline}
+.danger-btn {background:#a33856 !important;padding:6px 12px !important;margin:0 !important;font-size:13px}
+.danger-btn:hover {background:#852340 !important}

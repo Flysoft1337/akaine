@@ -1,0 +1,302 @@
+import gzip
+import hashlib
+import re
+import sqlite3
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+from flask import Flask
+
+SERVER_ROOT = Path(__file__).resolve().parents[1]
+if str(SERVER_ROOT) not in sys.path:
+    sys.path.insert(0, str(SERVER_ROOT))
+
+import web.index
+import web.login
+from core.config_manager import Config
+from core.constant import Constant
+from core.init import DatabaseInit
+from core.sql import Connect
+from tools.create_user_cli import create_account
+
+
+class WebAdminExtTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        self.game_db = root / "arcaea_database.db"
+        self.log_db = root / "arcaea_log.db"
+        DatabaseInit(str(self.game_db), str(SERVER_ROOT / "database" / "init")).init()
+        with closing(sqlite3.connect(self.log_db)) as conn:
+            conn.executescript(
+                "CREATE TABLE user_score (user_id INTEGER, song_id TEXT, difficulty INTEGER, "
+                "time_played INTEGER, score INTEGER, shiny_perfect_count INTEGER, perfect_count INTEGER, "
+                "near_count INTEGER, miss_count INTEGER, health INTEGER, modifier INTEGER, "
+                "clear_type INTEGER, rating REAL);"
+            )
+            conn.commit()
+
+        self.p1 = create_account(self.game_db, "AdminTestOne", "Str0ngPass!1")
+        self.p2 = create_account(self.game_db, "AdminTestTwo", "Str0ngPass!2")
+
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute(
+                "INSERT INTO best_score (user_id, song_id, difficulty, score, rating, clear_type, best_clear_type) "
+                "VALUES (?, 'sayonarahatsukoi', 2, 9950000, 12.0, 2, 2)",
+                (self.p1["user_id"],),
+            )
+            conn.execute(
+                "INSERT INTO login (access_token, user_id, login_time, login_ip, login_device) "
+                "VALUES ('tok1', ?, 1000, '127.0.0.1', 'dev1')",
+                (self.p1["user_id"],),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO item (item_id, type, is_available) VALUES ('core_generic', 'core', 1)"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO item (item_id, type, is_available) VALUES ('test_pack', 'pack', 1)"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO character (character_id, name, max_level, is_uncapped) VALUES (0, 'Hikari', 30, 1)"
+            )
+            conn.commit()
+
+        self.orig_game = Constant.SQLITE_DATABASE_PATH
+        self.orig_log = Constant.SQLITE_LOG_DATABASE_PATH
+        self.orig_enable = Config.ENABLE_WEB_ADMIN
+        self.orig_user = Config.USERNAME
+        self.orig_pass = Config.PASSWORD
+        self.orig_secret = Config.SECRET_KEY
+
+        Constant.SQLITE_DATABASE_PATH = str(self.game_db)
+        Constant.SQLITE_LOG_DATABASE_PATH = str(self.log_db)
+        Config.ENABLE_WEB_ADMIN = True
+        Config.USERNAME = "admin"
+        Config.PASSWORD = "Adm1nTestPass!"
+        Config.SECRET_KEY = "unit-test-secret-ext"
+
+        def _restore():
+            Constant.SQLITE_DATABASE_PATH = self.orig_game
+            Constant.SQLITE_LOG_DATABASE_PATH = self.orig_log
+            Config.ENABLE_WEB_ADMIN = self.orig_enable
+            Config.USERNAME = self.orig_user
+            Config.PASSWORD = self.orig_pass
+            Config.SECRET_KEY = self.orig_secret
+
+        self.addCleanup(_restore)
+
+        game_db_str = str(self.game_db)
+        connect_patch = patch("web.index.Connect", side_effect=lambda: Connect(game_db_str))
+        connect_patch.start()
+        self.addCleanup(connect_patch.stop)
+
+        self.app = Flask(
+            "web_admin_ext_test",
+            template_folder=str(SERVER_ROOT / "templates"),
+            static_folder=str(SERVER_ROOT / "static"),
+        )
+        self.app.config["SECRET_KEY"] = Config.SECRET_KEY
+        self.app.register_blueprint(web.login.bp)
+        self.app.register_blueprint(web.index.bp)
+        self.client = self.app.test_client()
+
+        resp = self.client.post(
+            "/web/login",
+            data={"username": Config.USERNAME, "password": Config.PASSWORD},
+            follow_redirects=False,
+        )
+        self.assertEqual(resp.status_code, 302)
+
+    def _get_csrf(self) -> str:
+        html = self.client.get("/web/changeuser").get_data(as_text=True)
+        m = re.search(r'name="csrf_token"\s+value="([^"]+)"', html)
+        self.assertIsNotNone(m)
+        return m.group(1)
+
+    def test_stamina_privacy_recalc_kick_and_delete(self) -> None:
+        csrf = self._get_csrf()
+
+        r1 = self.client.post(
+            "/web/changeuser/edituser",
+            data={
+                "csrf_token": csrf,
+                "name": "AdminTestOne",
+                "user_code": "",
+                "stamina": "24",
+                "is_hide_rating": "1",
+                "is_profile_public": "0",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("用户信息修改成功", r1.get_data(as_text=True))
+
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            row = conn.execute(
+                "SELECT stamina, is_hide_rating, is_profile_public FROM user WHERE user_id = ?",
+                (self.p1["user_id"],),
+            ).fetchone()
+            self.assertEqual(row, (24, 1, 0))
+
+        # Check allplayer renders tags and quick links
+        all_html = self.client.get("/web/allplayer").get_data(as_text=True)
+        self.assertIn("隐藏PTT", all_html)
+        self.assertIn("私密档案", all_html)
+        self.assertIn("/web/useritems?", all_html)
+
+        # Recalc single PTT
+        r_ptt = self.client.post(
+            "/web/changeuser/recalcptt",
+            data={"csrf_token": csrf, "name": "AdminTestOne", "user_code": ""},
+            follow_redirects=True,
+        )
+        self.assertIn("已重算 Potential", r_ptt.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            ptt = conn.execute("SELECT rating_ptt FROM user WHERE user_id = ?", (self.p1["user_id"],)).fetchone()[0]
+            self.assertGreater(ptt, 0)
+
+        # Kick sessions
+        r_kick = self.client.post(
+            "/web/changeuser/kick",
+            data={"csrf_token": csrf, "name": "AdminTestOne", "user_code": ""},
+            follow_redirects=True,
+        )
+        self.assertIn("已清除登录状态", r_kick.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            cnt = conn.execute("SELECT COUNT(*) FROM login WHERE user_id = ?", (self.p1["user_id"],)).fetchone()[0]
+            self.assertEqual(cnt, 0)
+
+        # Delete second account
+        r_del = self.client.post(
+            "/web/banuser/deleteuser",
+            data={"csrf_token": csrf, "name": "AdminTestTwo", "user_code": ""},
+            follow_redirects=True,
+        )
+        self.assertIn("已永久删除玩家账号", r_del.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            exists = conn.execute("SELECT COUNT(*) FROM user WHERE user_id = ?", (self.p2["user_id"],)).fetchone()[0]
+            self.assertEqual(exists, 0)
+
+    def test_user_items_chars_and_unlock_all(self) -> None:
+        csrf = self._get_csrf()
+        self.assertEqual(self.client.get("/web/useritems").status_code, 200)
+
+        r_grant = self.client.post(
+            "/web/useritems/grant",
+            data={
+                "csrf_token": csrf,
+                "name": "AdminTestOne",
+                "user_code": "",
+                "item_type": "core",
+                "item_id": "core_generic",
+                "mode": "add",
+                "amount": "15",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("当前数量 15", r_grant.get_data(as_text=True))
+
+        r_chars = self.client.post(
+            "/web/useritems/chars",
+            data={
+                "csrf_token": csrf,
+                "name": "AdminTestOne",
+                "user_code": "",
+                "action": "unlock_all_max",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("满级觉醒", r_chars.get_data(as_text=True))
+
+        r_single_char = self.client.post(
+            "/web/useritems/chars",
+            data={
+                "csrf_token": csrf,
+                "name": "AdminTestOne",
+                "user_code": "",
+                "action": "single",
+                "character_id": "0",
+                "char_level": "25",
+                "is_uncapped": "1",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("已更新搭档 #0", r_single_char.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            row = conn.execute(
+                "SELECT level, exp, is_uncapped FROM user_char WHERE user_id = ? AND character_id = 0",
+                (self.p1["user_id"],),
+            ).fetchone()
+            self.assertEqual(row, (25, float(Constant.LEVEL_STEPS[25]), 1))
+
+        r_unlock = self.client.post(
+            "/web/useritems/unlockall",
+            data={"csrf_token": csrf, "name": "AdminTestOne", "user_code": ""},
+            follow_redirects=True,
+        )
+        self.assertIn("已解锁全部曲包", r_unlock.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            has_pack = conn.execute(
+                "SELECT amount FROM user_item WHERE user_id = ? AND item_id = 'test_pack' AND type = 'pack'",
+                (self.p1["user_id"],),
+            ).fetchone()
+            self.assertEqual(has_pack[0], 1)
+
+    def test_api_keys_and_system_status_backup(self) -> None:
+        csrf = self._get_csrf()
+
+        # API Key create -> view once -> revoke
+        r_create = self.client.post(
+            "/web/apikeys/create",
+            data={"csrf_token": csrf, "scope": "admin", "label": "qq-test"},
+            follow_redirects=True,
+        )
+        html = r_create.get_data(as_text=True)
+        m = re.search(r"<code>(ak_[A-Za-z0-9_-]+)</code>", html)
+        self.assertIsNotNone(m)
+        raw_token = m.group(1)
+        expected_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+        # Refreshing /web/apikeys no longer shows plaintext
+        html2 = self.client.get("/web/apikeys").get_data(as_text=True)
+        self.assertNotIn(raw_token, html2)
+        self.assertIn(expected_hash[:12], html2)
+
+        r_revoke = self.client.post(
+            "/web/apikeys/revoke",
+            data={"csrf_token": csrf, "key_hash": expected_hash},
+            follow_redirects=True,
+        )
+        self.assertIn("已吊销该 API Key", r_revoke.get_data(as_text=True))
+
+        # Status page, backup, download .db.gz, recalc all
+        r_status = self.client.get("/web/status")
+        self.assertEqual(r_status.status_code, 200)
+        self.assertIn("arcaea_database.db", r_status.get_data(as_text=True))
+
+        r_bak = self.client.post(
+            "/web/status/backup",
+            data={"csrf_token": csrf},
+            follow_redirects=True,
+        )
+        self.assertIn("热备份完成", r_bak.get_data(as_text=True))
+
+        r_dl = self.client.get("/web/status/download/game")
+        self.assertEqual(r_dl.status_code, 200)
+        raw_db = gzip.decompress(r_dl.data)
+        self.assertTrue(raw_db.startswith(b"SQLite format 3\x00"))
+
+        r_all_ptt = self.client.post(
+            "/web/status/recalcptt-all",
+            data={"csrf_token": csrf},
+            follow_redirects=True,
+        )
+        self.assertIn("已重算全部", r_all_ptt.get_data(as_text=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

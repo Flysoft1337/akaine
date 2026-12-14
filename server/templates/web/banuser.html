@@ -12,5 +12,9 @@
     {{ ui.player_fields() }}
     <p class="hint">{{ tr('删除该玩家的全部成绩，无法恢复。') }}</p>
 {% endcall %}
+{% call ui.panel(tr('删除玩家账号'), 'banuser/deleteuser', tr('永久删除账号'), tr('此操作将彻底删除该玩家及全部成绩、存档、好友数据，无法恢复！确认继续？')) %}
+    {{ ui.player_fields() }}
+    <p class="hint">{{ tr('彻底移除该玩家账号与关联记录（不可恢复，操作前建议先备份）。') }}</p>
+{% endcall %}
 </div>
 {% endblock %}
