@@ -13,11 +13,48 @@ from .util import parse_version
 
 
 _SHARED_CONN = threading.local()
+_THREAD_POOL = threading.local()
 
 
 class Connect:
     # 数据库连接类，上下文管理
     logger = None
+    _POOL_ENABLED: bool = False
+    _POOL_LOCK = threading.Lock()
+    _ALL_POOLED_CONNS: set[sqlite3.Connection] = set()
+    _CLEANUP_HOOKS: list = []
+
+    @classmethod
+    def register_pool_cleanup(cls, fn) -> None:
+        with cls._POOL_LOCK:
+            if fn not in cls._CLEANUP_HOOKS:
+                cls._CLEANUP_HOOKS.append(fn)
+
+    @classmethod
+    def enable_pool(cls, enabled: bool = True) -> None:
+        cls._POOL_ENABLED = bool(enabled)
+        if not cls._POOL_ENABLED:
+            cls.close_all_pooled()
+
+    @classmethod
+    def close_all_pooled(cls) -> None:
+        with cls._POOL_LOCK:
+            conns = list(cls._ALL_POOLED_CONNS)
+            cls._ALL_POOLED_CONNS.clear()
+            hooks = list(cls._CLEANUP_HOOKS)
+        for conn in conns:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        pool_map = getattr(_THREAD_POOL, 'conns', None)
+        if isinstance(pool_map, dict):
+            pool_map.clear()
+        for fn in hooks:
+            try:
+                fn()
+            except Exception:
+                pass
 
     @staticmethod
     def _configure_connection(conn: sqlite3.Connection) -> None:
@@ -82,6 +119,53 @@ class Connect:
                 self.conn = shared_conn
                 self._borrowed = True
                 self.c = self.conn.cursor()
+                return self.c
+
+        if Connect._POOL_ENABLED:
+            try:
+                st = os.stat(self.file_path)
+                file_id = (st.st_dev, st.st_ino)
+            except OSError:
+                file_id = None
+            if file_id is not None:
+                norm_path = os.path.abspath(self.file_path)
+                pool_map = getattr(_THREAD_POOL, 'conns', None)
+                if pool_map is None:
+                    pool_map = {}
+                    _THREAD_POOL.conns = pool_map
+                cached = pool_map.get(norm_path)
+                if cached is not None:
+                    cached_id, cached_conn = cached
+                    if cached_id == file_id:
+                        try:
+                            self.c = cached_conn.cursor()
+                            self.conn = cached_conn
+                            self._borrowed = True
+                            return self.c
+                        except sqlite3.ProgrammingError:
+                            pool_map.pop(norm_path, None)
+                            with Connect._POOL_LOCK:
+                                Connect._ALL_POOLED_CONNS.discard(cached_conn)
+                    else:
+                        pool_map.pop(norm_path, None)
+                        with Connect._POOL_LOCK:
+                            Connect._ALL_POOLED_CONNS.discard(cached_conn)
+                        try:
+                            cached_conn.close()
+                        except Exception:
+                            pass
+                conn = sqlite3.connect(self.file_path, timeout=10)
+                try:
+                    self._configure_connection(conn)
+                    self.c = conn.cursor()
+                except BaseException:
+                    conn.close()
+                    raise
+                pool_map[norm_path] = (file_id, conn)
+                with Connect._POOL_LOCK:
+                    Connect._ALL_POOLED_CONNS.add(conn)
+                self.conn = conn
+                self._borrowed = True
                 return self.c
 
         self.conn = sqlite3.connect(self.file_path, timeout=10)
@@ -590,6 +674,7 @@ class MemoryDatabase:
 
 @register
 def atexit():
+    Connect.close_all_pooled()
     MemoryDatabase.conn.close()
 
 

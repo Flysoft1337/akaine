@@ -23,7 +23,7 @@ from .auth import (
     clear_session_cookie,
     create_session,
     get_session,
-    open_game_ro,
+    open_game_ro_pooled,
     open_game_rw,
     revoke_session,
     revoke_user_sessions,
@@ -625,7 +625,7 @@ def create_blueprint(
 
     @bp.get("/me")
     def get_me():
-        conn = open_game_ro(_get_game_db())
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
         try:
             sess, row = _current_viewer(conn)
             if sess is None or row is None:
@@ -636,7 +636,8 @@ def create_blueprint(
             summary = _build_summary(conn, row, is_self=True, include_private_meta=True)
             return jsonify({"authenticated": True, "csrf": sess.csrf_val, "user": summary})
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
     @bp.post("/auth/login")
     def login():
@@ -656,7 +657,7 @@ def create_blueprint(
             return jsonify({"error": "rate_limited", "message": "该账号登录尝试过于频繁，请稍后再试"}), 429
 
         db_path = _get_game_db()
-        conn = open_game_ro(db_path)
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
         try:
             if USER_CODE_RE.fullmatch(username):
                 row_obj = conn.execute(
@@ -669,7 +670,8 @@ def create_blueprint(
                     (username,),
                 ).fetchone()
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
         if row_obj is None:
             return jsonify({"error": "invalid_credentials", "message": "用户名或密码错误"}), 401
@@ -701,12 +703,13 @@ def create_blueprint(
                 rw.close()
 
         sess = create_session(uid, ip, request.headers.get("User-Agent", ""))
-        conn = open_game_ro(db_path)
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
         try:
             user_row = _load_user_by_id(conn, uid)
             summary = _build_summary(conn, user_row, is_self=True, include_private_meta=True)
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
         resp = jsonify({"authenticated": True, "csrf": sess.csrf_val, "user": summary})
         set_session_cookie(resp, sess.sid)
@@ -727,11 +730,12 @@ def create_blueprint(
     @bp.post("/account/password")
     def change_password():
         db_path = _get_game_db()
-        ro = open_game_ro(db_path)
+        ro, _ro_pooled = open_game_ro_pooled(db_path)
         try:
             sess, _ = _current_viewer(ro)
         finally:
-            ro.close()
+            if not _ro_pooled:
+                ro.close()
         if sess is None:
             return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
         if not verify_csrf(sess):
@@ -793,11 +797,12 @@ def create_blueprint(
     @bp.post("/account/revoke-sessions")
     def revoke_all_sessions():
         db_path = _get_game_db()
-        ro = open_game_ro(db_path)
+        ro, _ro_pooled = open_game_ro_pooled(db_path)
         try:
             sess, _ = _current_viewer(ro)
         finally:
-            ro.close()
+            if not _ro_pooled:
+                ro.close()
         if sess is None:
             return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
         if not verify_csrf(sess):
@@ -827,7 +832,7 @@ def create_blueprint(
             limit = 12
         limit = max(1, min(24, limit))
 
-        conn = open_game_ro(_get_game_db())
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
         try:
             sess, _ = _current_viewer(conn)
             viewer_uid = sess.user_id if sess else None
@@ -874,11 +879,12 @@ def create_blueprint(
                 })
             return jsonify({"items": items})
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
     @bp.get("/players/<target>/summary")
     def player_summary(target: str):
-        conn = open_game_ro(_get_game_db())
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
         try:
             sess, _ = _current_viewer(conn)
             viewer_uid = sess.user_id if sess else None
@@ -888,11 +894,12 @@ def create_blueprint(
             summary = _build_summary(conn, player, is_self=is_self, include_private_meta=is_self)
             return jsonify({"player": summary})
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
     @bp.get("/players/<target>/b30")
     def player_b30(target: str):
-        conn = open_game_ro(_get_game_db())
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
         try:
             sess, _ = _current_viewer(conn)
             viewer_uid = sess.user_id if sess else None
@@ -945,7 +952,8 @@ def create_blueprint(
                 "items": items,
             })
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
     @bp.get("/players/<target>/scores")
     def player_scores(target: str):
@@ -960,7 +968,7 @@ def create_blueprint(
         except ValueError:
             return jsonify({"error": "invalid_pagination", "message": "分页参数无效"}), 400
 
-        conn = open_game_ro(_get_game_db())
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
         try:
             sess, _ = _current_viewer(conn)
             viewer_uid = sess.user_id if sess else None
@@ -1052,11 +1060,12 @@ def create_blueprint(
                 "offset": offset,
             })
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
     @bp.get("/players/<target>/recent")
     def player_recent(target: str):
-        conn = open_game_ro(_get_game_db())
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
         try:
             sess, _ = _current_viewer(conn)
             viewer_uid = sess.user_id if sess else None
@@ -1071,7 +1080,8 @@ def create_blueprint(
                 items.append(formatted)
             return jsonify({"items": items})
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
     @bp.get("/players/<target>/render/b30")
     def render_b30(target: str):
@@ -1081,7 +1091,7 @@ def create_blueprint(
         download = request.args.get("download") == "1"
 
         db_path = _get_game_db()
-        conn = open_game_ro(db_path)
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
         try:
             sess, _ = _current_viewer(conn)
             viewer_uid = sess.user_id if sess else None
@@ -1125,7 +1135,8 @@ def create_blueprint(
                 "r10": r10_sig,
             }
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
         cache = _get_cache()
         cache_key = cache.make_key("b30", sig_payload)
@@ -1163,7 +1174,7 @@ def create_blueprint(
 
         db_path = _get_game_db()
         _, card_renderer, bot_core = _load_renderers(root, assets)
-        conn = open_game_ro(db_path)
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
         try:
             sess, _ = _current_viewer(conn)
             viewer_uid = sess.user_id if sess else None
@@ -1203,7 +1214,8 @@ def create_blueprint(
                 "uncap": card.is_char_uncapped,
             }
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
         cache = _get_cache()
         cache_key = cache.make_key("recent", sig_payload)
@@ -1239,7 +1251,7 @@ def create_blueprint(
 
         db_path = _get_game_db()
         _, card_renderer, bot_core = _load_renderers(root, assets)
-        conn = open_game_ro(db_path)
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
         try:
             sess, _ = _current_viewer(conn)
             viewer_uid = sess.user_id if sess else None
@@ -1293,7 +1305,8 @@ def create_blueprint(
                 "uncap": card.is_char_uncapped,
             }
         finally:
-            conn.close()
+            if not _ro_pooled:
+                conn.close()
 
         cache = _get_cache()
         cache_key = cache.make_key("score", sig_payload)

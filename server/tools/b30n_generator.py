@@ -34,10 +34,18 @@ from score_card_renderer import (
 from PIL import ImageEnhance, ImageFilter
 
 
-_B30N_SLOT = threading.BoundedSemaphore(1)
+_B30N_SLOT = threading.BoundedSemaphore(2)
 _FADE_MASK_CACHE: Optional[Image.Image] = None
 _FADE_MASK_LANDSCAPE_CACHE: Optional[Image.Image] = None
 _TILE_MASK_LANDSCAPE_CACHE: Optional[Image.Image] = None
+
+
+@lru_cache(maxsize=256)
+def _get_resized_jacket(path_str: str, width: int, height: int) -> Optional[Image.Image]:
+    img = _open_rgba(Path(path_str))
+    if img is None:
+        return None
+    return img.resize((width, height), Image.Resampling.LANCZOS)
 
 
 @lru_cache(maxsize=16)
@@ -104,11 +112,10 @@ def _draw_tile(
 ) -> Image.Image:
     w, h = 560, 270
     jpath = find_jacket_path(entry["song_id"])
-    jacket = _open_rgba(jpath) if jpath is not None else None
+    jk_sq = _get_resized_jacket(str(jpath), 270, 270) if jpath is not None else None
 
-    if jacket is not None:
-        avg_rgb = _left_strip_avg_color(jacket)
-        jk_sq = jacket.resize((270, 270), Image.Resampling.LANCZOS)
+    if jk_sq is not None:
+        avg_rgb = _left_strip_avg_color(jk_sq)
     else:
         avg_rgb = (42, 48, 76)
         jk_sq = Image.new("RGBA", (270, 270), (54, 60, 92, 255))
@@ -491,11 +498,10 @@ def _find_partner_full_path(character_id: int, is_uncapped: bool) -> Optional[Pa
 def _draw_landscape_tile(entry: dict, rank: int, mask: Image.Image) -> Image.Image:
     w, h = 476, 208
     jpath = find_jacket_path(entry["song_id"])
-    jacket = _open_rgba(jpath) if jpath is not None else None
+    jk_sq = _get_resized_jacket(str(jpath), 208, 208) if jpath is not None else None
 
-    if jacket is not None:
-        avg_rgb = _left_strip_avg_color(jacket)
-        jk_sq = jacket.resize((208, 208), Image.Resampling.LANCZOS)
+    if jk_sq is not None:
+        avg_rgb = _left_strip_avg_color(jk_sq)
     else:
         avg_rgb = (42, 48, 76)
         jk_sq = Image.new("RGBA", (208, 208), (54, 60, 92, 255))

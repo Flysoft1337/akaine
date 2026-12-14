@@ -18,11 +18,12 @@ from core.character import UserCharacterList
 from core.config_manager import Config
 from core.constant import Constant
 from core.download import DownloadList, UserDownload
+from core.fast_json import OrjsonProvider
 from core.init import DatabaseInit, FileChecker, MemoryDatabase
-from core.purchase import PurchaseList
+from core.purchase import Purchase, PurchaseList
 from core.score import UserScore, UserScoreList
 from core.sql import Connect
-from core.user import UserOnline
+from core.user import UserAuth, UserOnline
 from core.world import Map, MapParser
 from flask import g
 from tools.create_user_cli import create_account
@@ -132,8 +133,9 @@ class PerformanceOptimizationTests(unittest.TestCase):
             ucl.select_user_characters()
             dicts = [ch.to_dict() for ch in ucl.characters]
             self.assertGreaterEqual(len(dicts), 20)
-            # Only user select + joined char select + char_item batch (<= 4 queries)
-            self.assertLessEqual(len(queries), 4)
+            # Only user select + user_char select + static catalog (on cold cache) <= 4 non-PRAGMA queries
+            data_queries = [q for q in queries if not q.lstrip().upper().startswith("PRAGMA")]
+            self.assertLessEqual(len(data_queries), 4)
 
             queries.clear()
             _ = u.cores
@@ -406,6 +408,94 @@ class PerformanceOptimizationTests(unittest.TestCase):
             self.assertLessEqual(len(queries), 2)
             self.assertEqual(usl.scores[0].song.song_name, "Batch Song 0")
             self.assertEqual(usl.scores[14].song.song_name, "Batch Song 14")
+
+    def test_orjson_provider(self):
+        self.assertIsInstance(server_main.app.json, OrjsonProvider)
+        with server_main.app.app_context():
+            resp = server_main.app.json.response({"ok": True, 1: "int-key"})
+            self.assertEqual(resp.mimetype, "application/json")
+            self.assertEqual(json.loads(resp.get_data(as_text=True)), {"ok": True, "1": "int-key"})
+
+    def test_connect_pool_reuse_and_cleanup(self):
+        self.addCleanup(Connect.enable_pool, False)
+        Connect.enable_pool(True)
+        with Connect(str(self.game_db)) as c1:
+            conn1 = c1.connection
+        with Connect(str(self.game_db)) as c2:
+            conn2 = c2.connection
+        self.assertIs(conn1, conn2)
+
+        Connect.close_all_pooled()
+        with Connect(str(self.game_db)) as c3:
+            conn3 = c3.connection
+        self.assertIsNot(conn1, conn3)
+        Connect.enable_pool(False)
+
+    def test_user_auth_token_cache_and_invalidation(self):
+        UserAuth.clear_token_cache()
+        self.addCleanup(UserAuth.clear_token_cache)
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO login (access_token, user_id, login_time, login_ip, login_device) "
+                "VALUES ('test-only-cache-tok', ?, 1000, '127.0.0.1', 'dev1')",
+                (self.p1["user_id"],),
+            )
+            conn.commit()
+
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            queries: list[str] = []
+            conn.set_trace_callback(queries.append)
+            c = conn.cursor()
+            ua = UserAuth(c)
+            ua.token = "test-only-cache-tok"
+            self.assertEqual(ua.token_get_id(), self.p1["user_id"])
+            self.assertEqual(len(queries), 1)
+
+            queries.clear()
+            ua2 = UserAuth(c)
+            ua2.token = "test-only-cache-tok"
+            self.assertEqual(ua2.token_get_id(), self.p1["user_id"])
+            self.assertEqual(len(queries), 0)
+
+            UserAuth.invalidate_user_tokens(self.p1["user_id"])
+            self.assertEqual(ua2.token_get_id(), self.p1["user_id"])
+            self.assertEqual(len(queries), 1)
+
+    def test_purchase_list_catalog_cache_and_invalidation(self):
+        PurchaseList.clear_cache()
+        self.addCleanup(PurchaseList.clear_cache)
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO purchase (purchase_name, price, orig_price, discount_from, discount_to) "
+                "VALUES ('cache_single', 100, 100, -1, -1)"
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO item (item_id, type, is_available) VALUES ('cache_single', 'single', 1)"
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO purchase_item (purchase_name, item_id, type, amount) "
+                "VALUES ('cache_single', 'cache_single', 'single', 1)"
+            )
+            conn.commit()
+
+            queries: list[str] = []
+            conn.set_trace_callback(queries.append)
+            c = conn.cursor()
+            u = UserOnline(c, self.p1["user_id"])
+            p1 = PurchaseList(c, u).select_from_type("single")
+            self.assertGreaterEqual(len(p1.purchases), 1)
+            self.assertGreaterEqual(len(queries), 1)
+
+            queries.clear()
+            p2 = PurchaseList(c, u).select_from_type("single")
+            self.assertEqual(len(p2.purchases), len(p1.purchases))
+            data_queries = [q for q in queries if not q.lstrip().upper().startswith("PRAGMA")]
+            self.assertEqual(len(data_queries), 0)
+
+            PurchaseList.clear_cache()
+            p3 = PurchaseList(c, u).select_from_type("single")
+            self.assertEqual(len(p3.purchases), len(p1.purchases))
+            self.assertGreaterEqual(len(queries), 1)
 
 
 if __name__ == "__main__":

@@ -255,6 +255,12 @@ def change_userpwd(c, user_id, password):
     for tbl in ('login', 'api_login', 'songplay_token'):
         c.execute(f'''delete from {tbl} where user_id=:a''', {'a': user_id})
     try:
+        from core.user import UserAuth
+
+        UserAuth.invalidate_user_tokens(int(user_id))
+    except ImportError:
+        pass
+    try:
         from portal.auth import revoke_user_sessions
 
         revoke_user_sessions(int(user_id))
@@ -269,6 +275,12 @@ def ban_one_user(c, user_id):
               {'a': user_id})
     for tbl in ('login', 'api_login', 'songplay_token'):
         c.execute(f'''delete from {tbl} where user_id=:a''', {'a': user_id})
+    try:
+        from core.user import UserAuth
+
+        UserAuth.invalidate_user_tokens(int(user_id))
+    except ImportError:
+        pass
     try:
         from portal.auth import revoke_user_sessions
 

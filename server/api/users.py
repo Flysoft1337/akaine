@@ -120,6 +120,11 @@ def users_user_put(data, user, user_id):
             c.execute('''delete from api_login where user_id = ?''', (user_id,))
             c.execute('''delete from songplay_token where user_id = ?''', (user_id,))
             try:
+                from core.user import UserAuth
+                UserAuth.invalidate_user_tokens(user_id)
+            except ImportError:
+                pass
+            try:
                 from portal.auth import revoke_user_sessions
                 revoke_user_sessions(user_id)
             except ImportError:

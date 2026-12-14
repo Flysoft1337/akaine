@@ -157,6 +157,12 @@ def kick_user_sessions(c, user_id: int) -> int:
             cur = c.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (int(user_id),))
             removed += max(0, int(cur.rowcount or 0))
     try:
+        from core.user import UserAuth
+
+        UserAuth.invalidate_user_tokens(int(user_id))
+    except ImportError:
+        pass
+    try:
         from portal.auth import revoke_user_sessions
 
         revoke_user_sessions(int(user_id))

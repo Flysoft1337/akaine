@@ -418,3 +418,8 @@ class DeleteOneUser(BaseOperation):
                   (self.user.user_id,))
         c.execute('''delete from songplay_token where user_id = ?''',
                   (self.user.user_id,))
+        try:
+            from .user import UserAuth
+            UserAuth.invalidate_user_tokens(self.user.user_id)
+        except ImportError:
+            pass

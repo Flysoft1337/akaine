@@ -18,8 +18,12 @@ if Config.DEPLOY_MODE == 'gevent':
     monkey.patch_all()
 
 
+import atexit
+import logging
+import queue
 import sys
 from logging.config import dictConfig
+from logging.handlers import QueueHandler, QueueListener
 from multiprocessing import Process, set_start_method
 from traceback import format_exc
 
@@ -37,11 +41,13 @@ from core.bundle import BundleDownload
 from core.constant import Constant
 from core.download import UserDownload
 from core.error import ArcError, NoAccess, RateLimit
+from core.fast_json import install_fast_json
 from core.init import FileChecker
 from core.sql import Connect
 from server.func import error_return
 
 app = Flask(__name__)
+install_fast_json(app)
 
 if Config.USE_PROXY_FIX:
     # 代理修复
@@ -191,6 +197,7 @@ if Config.DEPLOY_MODE == 'waitress':
 
 
 def tcp_server_run():
+    Connect.enable_pool(True)
     if Config.DEPLOY_MODE == 'gevent':
         # 异步 gevent WSGI server
         host_port = (Config.HOST, Config.PORT)
@@ -199,13 +206,23 @@ def tcp_server_run():
         WSGIServer(host_port, app, log=app.logger).serve_forever()
     elif Config.DEPLOY_MODE == 'waitress':
         # waitress WSGI server
-        import logging
         from waitress import serve  # type: ignore
         logger = logging.getLogger('waitress')
         logger.setLevel(logging.INFO)
-        serve(app, host=Config.HOST, port=Config.PORT, threads=32,
-              trusted_proxy='127.0.0.1', trusted_proxy_count=1,
-              trusted_proxy_headers={'x-forwarded-for', 'x-forwarded-proto'})
+        serve_kwargs = dict(
+            host=Config.HOST,
+            port=Config.PORT,
+            threads=32,
+            backlog=2048,
+            send_bytes=65536,
+            channel_timeout=60,
+            trusted_proxy='127.0.0.1',
+            trusted_proxy_count=1,
+            trusted_proxy_headers={'x-forwarded-for', 'x-forwarded-proto'},
+        )
+        if os.name != 'nt':
+            serve_kwargs['asyncore_use_poll'] = True
+        serve(app, **serve_kwargs)
     else:
         if Config.SSL_CERT and Config.SSL_KEY:
             app.run(Config.HOST, Config.PORT, ssl_context=(
@@ -338,6 +355,16 @@ def main():
             'WARNING', './log/warning.log')
 
     dictConfig(log_dict)
+
+    root_logger = logging.getLogger()
+    sync_handlers = list(root_logger.handlers)
+    if sync_handlers:
+        log_queue: queue.Queue = queue.Queue(-1)
+        q_handler = QueueHandler(log_queue)
+        root_logger.handlers = [q_handler]
+        listener = QueueListener(log_queue, *sync_handlers, respect_handler_level=True)
+        listener.start()
+        atexit.register(listener.stop)
 
     Connect.logger = app.logger
     if not FileChecker(app.logger).check_before_run():

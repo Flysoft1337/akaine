@@ -1,3 +1,7 @@
+import os
+import threading
+import time
+
 from .config_manager import Config
 from .constant import Constant
 from .error import ArcError, InputError, ItemNotEnough, NoData
@@ -202,9 +206,54 @@ class Character(CollectionItemMixin):
                 f'No such character: {self.character_id}', api_error_code=-130)
         return self.from_list(x)
 
+    _STATIC_CACHE: dict[str, tuple[dict, dict, float]] = {}
+    _STATIC_LOCK = threading.Lock()
+    _STATIC_TTL = 30.0
+
+    @classmethod
+    def clear_static_cache(cls) -> None:
+        with cls._STATIC_LOCK:
+            cls._STATIC_CACHE.clear()
+
+    @classmethod
+    def _load_static_catalog(cls, c, force_refresh: bool = False) -> tuple[dict, dict]:
+        try:
+            row = c.execute("PRAGMA database_list").fetchone()
+            db_key = os.path.abspath(row[2]) if row and row[2] else ""
+        except Exception:
+            db_key = ""
+
+        now = time.monotonic()
+        if db_key and not force_refresh:
+            with cls._STATIC_LOCK:
+                cached = cls._STATIC_CACHE.get(db_key)
+                if cached is not None and cached[2] > now:
+                    return cached[0], cached[1]
+
+        c.execute(
+            '''select character_id, name, max_level, frag1, prog1, overdrive1,
+                      frag20, prog20, overdrive20, frag30, prog30, overdrive30,
+                      skill_id, skill_unlock_level, skill_requires_uncap, skill_id_uncap,
+                      char_type, is_uncapped
+               from character'''
+        )
+        char_map = {r[0]: r for r in c.fetchall()}
+        c.execute('''select character_id, item_id, amount from char_item where type="core"''')
+        core_map: dict = {}
+        for cid, item_id, amount in c.fetchall():
+            core_map.setdefault(cid, []).append((item_id, amount))
+
+        if db_key:
+            with cls._STATIC_LOCK:
+                if len(cls._STATIC_CACHE) >= 16:
+                    cls._STATIC_CACHE.clear()
+                cls._STATIC_CACHE[db_key] = (char_map, core_map, now + cls._STATIC_TTL)
+        return char_map, core_map
+
     def update(self) -> None:
         self.c.execute('''update character set name = ?, max_level = ?, frag1 = ?, frag20 = ?, frag30 = ?, prog1 = ?, prog20 = ?, prog30 = ?, overdrive1 = ?, overdrive20 = ?, overdrive30 = ?, skill_id = ?, skill_unlock_level = ?, skill_requires_uncap = ?, skill_id_uncap = ?, char_type = ?, is_uncapped = ? where character_id = ?''', (
             self.name, self.level.max_level, self.frag.start, self.frag.mid, self.frag.end, self.prog.start, self.prog.mid, self.prog.end, self.overdrive.start, self.overdrive.mid, self.overdrive.end, self.skill.skill_id, self.skill.skill_unlock_level, self.skill.skill_requires_uncap, self.skill.skill_id_uncap, self.char_type, self.is_uncapped, self.character_id))
+        Character.clear_static_cache()
 
     def select_character_core(self):
         # 获取此角色所需核心
@@ -497,26 +546,17 @@ class UserCharacterList:
 
     def select_user_characters(self):
         self.c.execute(
-            f'''select a.user_id, a.character_id, a.level, a.exp, a.is_uncapped, a.is_uncapped_override, a.skill_flag,
-                       b.character_id, b.name, b.max_level, b.frag1, b.prog1, b.overdrive1,
-                       b.frag20, b.prog20, b.overdrive20, b.frag30, b.prog30, b.overdrive30,
-                       b.skill_id, b.skill_unlock_level, b.skill_requires_uncap, b.skill_id_uncap,
-                       b.char_type, b.is_uncapped
-                from {self.database_table_name} a
-                join character b on a.character_id = b.character_id
-                where a.user_id=?''',
+            f'''select user_id, character_id, level, exp, is_uncapped, is_uncapped_override, skill_flag
+                from {self.database_table_name} where user_id=?''',
             (self.user.user_id,))
         rows = self.c.fetchall()
         self.characters: list = []
         if not rows:
             return
 
-        self.c.execute(
-            '''select character_id, item_id, amount from char_item where type="core"'''
-        )
-        cores_by_char: dict = {}
-        for cid, item_id, amount in self.c.fetchall():
-            cores_by_char.setdefault(cid, []).append(ItemCore(self.c, item_id, amount))
+        char_map, core_map = Character._load_static_catalog(self.c)
+        if any(row[1] not in char_map for row in rows):
+            char_map, core_map = Character._load_static_catalog(self.c, force_refresh=True)
 
         total_step_count = None
         if not Config.CHARACTER_FULL_UNLOCK and any(row[1] == 55 for row in rows):
@@ -524,10 +564,15 @@ class UserCharacterList:
             total_step_count = kvd['total_step_count'] or 0
 
         for row in rows:
-            uc = UserCharacter(self.c, row[1], self.user)
+            cid = row[1]
+            c_tuple = char_map.get(cid)
+            if c_tuple is None:
+                continue
+            uc = UserCharacter(self.c, cid, self.user)
+            cores = [ItemCore(self.c, item_id, amount) for item_id, amount in core_map.get(cid, ())]
             uc._populate_from_join_row(
-                row,
-                cores_list=cores_by_char.get(row[1], []),
+                row + c_tuple,
+                cores_list=cores,
                 total_step_count=total_step_count,
             )
             self.characters.append(uc)

@@ -1,4 +1,7 @@
-from time import time
+import os
+import threading
+import time
+from time import time as _now_time
 
 from .error import ArcError, InputError, NoData, TicketNotEnough
 from .item import CollectionItemMixin, ItemFactory
@@ -37,7 +40,7 @@ class Purchase(CollectionItemMixin):
             返回显示的价格
         '''
         if self.discount_from > 0 and self.discount_to > 0:
-            if self.discount_from <= int(time() * 1000) <= self.discount_to:
+            if self.discount_from <= int(_now_time() * 1000) <= self.discount_to:
                 if self.discount_reason == 'anni5tix':
                     x = ItemFactory(self.c).get_item('anni5tix')
                     x.item_id = 'anni5tix'
@@ -102,6 +105,7 @@ class Purchase(CollectionItemMixin):
         '''向数据库插入，不包括item表和purchase_item表'''
         self.c.execute('''insert into purchase values(?,?,?,?,?,?)''',
                        (self.purchase_name, self.price, self.orig_price, self.discount_from, self.discount_to, self.discount_reason))
+        PurchaseList.clear_cache()
 
     # def insert_only_purchase_item(self) -> None:
     #     '''向数据库插入purchase_item表'''
@@ -117,6 +121,7 @@ class Purchase(CollectionItemMixin):
 
             self.c.execute('''insert or ignore into purchase_item values(?,?,?,?)''',
                            (self.purchase_name, i.item_id, i.item_type, i.amount))
+        PurchaseList.clear_cache()
 
     def select_exists(self, purchase_name: str = None) -> bool:
         '''
@@ -194,7 +199,7 @@ class Purchase(CollectionItemMixin):
                 'The user does not have enough memories.', -6)
 
         try:
-            if not (self.orig_price == 0 or self.price == 0 and self.discount_from <= int(time() * 1000) <= self.discount_to):
+            if not (self.orig_price == 0 or self.price == 0 and self.discount_from <= int(_now_time() * 1000) <= self.discount_to):
                 if price_used == 0:
                     x = ItemFactory(self.c).get_item(self.discount_reason)
                     x.item_id = self.discount_reason
@@ -215,11 +220,13 @@ class Purchase(CollectionItemMixin):
         '''删除purchase_item表'''
         self.c.execute(
             '''delete from purchase_item where purchase_name=?''', (self.purchase_name, ))
+        PurchaseList.clear_cache()
 
     def delete(self) -> None:
         '''删除purchase表'''
         self.c.execute(
             '''delete from purchase where purchase_name=?''', (self.purchase_name, ))
+        PurchaseList.clear_cache()
 
     def delete_all(self) -> None:
         '''删除purchase表和purchase_item表'''
@@ -230,6 +237,7 @@ class Purchase(CollectionItemMixin):
         '''更新purchase表'''
         self.c.execute('''update purchase set price=:a, orig_price=:b, discount_from=:c, discount_to=:d, discount_reason=:e where purchase_name=:f''', {
                        'a': self.price, 'b': self.orig_price, 'c': self.discount_from, 'd': self.discount_to, 'e': self.discount_reason, 'f': self.purchase_name})
+        PurchaseList.clear_cache()
 
 
 class PurchaseList:
@@ -238,6 +246,14 @@ class PurchaseList:
 
         property: `user` - `User`类或子类的实例
     '''
+    _CATALOG_CACHE: dict[tuple[str, str], tuple[list, dict, dict, float]] = {}
+    _CATALOG_LOCK = threading.Lock()
+    _CATALOG_TTL = 15.0
+
+    @classmethod
+    def clear_cache(cls) -> None:
+        with cls._CATALOG_LOCK:
+            cls._CATALOG_CACHE.clear()
 
     def __init__(self, c=None, user=None):
         self.c = c
@@ -247,13 +263,26 @@ class PurchaseList:
     def to_dict_list(self) -> list:
         return [x.to_dict() for x in self.purchases]
 
-    def select_from_type(self, item_type: str) -> 'PurchaseList':
+    def _load_catalog_by_type(self, item_type: str):
+        try:
+            row = self.c.execute("PRAGMA database_list").fetchone()
+            db_key = os.path.abspath(row[2]) if row and row[2] else ""
+        except Exception:
+            db_key = ""
+
+        now = time.monotonic()
+        cache_key = (db_key, item_type)
+        if db_key:
+            with PurchaseList._CATALOG_LOCK:
+                cached = PurchaseList._CATALOG_CACHE.get(cache_key)
+                if cached is not None and cached[3] > now:
+                    return cached[0], cached[1], cached[2]
+
         self.c.execute('''select purchase_name from purchase_item where type = :a''', {
                        'a': item_type})
         x = self.c.fetchall()
-        self.purchases: list = []
         if not x:
-            return self
+            return [], {}, {}
 
         names = [i[0] for i in x]
         unique_names = list(dict.fromkeys(names))
@@ -276,6 +305,21 @@ class PurchaseList:
         items_by_name: dict = {}
         for pname, item_id, itype, amount, is_avail in self.c.fetchall():
             items_by_name.setdefault(pname, []).append((item_id, itype, amount, is_avail))
+
+        if db_key:
+            with PurchaseList._CATALOG_LOCK:
+                if len(PurchaseList._CATALOG_CACHE) >= 32:
+                    PurchaseList._CATALOG_CACHE.clear()
+                PurchaseList._CATALOG_CACHE[cache_key] = (
+                    names, purchase_rows, items_by_name, now + PurchaseList._CATALOG_TTL
+                )
+        return names, purchase_rows, items_by_name
+
+    def select_from_type(self, item_type: str) -> 'PurchaseList':
+        names, purchase_rows, items_by_name = self._load_catalog_by_type(item_type)
+        self.purchases: list = []
+        if not names:
+            return self
 
         for pname in names:
             prow = purchase_rows.get(pname)

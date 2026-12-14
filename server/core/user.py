@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import threading
 import time
 from os import urandom
 from random import randint
@@ -265,6 +266,7 @@ class UserLogin(User):
 
             self.c.execute('''delete from login where rowid in (select rowid from login where user_id=:user_id limit :a);''',
                            {'user_id': self.user_id, 'a': int(should_delete_num)})
+        UserAuth.invalidate_user_tokens(self.user_id)
 
     def login(self, name: str = '', password: str = '', device_id: str = '', ip: str = ''):
         if name:
@@ -324,6 +326,24 @@ class UserLogin(User):
 
 
 class UserAuth(User):
+    _TOKEN_CACHE: dict[str, tuple[int, float]] = {}
+    _TOKEN_LOCK = threading.Lock()
+    _TOKEN_TTL = 60.0
+    _TOKEN_MAX = 4096
+
+    @classmethod
+    def invalidate_user_tokens(cls, user_id: int) -> None:
+        uid = int(user_id)
+        with cls._TOKEN_LOCK:
+            stale = [tok for tok, (cached_uid, _) in cls._TOKEN_CACHE.items() if cached_uid == uid]
+            for tok in stale:
+                cls._TOKEN_CACHE.pop(tok, None)
+
+    @classmethod
+    def clear_token_cache(cls) -> None:
+        with cls._TOKEN_LOCK:
+            cls._TOKEN_CACHE.clear()
+
     def __init__(self, c) -> None:
         super().__init__()
         self.c = c
@@ -331,11 +351,31 @@ class UserAuth(User):
 
     def token_get_id(self):
         # 用token获取id，没有考虑不同用户token相同情况，说不定会有bug
+        now = time.monotonic()
+        tok = self.token
+        if tok:
+            with UserAuth._TOKEN_LOCK:
+                cached = UserAuth._TOKEN_CACHE.get(tok)
+                if cached is not None:
+                    if cached[1] > now:
+                        self.user_id = cached[0]
+                        return self.user_id
+                    UserAuth._TOKEN_CACHE.pop(tok, None)
+
         self.c.execute('''select user_id from login where access_token = :token''', {
-            'token': self.token})
+            'token': tok})
         x = self.c.fetchone()
         if x is not None:
             self.user_id = x[0]
+            if tok:
+                with UserAuth._TOKEN_LOCK:
+                    if len(UserAuth._TOKEN_CACHE) >= UserAuth._TOKEN_MAX:
+                        expired = [k for k, (_, exp) in UserAuth._TOKEN_CACHE.items() if exp <= now]
+                        for k in expired:
+                            UserAuth._TOKEN_CACHE.pop(k, None)
+                        if len(UserAuth._TOKEN_CACHE) >= UserAuth._TOKEN_MAX:
+                            UserAuth._TOKEN_CACHE.clear()
+                    UserAuth._TOKEN_CACHE[tok] = (self.user_id, now + UserAuth._TOKEN_TTL)
         else:
             raise NoAccess('Wrong token.', -4)
 
