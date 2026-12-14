@@ -25,6 +25,7 @@ from traceback import format_exc
 from flask import Flask, abort, make_response, request, send_from_directory
 
 import api
+import portal
 import server
 from server import external_v1
 from server.multiplayer import render_room_share_page
@@ -64,6 +65,7 @@ app.register_blueprint(web.index.bp)
 app.register_blueprint(api.bp)
 list(map(app.register_blueprint, server.get_bps()))
 app.register_blueprint(external_v1.create_blueprint())
+app.register_blueprint(portal.create_blueprint())
 # app.register_blueprint(webapi.bp)
 
 

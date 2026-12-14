@@ -45,6 +45,10 @@ venv/
 .idea/
 .vscode/
 
+.cache/
+portal/node_modules/
+portal/dist/
+
 # Private development inputs and generated outputs stay outside Git.
 /private/
 /.local/

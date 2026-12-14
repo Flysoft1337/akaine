@@ -1,0 +1,31 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { authState, ensureAuthLoaded } from './store/auth'
+import HomeView from './views/HomeView.vue'
+import LoginView from './views/LoginView.vue'
+import PlayerView from './views/PlayerView.vue'
+import SettingsView from './views/SettingsView.vue'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', name: 'home', component: HomeView },
+    { path: '/login', name: 'login', component: LoginView },
+    { path: '/me', name: 'me', component: PlayerView, meta: { requiresAuth: true, isMe: true } },
+    { path: '/u/:target', name: 'player', component: PlayerView },
+    { path: '/settings', name: 'settings', component: SettingsView, meta: { requiresAuth: true } },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
+  ],
+})
+
+router.beforeEach(async (to) => {
+  await ensureAuthLoaded()
+  if (to.meta.requiresAuth && !authState.user) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  if (to.name === 'login' && authState.user) {
+    return { name: 'me' }
+  }
+  return true
+})
+
+export default router

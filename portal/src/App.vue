@@ -1,0 +1,54 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { authState, logoutUser } from './store/auth'
+
+const router = useRouter()
+const navQuery = ref('')
+
+function submitNavSearch() {
+  const q = navQuery.value.trim()
+  if (!q) return
+  navQuery.value = ''
+  router.push({ name: 'player', params: { target: q } })
+}
+
+async function onLogout() {
+  await logoutUser()
+  router.push('/')
+}
+</script>
+
+<template>
+  <div>
+    <header class="navbar">
+      <div class="navbar-inner">
+        <router-link class="brand" to="/">
+          <span class="brand-mark">A</span>
+          <span>Arclight Portal</span>
+        </router-link>
+
+        <form class="nav-search" @submit.prevent="submitNavSearch">
+          <input v-model="navQuery" type="text" placeholder="查玩家（用户名 / 好友码）" />
+          <button class="btn btn-sm" type="submit">查分</button>
+        </form>
+
+        <nav class="nav-links">
+          <router-link class="nav-link" to="/">公开广场</router-link>
+          <template v-if="authState.user">
+            <router-link class="nav-link" to="/me">我的主页</router-link>
+            <router-link class="nav-link" to="/settings">安全设置</router-link>
+            <button class="btn btn-sm" type="button" @click="onLogout">退出 ({{ authState.user.name }})</button>
+          </template>
+          <template v-else>
+            <router-link class="btn btn-sm btn-primary" to="/login">登录</router-link>
+          </template>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <router-view />
+    </main>
+  </div>
+</template>

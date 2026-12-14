@@ -13,6 +13,7 @@ class Config:
     USE_PROXY_FIX = False
     USE_CORS = False
     ENABLE_WEB_ADMIN = False
+    ENABLE_PLAYER_PORTAL = False
     MAX_CONTENT_LENGTH = 2 * 1024 * 1024
 
     # Game API routing & client version policy
