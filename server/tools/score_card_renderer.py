@@ -430,7 +430,7 @@ def _render_score_card_sync(card: ScoreCardData) -> bytes:
     draw.text((434, 820), f"{card.miss_count:,}", fill=(182, 42, 58, 255), font=f_j_val)
 
     out = io.BytesIO()
-    image.convert("RGB").save(out, format="PNG", optimize=True)
+    image.convert("RGB").save(out, format="PNG", compress_level=1)
     return out.getvalue()
 
 

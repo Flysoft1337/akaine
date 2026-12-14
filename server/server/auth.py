@@ -108,15 +108,26 @@ def auth_required(req):
                     f' - {e.error_code}|{e.api_error_code}: {e}')
                 return error_return(e)
 
+            token_header = headers.get('Authorization')
+            if not token_header:
+                e = NoAccess('No token.', -4)
+                current_app.logger.warning(f' - {e.error_code}|{e.api_error_code}: {e}')
+                return error_return(e)
+            raw_token = token_header[7:]
+
+            auth_cache = getattr(g, '_auth_cache', None)
+            if auth_cache is not None and auth_cache[0] == raw_token:
+                user_id, cached_user = auth_cache[1], auth_cache[2]
+                g.user = cached_user
+                return view(user_id, *args, **kwargs)
+
             with Connect() as c:
                 try:
                     user = UserAuth(c)
-                    token = headers.get('Authorization')
-                    if not token:
-                        raise NoAccess('No token.', -4)
-                    user.token = token[7:]
+                    user.token = raw_token
                     user_id = user.token_get_id()
                     g.user = user
+                    g._auth_cache = (raw_token, user_id, user)
                 except ArcError as e:
                     return error_return(e)
             return view(user_id, *args, **kwargs)

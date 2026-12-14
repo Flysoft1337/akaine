@@ -762,10 +762,16 @@ class UserScoreList:
 
     def select_song_name(self) -> None:
         '''为所有成绩中的song_id查询song_name'''
-        if self.scores is None:
+        if not self.scores:
             return
+        song_ids = list({score.song.song_id for score in self.scores if score.song.song_id})
+        if not song_ids:
+            return
+        placeholders = ','.join(['?'] * len(song_ids))
+        self.c.execute(
+            f'''select song_id, name from chart where song_id in ({placeholders})''',
+            tuple(song_ids),
+        )
+        names = {row[0]: row[1] for row in self.c.fetchall()}
         for score in self.scores:
-            self.c.execute(
-                '''select name from chart where song_id = ?''', (score.song.song_id,))
-            x = self.c.fetchone()
-            score.song.song_name = x[0] if x else ''
+            score.song.song_name = names.get(score.song.song_id, '')

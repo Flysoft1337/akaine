@@ -402,6 +402,7 @@ class DownloadList(UserDownload):
         '''清除所有歌曲文件有关缓存'''
         get_song_file_md5.cache_clear()
         DownloadList.get_one_song_file_names.cache_clear()
+        DownloadList.get_one_song_checksum_entry.cache_clear()
         DownloadList.get_all_song_ids.cache_clear()
         SonglistParser.songs = {}
         SonglistParser.pack_info = {}
@@ -417,8 +418,11 @@ class DownloadList(UserDownload):
 
     def insert_download_tokens(self) -> None:
         '''插入所有下载链接'''
-        self.c_m.executemany('''insert or replace into download_token values(?,?,?,?,?)''', [(
-            self.user.user_id, x.song_id, x.file_name, x.token, x.token_time) for x in self.downloads])
+        rows = [
+            x if isinstance(x, tuple) else (self.user.user_id, x.song_id, x.file_name, x.token, x.token_time)
+            for x in self.downloads
+        ]
+        self.c_m.executemany('''insert or replace into download_token values(?,?,?,?,?)''', rows)
 
     @staticmethod
     @lru_cache(maxsize=2048)
@@ -435,50 +439,74 @@ class DownloadList(UserDownload):
                     r.append(file_name)
         return r
 
-    def add_one_song(self, song_id: str) -> None:
-
-        re = {}
-        for i in self.get_one_song_file_names(song_id):
-            x = UserDownload(self.c_m, self.user, self.download_link_prefix)
-            self.downloads.append(x)
-            x.song_id = song_id
-            x.file_name = i
+    @staticmethod
+    @lru_cache(maxsize=2048)
+    def get_one_song_checksum_entry(song_id: str) -> dict:
+        re_entry: dict = {}
+        for i in DownloadList.get_one_song_file_names(song_id):
+            checksum = get_song_file_md5(song_id, i)
             if i == 'base.ogg':
-                if 'audio' not in re:
-                    re['audio'] = {}
-
-                re['audio']["checksum"] = x.hash
-                if self.url_flag:
-                    re['audio']["url"] = x.url
+                if 'audio' not in re_entry:
+                    re_entry['audio'] = {}
+                re_entry['audio']['checksum'] = checksum
             elif len(i) == 5 and i[0] in '01234' and i[1:] == '.ogg':
-                if 'audio' not in re:
-                    re['audio'] = {}
-
-                if self.url_flag:
-                    re['audio'][i[0]] = {"checksum": x.hash, "url": x.url}
-                else:
-                    re['audio'][i[0]] = {"checksum": x.hash}
+                if 'audio' not in re_entry:
+                    re_entry['audio'] = {}
+                re_entry['audio'][i[0]] = {'checksum': checksum}
             elif i.lower().endswith('.wav') or i in ('video.mp4', 'video_audio.ogg', 'video_720.mp4', 'video_1080.mp4'):
-                if 'additional_files' not in re:
-                    re['additional_files'] = []
-
-                if self.url_flag:
-                    re['additional_files'].append(
-                        {"checksum": x.hash, "url": x.url, 'file_name': i})
-                else:
-                    re['additional_files'].append(
-                        {"checksum": x.hash, 'file_name': i})
-                # 有参数 requirement 作用未知
+                if 'additional_files' not in re_entry:
+                    re_entry['additional_files'] = []
+                re_entry['additional_files'].append({'checksum': checksum, 'file_name': i})
             else:
-                if 'chart' not in re:
-                    re['chart'] = {}
+                if 'chart' not in re_entry:
+                    re_entry['chart'] = {}
+                re_entry['chart'][i[0]] = {'checksum': checksum}
+        return re_entry
 
-                if self.url_flag:
-                    re['chart'][i[0]] = {"checksum": x.hash, "url": x.url}
-                else:
-                    re['chart'][i[0]] = {"checksum": x.hash}
+    def add_one_song(self, song_id: str, now_ts: int = None) -> None:
+        if not self.url_flag:
+            self.urls[song_id] = self.get_one_song_checksum_entry(song_id)
+            return
 
-        self.urls.update({song_id: re})
+        uid = self.user.user_id
+        ts = int(time()) if now_ts is None else now_ts
+        signed = is_asset_signing_enabled(song_id)
+        prefix = self.download_link_prefix
+        if prefix and prefix[-1] != '/':
+            prefix += '/'
+
+        re_entry = {}
+        for i in self.get_one_song_file_names(song_id):
+            checksum = get_song_file_md5(song_id, i)
+            token = secrets.token_hex(16)
+            self.downloads.append((uid, song_id, i, token, ts))
+            if signed:
+                file_url = build_signed_asset_url(song_id, i, uid, now=ts)
+            elif prefix:
+                file_url = f'{prefix}{song_id}/{i}?t={token}'
+            else:
+                file_url = url_for('download', file_path=f'{song_id}/{i}', t=token, _external=True)
+
+            if i == 'base.ogg':
+                if 'audio' not in re_entry:
+                    re_entry['audio'] = {}
+                re_entry['audio']["checksum"] = checksum
+                re_entry['audio']["url"] = file_url
+            elif len(i) == 5 and i[0] in '01234' and i[1:] == '.ogg':
+                if 'audio' not in re_entry:
+                    re_entry['audio'] = {}
+                re_entry['audio'][i[0]] = {"checksum": checksum, "url": file_url}
+            elif i.lower().endswith('.wav') or i in ('video.mp4', 'video_audio.ogg', 'video_720.mp4', 'video_1080.mp4'):
+                if 'additional_files' not in re_entry:
+                    re_entry['additional_files'] = []
+                re_entry['additional_files'].append(
+                    {"checksum": checksum, "url": file_url, 'file_name': i})
+            else:
+                if 'chart' not in re_entry:
+                    re_entry['chart'] = {}
+                re_entry['chart'][i[0]] = {"checksum": checksum, "url": file_url}
+
+        self.urls[song_id] = re_entry
 
     @staticmethod
     @lru_cache()
@@ -502,6 +530,7 @@ class DownloadList(UserDownload):
         if song_ids is not None:
             self.song_ids = song_ids
 
+        now_ts = int(time()) if self.url_flag else None
         if not self.song_ids:
             self.song_ids = self.get_all_song_ids()
             if Config.DOWNLOAD_FORBID_WHEN_NO_ITEM and SonglistParser.has_songlist:
@@ -510,7 +539,7 @@ class DownloadList(UserDownload):
                     self.user) & set(self.song_ids))
 
             for i in self.song_ids:
-                self.add_one_song(i)
+                self.add_one_song(i, now_ts=now_ts)
         else:
             anomaly_targets = {
                 'axiumcrisis': ('grievouslady',),
@@ -529,7 +558,7 @@ class DownloadList(UserDownload):
 
             for i in self.song_ids:
                 if i in song_metadata or os.path.isdir(os.path.join(Constant.SONG_FILE_FOLDER_PATH, i)):
-                    self.add_one_song(i)
+                    self.add_one_song(i, now_ts=now_ts)
 
         if self.url_flag:
             self.clear_download_token()

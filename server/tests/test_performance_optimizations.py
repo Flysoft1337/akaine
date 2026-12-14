@@ -17,12 +17,14 @@ import main as server_main
 from core.character import UserCharacterList
 from core.config_manager import Config
 from core.constant import Constant
-from core.download import UserDownload
+from core.download import DownloadList, UserDownload
 from core.init import DatabaseInit, FileChecker, MemoryDatabase
 from core.purchase import PurchaseList
+from core.score import UserScore, UserScoreList
 from core.sql import Connect
 from core.user import UserOnline
 from core.world import Map, MapParser
+from flask import g
 from tools.create_user_cli import create_account
 
 
@@ -272,6 +274,138 @@ class PerformanceOptimizationTests(unittest.TestCase):
             environ_base={"REMOTE_ADDR": "127.0.0.1"},
         )
         self.assertEqual(trav.status_code, 404)
+
+    def test_shared_connection_and_aggregate_auth_dedup(self):
+        with Connect.shared_connection(str(self.game_db)) as shared:
+            with Connect(str(self.game_db)) as c1:
+                self.assertIs(c1.connection, shared)
+                with Connect(str(self.game_db)) as c2:
+                    self.assertIs(c2.connection, shared)
+
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO login (access_token, user_id, login_time, login_ip, login_device) "
+                "VALUES ('test-only-agg-tok', ?, 1000, '127.0.0.1', 'dev1')",
+                (self.p1["user_id"],),
+            )
+            conn.commit()
+
+        orig_game = Constant.SQLITE_DATABASE_PATH
+        Constant.SQLITE_DATABASE_PATH = str(self.game_db)
+        self.addCleanup(setattr, Constant, "SQLITE_DATABASE_PATH", orig_game)
+
+        calls = json.dumps([
+            {"id": 0, "endpoint": "/user/me"},
+            {"id": 1, "endpoint": "/game/info"},
+            {"id": 2, "endpoint": "/purchase/bundle/pack"},
+        ])
+
+        login_queries = 0
+        orig_connect = Connect
+
+        def _counting_connect(*args, **kwargs):
+            return orig_connect(str(self.game_db))
+
+        with patch("core.user.UserAuth.token_get_id", wraps=None) as _:
+            pass
+
+        with patch("server.auth.Connect", side_effect=_counting_connect), \
+             patch("server.user.Connect", side_effect=_counting_connect), \
+             patch("server.purchase.Connect", side_effect=_counting_connect):
+            from core.user import UserAuth
+            orig_token_get_id = UserAuth.token_get_id
+
+            def _tracked_token_get_id(self_auth):
+                nonlocal login_queries
+                login_queries += 1
+                return orig_token_get_id(self_auth)
+
+            with patch.object(UserAuth, "token_get_id", _tracked_token_get_id):
+                with server_main.app.test_request_context(
+                    f"/compose/aggregate?calls={calls}",
+                    headers={
+                        "Authorization": "Bearer test-only-agg-tok",
+                        "AppVersion": Config.ALLOW_APPVERSION[0] if Config.ALLOW_APPVERSION else "6.0.0",
+                        "Platform": "android",
+                    },
+                ):
+                    resp = server_main.app.full_dispatch_request()
+                    self.assertEqual(resp.status_code, 200)
+                    payload = resp.get_json()
+                    self.assertTrue(payload["success"])
+                    self.assertEqual(len(payload["value"]), 3)
+                    self.assertFalse(getattr(g, "_aggregate_raw", False))
+                    self.assertEqual(login_queries, 1)
+
+    def test_download_list_fast_paths_and_score_song_name_batch(self):
+        MemoryDatabase()
+        DownloadList.clear_all_cache()
+        self.addCleanup(DownloadList.clear_all_cache)
+
+        songs_dir = Path(self.temp.name) / "songs"
+        song_dir = songs_dir / "perf_song"
+        song_dir.mkdir(parents=True, exist_ok=True)
+        (song_dir / "base.ogg").write_bytes(b"OGG_DATA")
+        (song_dir / "2.aff").write_bytes(b"AFF_DATA")
+
+        orig_songs = Constant.SONG_FILE_FOLDER_PATH
+        orig_forbid = Config.DOWNLOAD_FORBID_WHEN_NO_ITEM
+        orig_73 = Config.CLIENT_7_3_ENABLED
+        Constant.SONG_FILE_FOLDER_PATH = str(songs_dir)
+        Config.DOWNLOAD_FORBID_WHEN_NO_ITEM = False
+        Config.CLIENT_7_3_ENABLED = False
+        self.addCleanup(setattr, Constant, "SONG_FILE_FOLDER_PATH", orig_songs)
+        self.addCleanup(setattr, Config, "DOWNLOAD_FORBID_WHEN_NO_ITEM", orig_forbid)
+        self.addCleanup(setattr, Config, "CLIENT_7_3_ENABLED", orig_73)
+
+        with Connect(in_memory=True) as c_m:
+            with closing(sqlite3.connect(self.game_db)) as conn:
+                u = UserOnline(conn.cursor(), self.p1["user_id"])
+                dl_no_url = DownloadList(c_m, u)
+                dl_no_url.url_flag = False
+                dl_no_url.add_songs(["perf_song"])
+                self.assertIn("perf_song", dl_no_url.urls)
+                self.assertNotIn("url", dl_no_url.urls["perf_song"]["audio"])
+
+                dl_url = DownloadList(c_m, u)
+                dl_url.url_flag = True
+                dl_url.add_songs(["perf_song"])
+                audio_url = dl_url.urls["perf_song"]["audio"]["url"]
+                self.assertIn("t=", audio_url)
+                token = audio_url.split("t=")[-1].split("&")[0]
+
+                chk = UserDownload(c_m)
+                chk.song_id = "perf_song"
+                chk.file_name = "base.ogg"
+                chk.token = token
+                chk.select_for_check()
+                self.assertEqual(chk.user.user_id, self.p1["user_id"])
+
+        # UserScoreList.select_song_name batching
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            for idx in range(15):
+                conn.execute(
+                    "INSERT OR REPLACE INTO chart (song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr) "
+                    "VALUES (?, ?, 10, 40, 70, -1, -1)",
+                    (f"batch_song_{idx}", f"Batch Song {idx}"),
+                )
+            conn.commit()
+
+            queries: list[str] = []
+            conn.set_trace_callback(queries.append)
+            c = conn.cursor()
+            u = UserOnline(c, self.p1["user_id"])
+            usl = UserScoreList(c, u)
+            usl.scores = []
+            for idx in range(15):
+                sc = UserScore(c, u)
+                sc.song.song_id = f"batch_song_{idx}"
+                usl.scores.append(sc)
+            queries.clear()
+            usl.select_song_name()
+            self.assertLessEqual(len(queries), 2)
+            self.assertEqual(usl.scores[0].song.song_name, "Batch Song 0")
+            self.assertEqual(usl.scores[14].song.song_name, "Batch Song 14")
 
 
 if __name__ == "__main__":

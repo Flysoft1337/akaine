@@ -1,8 +1,10 @@
 import os
 import logging
 import sqlite3
+import threading
 import traceback
 from atexit import register
+from contextlib import contextmanager
 
 from .config_manager import Config
 from .constant import ARCAEA_LOG_DATBASE_VERSION, Constant
@@ -10,9 +12,41 @@ from .error import ArcError, InputError
 from .util import parse_version
 
 
+_SHARED_CONN = threading.local()
+
+
 class Connect:
     # 数据库连接类，上下文管理
     logger = None
+
+    @staticmethod
+    def _configure_connection(conn: sqlite3.Connection) -> None:
+        conn.execute('PRAGMA busy_timeout = 15000')
+        conn.execute('PRAGMA foreign_keys = ON')
+        conn.execute('PRAGMA synchronous = NORMAL')
+        conn.execute('PRAGMA temp_store = MEMORY')
+        conn.execute('PRAGMA mmap_size = 67108864')
+        conn.execute('PRAGMA cache_size = -16000')
+
+    @classmethod
+    @contextmanager
+    def shared_connection(cls, file_path: str = None):
+        target_path = file_path if file_path is not None else Constant.SQLITE_DATABASE_PATH
+        norm_path = os.path.abspath(target_path)
+        conn = sqlite3.connect(target_path, timeout=10)
+        try:
+            cls._configure_connection(conn)
+            stack = getattr(_SHARED_CONN, 'stack', None)
+            if stack is None:
+                stack = []
+                _SHARED_CONN.stack = stack
+            stack.append((norm_path, conn))
+            try:
+                yield conn
+            finally:
+                stack.pop()
+        finally:
+            conn.close()
 
     def __init__(self, file_path: str = Constant.SQLITE_DATABASE_PATH, in_memory: bool = False, logger=None) -> None:
         """
@@ -27,21 +61,32 @@ class Connect:
 
         self.conn: sqlite3.Connection = None
         self.c: sqlite3.Cursor = None
+        self._borrowed: bool = False
 
     def __enter__(self) -> sqlite3.Cursor:
         if self.in_memory:
             self.conn = sqlite3.connect(
                 'file:arc_tmp?mode=memory&cache=shared', uri=True, timeout=10)
-        else:
-            self.conn = sqlite3.connect(self.file_path, timeout=10)
+            try:
+                self.c = self.conn.cursor()
+            except BaseException:
+                self.conn.close()
+                raise
+            return self.c
+
+        stack = getattr(_SHARED_CONN, 'stack', None)
+        if stack:
+            norm_path = os.path.abspath(self.file_path)
+            shared_path, shared_conn = stack[-1]
+            if shared_path == norm_path:
+                self.conn = shared_conn
+                self._borrowed = True
+                self.c = self.conn.cursor()
+                return self.c
+
+        self.conn = sqlite3.connect(self.file_path, timeout=10)
         try:
-            if not self.in_memory:
-                self.conn.execute('PRAGMA busy_timeout = 15000')
-                self.conn.execute('PRAGMA foreign_keys = ON')
-                self.conn.execute('PRAGMA synchronous = NORMAL')
-                self.conn.execute('PRAGMA temp_store = MEMORY')
-                self.conn.execute('PRAGMA mmap_size = 67108864')
-                self.conn.execute('PRAGMA cache_size = -16000')
+            self._configure_connection(self.conn)
             self.c = self.conn.cursor()
         except BaseException:
             self.conn.close()
@@ -67,7 +112,11 @@ class Connect:
             self.conn.commit()
             return flag
         finally:
-            self.conn.close()
+            if self._borrowed:
+                if self.c is not None:
+                    self.c.close()
+            else:
+                self.conn.close()
 
 
 class Query:

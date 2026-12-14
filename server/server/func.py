@@ -75,6 +75,8 @@ def error_return(e: ArcError = default_error):  # 错误返回
     if e.extra_data:
         r['extra'] = e.extra_data
 
+    if getattr(g, '_aggregate_raw', False):
+        return r, e.status
     return jsonify(r), e.status
 
 
@@ -82,6 +84,8 @@ def success_return(value=None):
     r = {"success": True}
     if value is not None:
         r['value'] = value
+    if getattr(g, '_aggregate_raw', False):
+        return r
     return jsonify(r)
 
 
