@@ -31,10 +31,10 @@
       {% else %}{{ tr('正常') }}{% endif %}
     </strong>
     <p class="hint">
-      {% if player.ban_info.temp_active %}{{ tr('到期时间') }}: {{ player.ban_info.temp_expire_str }}{% endif %}
-      {% if player.is_hide_rating %}{{ tr('隐藏PTT') }} · {% endif %}
-      {% if not player.is_profile_public %}{{ tr('私密档案') }} · {% endif %}
-      {% if player.hide_global_rank %}{{ tr('隐藏世界排名') }}{% endif %}
+      {% if player.ban_info.temp_active %}{{ tr('到期时间') }}: {{ player.ban_info.temp_expire_str }} · {% endif %}
+      {{ tr('隐藏PTT') if player.is_hide_rating else tr('公开PTT') }} ·
+      {{ tr('公开档案') if player.is_profile_public else tr('私密档案') }}
+      {% if player.hide_global_rank %} · {{ tr('隐藏世界排名') }}{% endif %}
     </p>
   </div>
   <div class="record"><h3>{{ tr('成绩 / 任务 / 段位') }}</h3><strong>{{ player.scores|length }} / {{ player.mission_stats.claimed }}/{{ player.mission_stats.total }}</strong><p class="hint">{{ tr('段位记录') }}: {{ player.courses|length }}</p></div>
@@ -178,15 +178,15 @@
               <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
               <input type="hidden" name="song_id" value="{{ sc.song_id }}">
               <input type="hidden" name="difficulty" value="{{ sc.difficulty }}">
-              <input class="mini-input num" name="score" type="number" min="0" value="{{ sc.score }}" title="Score">
-              <input class="mini-input num" name="perfect_count" type="number" min="0" value="{{ sc.perfect_count }}" title="Pure">
-              <input class="mini-input num" name="shiny_perfect_count" type="number" min="0" value="{{ sc.shiny_perfect_count }}" title="Shiny">
-              <input class="mini-input num" name="near_count" type="number" min="0" value="{{ sc.near_count }}" title="Far">
-              <input class="mini-input num" name="miss_count" type="number" min="0" value="{{ sc.miss_count }}" title="Lost">
-              <select class="mini-select" name="clear_type" title="Clear">
+              <label class="mini-field"><span>Score</span><input class="mini-input score" name="score" type="number" min="0" value="{{ sc.score }}" title="Score"></label>
+              <label class="mini-field"><span>P</span><input class="mini-input num" name="perfect_count" type="number" min="0" value="{{ sc.perfect_count }}" title="Pure"></label>
+              <label class="mini-field"><span>SP</span><input class="mini-input num" name="shiny_perfect_count" type="number" min="0" value="{{ sc.shiny_perfect_count }}" title="Shiny Pure"></label>
+              <label class="mini-field"><span>F</span><input class="mini-input num" name="near_count" type="number" min="0" value="{{ sc.near_count }}" title="Far"></label>
+              <label class="mini-field"><span>L</span><input class="mini-input num" name="miss_count" type="number" min="0" value="{{ sc.miss_count }}" title="Lost"></label>
+              <select class="mini-select" name="clear_type" title="Clear Type">
                 {% for lbl in ui.clears %}<option value="{{ loop.index0 }}" {% if loop.index0 == sc.clear_type %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
               </select>
-              <select class="mini-select" name="best_clear_type" title="Best Clear">
+              <select class="mini-select" name="best_clear_type" title="Best Clear Type">
                 {% for lbl in ui.clears %}<option value="{{ loop.index0 }}" {% if loop.index0 == sc.best_clear_type %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
               </select>
               <button class="mini-btn" type="submit">{{ tr('保存') }}</button>

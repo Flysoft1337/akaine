@@ -3,18 +3,15 @@
 {% block header %}<h1>{{ tr('全服排行榜') }} <small class="badge badge-info">{{ total }}</small></h1>{% endblock %}
 {% block content %}
 <form class="toolbar" method="get" action="{{ url_for('index.leaderboard') }}">
-  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:500">
-    <input type="checkbox" name="hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit()" style="width:auto;height:auto;margin:0">
-    {{ tr('包含隐藏 PTT 玩家') }}
-  </label>
-  <input type="hidden" name="hidden" value="0" disabled>
-  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:500">
-    <input type="checkbox" name="banned" value="1" {% if include_banned %}checked{% endif %} onchange="this.form.submit()" style="width:auto;height:auto;margin:0">
-    {{ tr('包含封禁玩家') }}
-  </label>
-  <a class="primary" href="{{ url_for('index.leaderboard', hidden='0' if include_hidden else '1', banned='1' if include_banned else '0') }}">
-    {{ tr('切换隐藏PTT显示') }}
-  </a>
+  <select name="hidden" onchange="this.form.submit()">
+    <option value="1" {% if include_hidden %}selected{% endif %}>{{ tr('包含隐藏 PTT 玩家') }}</option>
+    <option value="0" {% if not include_hidden %}selected{% endif %}>{{ tr('仅显示公开 PTT 玩家') }}</option>
+  </select>
+  <select name="banned" onchange="this.form.submit()">
+    <option value="0" {% if not include_banned %}selected{% endif %}>{{ tr('排除封禁账号') }}</option>
+    <option value="1" {% if include_banned %}selected{% endif %}>{{ tr('包含封禁账号') }}</option>
+  </select>
+  <button type="submit">{{ tr('筛选') }}</button>
 </form>
 
 <div class="record table-wrap">
@@ -30,23 +27,25 @@
         <th>PM</th>
         <th>FR</th>
         <th>{{ tr('状态') }}</th>
+        <th>{{ tr('操作') }}</th>
       </tr>
     </thead>
     <tbody>
       {% for r in rows %}
       <tr>
-        <td class="num"><strong>#{{ r.rank }}</strong></td>
-        <td><a href="{{ url_for('index.player_detail', user_id=r.user_id) }}">{{ r.name }}</a></td>
-        <td class="num"><code>{{ r.user_code }}</code></td>
-        <td class="num"><strong>{{ '%.3f'|format((r.rating_ptt or 0)/100) }}</strong></td>
-        <td class="num">{{ r.total_scores }}</td>
-        <td class="num">{{ r.pm_count }}</td>
-        <td class="num">{{ r.fr_count }}</td>
-        <td>
+        <td class="num col-nowrap"><strong>#{{ r.rank }}</strong></td>
+        <td class="col-nowrap"><a href="{{ url_for('index.player_detail', user_id=r.user_id) }}">{{ r.name }}</a></td>
+        <td class="num col-nowrap"><code>{{ r.user_code }}</code></td>
+        <td class="num col-nowrap"><strong>{{ '%.3f'|format((r.rating_ptt or 0)/100) }}</strong></td>
+        <td class="num col-nowrap">{{ r.total_scores }}</td>
+        <td class="num col-nowrap">{{ r.pm_count }}</td>
+        <td class="num col-nowrap">{{ r.fr_count }}</td>
+        <td class="col-nowrap">
           {% if r.is_banned %}<span class="badge badge-danger">{{ tr('封禁') }}</span>{% endif %}
           {% if r.is_hide_rating %}<span class="badge badge-muted">{{ tr('隐藏PTT') }}</span>{% endif %}
           {% if r.is_profile_public %}<span class="badge badge-ok">{{ tr('公开') }}</span>{% else %}<span class="badge badge-muted">{{ tr('私密') }}</span>{% endif %}
         </td>
+        <td class="col-nowrap"><a href="{{ url_for('index.player_detail', user_id=r.user_id) }}">{{ tr('详情') }}</a></td>
       </tr>
       {% endfor %}
     </tbody>

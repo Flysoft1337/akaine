@@ -4,8 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ tr('管理后台') }}{% endblock %} · Arclight</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=5) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=7) }}">
 </head>
 <body class="{{ 'login' if not g.user else 'console' }}">
 {% if not g.user %}
@@ -31,7 +30,7 @@
 <header class="topbar">
   <button id="nav-toggle" class="icon-btn" type="button" aria-label="{{ tr('切换导航菜单') }}" aria-expanded="false">☰</button>
   <a class="brand" href="{{ url_for('index.index') }}">
-    <svg width="30" height="30" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M2 35 20 3l4 7-14 25zm13 0 11-20 12 20h-8l-4-7-4 7z"/></svg>
+    <svg width="28" height="28" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M2 35 20 3l4 7-14 25zm13 0 11-20 12 20h-8l-4-7-4 7z"/></svg>
     Arclight
   </a>
   <form class="quick-jump" method="get" action="{{ url_for('index.quick_jump') }}">
@@ -51,8 +50,13 @@
   </div>
 </header>
 
+<div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 <div class="console-shell">
   <aside id="admin-sidebar" class="sidebar" aria-label="{{ tr('后台导航') }}">
+    <div class="sidebar-mobile-head">
+      <span class="sidebar-mobile-title">Arclight</span>
+      <button id="nav-close" class="icon-btn" type="button" aria-label="{{ tr('关闭菜单') }}">×</button>
+    </div>
     {% set ep = request.endpoint or '' %}
     {% set nav_sections = [
       (tr('总览与运维'), [
@@ -143,24 +147,29 @@ document.getElementById('language').addEventListener('change', function () {
 </template>
 <script>
 const navToggle = document.getElementById('nav-toggle');
+const navClose = document.getElementById('nav-close');
 const sidebar = document.getElementById('admin-sidebar');
+const backdrop = document.getElementById('sidebar-backdrop');
+function setDrawer(open) {
+  if (!sidebar) return;
+  sidebar.classList.toggle('open', open);
+  if (backdrop) backdrop.hidden = !open;
+  if (navToggle) navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
 if (navToggle && sidebar) {
-  navToggle.addEventListener('click', () => {
-    const open = sidebar.classList.toggle('open');
-    navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-  });
+  navToggle.addEventListener('click', () => setDrawer(!sidebar.classList.contains('open')));
+  if (navClose) navClose.addEventListener('click', () => setDrawer(false));
+  if (backdrop) backdrop.addEventListener('click', () => setDrawer(false));
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && sidebar.classList.contains('open')) {
-      sidebar.classList.remove('open');
-      navToggle.setAttribute('aria-expanded', 'false');
-    }
+    if (e.key === 'Escape' && sidebar.classList.contains('open')) setDrawer(false);
   });
 }
-const list = document.querySelector('.records');
-if (list && list.children.length > 1) {
+
+function attachFilter(anchorNode, rowNodes) {
+  if (!anchorNode || rowNodes.length <= 1) return;
   const filter = document.querySelector('#filter').content.firstElementChild.cloneNode(true);
   const input = filter.querySelector('input');
-  const rows = Array.from(list.children, node => [node, node.textContent.toLowerCase()]);
+  const rows = rowNodes.map(node => [node, node.textContent.toLowerCase()]);
   function update() {
     const query = input.value.trim().toLowerCase();
     let visible = 0;
@@ -171,9 +180,22 @@ if (list && list.children.length > 1) {
     filter.querySelector('output').textContent = query ? `{{ tr('匹配') }} ${visible} {{ tr('条，共') }} ${rows.length} {{ tr('条') }}` : `{{ tr('共') }} ${visible} {{ tr('条') }}`;
   }
   input.addEventListener('input', update);
-  list.before(filter);
+  anchorNode.before(filter);
   update();
 }
+
+const cardList = document.querySelector('.records');
+if (cardList) {
+  attachFilter(cardList, Array.from(cardList.children));
+} else {
+  const filterTable = document.querySelector('table[data-filter-table]');
+  if (filterTable) {
+    const tbody = filterTable.querySelector('tbody');
+    const wrap = filterTable.closest('.table-wrap') || filterTable;
+    if (tbody) attachFilter(wrap, Array.from(tbody.querySelectorAll('tr')));
+  }
+}
+
 document.addEventListener('submit', event => {
   const message = event.target.dataset.confirm;
   if (message && !window.confirm(message)) event.preventDefault();

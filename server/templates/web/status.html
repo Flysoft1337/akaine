@@ -113,12 +113,23 @@
 
 {% if status.runtime_config %}
 <h2>{{ tr('当前运行配置（只读摘要）') }}</h2>
-<div class="record">
+<div class="record table-wrap">
   <table>
-    <thead><tr><th>Key</th><th>Value</th></tr></thead>
+    <thead><tr><th style="width:360px">Key</th><th>Value</th></tr></thead>
     <tbody>
       {% for k, v in status.runtime_config %}
-      <tr><td><code>{{ k }}</code></td><td><code>{{ v }}</code></td></tr>
+      <tr>
+        <td class="col-nowrap"><code>{{ k }}</code></td>
+        <td class="col-wrap">
+          {% if v == 'True' %}
+            <span class="badge badge-ok">True</span>
+          {% elif v == 'False' %}
+            <span class="badge badge-muted">False</span>
+          {% else %}
+            <code>{{ v }}</code>
+          {% endif %}
+        </td>
+      </tr>
       {% endfor %}
     </tbody>
   </table>

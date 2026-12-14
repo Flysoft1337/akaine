@@ -8,7 +8,7 @@
 {% block content %}
 {% if posts %}
 <div class="record table-wrap">
-  <table>
+  <table data-filter-table>
     <thead>
       <tr>
         <th>{{ tr('歌曲编号') }}</th>
@@ -17,20 +17,20 @@
         <th>{{ tr('操作') }}</th>
       </tr>
     </thead>
-    <tbody class="records">
+    <tbody>
       {% for p in posts %}
       <tr>
-        <td><code>{{ p.song_id }}</code></td>
+        <td class="col-nowrap"><code>{{ p.song_id }}</code></td>
         <td><strong>{{ p.name_en or p.song_id }}</strong></td>
         <td>
           <div class="ratings" style="margin:0">
             {% for key in ['pst','prs','ftr','byn','etr'] %}
               {% set rating = p['rating_' ~ key] %}
-              {% if rating is not none %}<span class="diff-{{ loop.index0 }}">{{ ui.levels[loop.index0] }} {{ rating }}</span>{% endif %}
+              {% if rating is not none %}<span class="diff-{{ loop.index0 }} col-nowrap">{{ ui.levels[loop.index0] }} {{ rating }}</span>{% endif %}
             {% endfor %}
           </div>
         </td>
-        <td style="white-space:nowrap">
+        <td class="col-nowrap">
           <a href="{{ url_for('index.change_song', sid=p.song_id) }}">{{ tr('编辑') }}</a> ·
           <a href="{{ url_for('index.single_chart_top', sid=p.song_id) }}">{{ tr('排行榜') }}</a>
         </td>

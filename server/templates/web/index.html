@@ -44,7 +44,7 @@
 </div>
 
 <div class="dash-grid">
-  <div style="display:grid;gap:18px">
+  <div class="dash-col">
     <section class="dash-card">
       <h2>{{ tr('近期游玩流水') }} <a href="{{ url_for('index.play_log') }}">{{ tr('查看全部') }} ↗</a></h2>
       {% if overview.recent_plays[0] %}
@@ -101,7 +101,7 @@
     </section>
   </div>
 
-  <div style="display:grid;gap:18px">
+  <div class="dash-col">
     <section class="dash-card">
       <h2>{{ tr('最近后台操作审计') }} <a href="{{ url_for('index.audit_log') }}">{{ tr('查看全部') }} ↗</a></h2>
       {% if overview.recent_audits %}

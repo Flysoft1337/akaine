@@ -42,15 +42,15 @@
     <tbody>
       {% for p in posts %}
       <tr>
-        <td class="num">#{{ p.user_id }}</td>
-        <td>
+        <td class="num col-nowrap">#{{ p.user_id }}</td>
+        <td class="col-nowrap">
           <a href="{{ url_for('index.player_detail', user_id=p.user_id) }}"><strong>{{ p.name }}</strong></a>
         </td>
-        <td class="num"><code>{{ p.user_code }}</code></td>
-        <td class="num"><strong>{{ '%.3f'|format((p.rating_ptt or 0)/100) }}</strong></td>
-        <td class="num">{{ p.score_count }}</td>
-        <td class="num">{{ p.stamina }} / {{ p.ticket }}</td>
-        <td>
+        <td class="num col-nowrap"><code>{{ p.user_code }}</code></td>
+        <td class="num col-nowrap"><strong>{{ '%.3f'|format((p.rating_ptt or 0)/100) }}</strong></td>
+        <td class="num col-nowrap">{{ p.score_count }}</td>
+        <td class="num col-nowrap">{{ p.stamina }} / {{ p.ticket }}</td>
+        <td class="col-nowrap">
           {% if p.ban_info.permanent %}
             <span class="badge badge-danger">{{ tr('永久封禁') }}</span>
           {% elif p.ban_info.temp_active %}
@@ -61,8 +61,8 @@
           {% if p.is_hide_rating %}<span class="badge badge-muted">{{ tr('隐藏PTT') }}</span>{% endif %}
           {% if not p.is_profile_public %}<span class="badge badge-muted">{{ tr('私密') }}</span>{% endif %}
         </td>
-        <td class="num" style="white-space:nowrap">{{ p.join_date }}</td>
-        <td style="white-space:nowrap">
+        <td class="num col-nowrap">{{ p.join_date }}</td>
+        <td class="col-nowrap">
           <a href="{{ url_for('index.player_detail', user_id=p.user_id) }}">{{ tr('详情') }}</a> ·
           <a href="{{ url_for('index.user_items', user_code=p.user_code, name=p.name) }}">{{ tr('道具') }}</a> ·
           <a href="{{ url_for('index.play_log', user_code=p.user_code) }}">{{ tr('流水') }}</a> ·
