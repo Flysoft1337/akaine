@@ -532,5 +532,18 @@
   "玩家资料已更新。": "Player profile updated.",
   "已清除碎片买体力冷却。": "Fragment stamina cooldown cleared.",
   "已删除该条成绩并重算 PTT。": "Score deleted and PTT recalculated.",
-  "已更新任务状态。": "Mission status updated."
+  "已更新任务状态。": "Mission status updated.",
+  "总览与运维": "Overview & Ops",
+  "运营总览": "Operations Dashboard",
+  "玩家门户运维": "Portal Ops",
+  "操作审计日志": "Audit Log",
+  "全服排行榜": "Leaderboard",
+  "直达": "Go",
+  "玩家门户": "Player Portal",
+  "清理过期临时封禁": "Clean Expired Temp Bans",
+  "全服补齐缺失权限与搭档": "Repair Missing Entitlements",
+  "核心资料": "Profile",
+  "段位与任务": "Courses & Missions",
+  "好友与邮箱": "Friends & Inbox",
+  "安全与会话": "Security & Sessions"
 }

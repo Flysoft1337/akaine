@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% block title %}{{ tr('全服排行榜') }}{% endblock %}
+{% block header %}<h1>{{ tr('全服排行榜') }} <small class="badge badge-info">{{ total }}</small></h1>{% endblock %}
+{% block content %}
+<form class="toolbar" method="get" action="{{ url_for('index.leaderboard') }}">
+  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:500">
+    <input type="checkbox" name="hidden" value="1" {% if include_hidden %}checked{% endif %} onchange="this.form.submit()" style="width:auto;height:auto;margin:0">
+    {{ tr('包含隐藏 PTT 玩家') }}
+  </label>
+  <input type="hidden" name="hidden" value="0" disabled>
+  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:500">
+    <input type="checkbox" name="banned" value="1" {% if include_banned %}checked{% endif %} onchange="this.form.submit()" style="width:auto;height:auto;margin:0">
+    {{ tr('包含封禁玩家') }}
+  </label>
+  <a class="primary" href="{{ url_for('index.leaderboard', hidden='0' if include_hidden else '1', banned='1' if include_banned else '0') }}">
+    {{ tr('切换隐藏PTT显示') }}
+  </a>
+</form>
+
+<div class="record table-wrap">
+  {% if rows %}
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>{{ tr('玩家名') }}</th>
+        <th>{{ tr('好友码') }}</th>
+        <th>Potential</th>
+        <th>{{ tr('总成绩') }}</th>
+        <th>PM</th>
+        <th>FR</th>
+        <th>{{ tr('状态') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="num"><strong>#{{ r.rank }}</strong></td>
+        <td><a href="{{ url_for('index.player_detail', user_id=r.user_id) }}">{{ r.name }}</a></td>
+        <td class="num"><code>{{ r.user_code }}</code></td>
+        <td class="num"><strong>{{ '%.3f'|format((r.rating_ptt or 0)/100) }}</strong></td>
+        <td class="num">{{ r.total_scores }}</td>
+        <td class="num">{{ r.pm_count }}</td>
+        <td class="num">{{ r.fr_count }}</td>
+        <td>
+          {% if r.is_banned %}<span class="badge badge-danger">{{ tr('封禁') }}</span>{% endif %}
+          {% if r.is_hide_rating %}<span class="badge badge-muted">{{ tr('隐藏PTT') }}</span>{% endif %}
+          {% if r.is_profile_public %}<span class="badge badge-ok">{{ tr('公开') }}</span>{% else %}<span class="badge badge-muted">{{ tr('私密') }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="card-actions" style="margin-top:12px">
+    {% if page > 1 %}
+    <a href="{{ url_for('index.leaderboard', page=page-1, hidden='1' if include_hidden else '0', banned='1' if include_banned else '0') }}">← {{ tr('上一页') }}</a>
+    {% endif %}
+    {% if has_more %}
+    <a href="{{ url_for('index.leaderboard', page=page+1, hidden='1' if include_hidden else '0', banned='1' if include_banned else '0') }}">{{ tr('下一页') }} →</a>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="hint">{{ tr('暂无排行榜数据。') }}</p>
+  {% endif %}
+</div>
+{% endblock %}

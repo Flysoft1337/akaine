@@ -15,19 +15,19 @@
     {{ ui.field('rating_etr') }}
 {% endcall %}
 {% call ui.panel(tr('修改已有歌曲'), 'changesong/editsong', tr('保存歌曲修改'), '') %}
-    {{ ui.field('sid') }}
-    <label>{{ tr('新歌曲英文名（留空保持不变）') }}<input name="name_en"></label>
+    <label>{{ tr('歌曲编号') }}<input name="sid" value="{{ edit_song.song_id if edit_song else sid }}" required></label>
+    <label>{{ tr('新歌曲英文名（留空保持不变）') }}<input name="name_en" value="{{ edit_song.name_en if edit_song else '' }}"></label>
     <p class="hint">{{ tr('留空保持不变；填 -1 表示删除该难度定数。') }}</p>
     <div class="pair">
-      <label>{{ tr('Past定数') }}<input name="rating_pst"></label>
-      <label>{{ tr('Present定数') }}<input name="rating_prs"></label>
-      <label>{{ tr('Future定数') }}<input name="rating_ftr"></label>
-      <label>{{ tr('Beyond定数') }}<input name="rating_byd"></label>
-      <label>{{ tr('Eternal定数') }}<input name="rating_etr"></label>
+      <label>{{ tr('Past定数') }}<input name="rating_pst" value="{{ (edit_song.rating_pst / 10) if edit_song and edit_song.rating_pst is not none and edit_song.rating_pst >= 0 else ('-1' if edit_song and edit_song.rating_pst == -1 else '') }}"></label>
+      <label>{{ tr('Present定数') }}<input name="rating_prs" value="{{ (edit_song.rating_prs / 10) if edit_song and edit_song.rating_prs is not none and edit_song.rating_prs >= 0 else ('-1' if edit_song and edit_song.rating_prs == -1 else '') }}"></label>
+      <label>{{ tr('Future定数') }}<input name="rating_ftr" value="{{ (edit_song.rating_ftr / 10) if edit_song and edit_song.rating_ftr is not none and edit_song.rating_ftr >= 0 else ('-1' if edit_song and edit_song.rating_ftr == -1 else '') }}"></label>
+      <label>{{ tr('Beyond定数') }}<input name="rating_byd" value="{{ (edit_song.rating_byd / 10) if edit_song and edit_song.rating_byd is not none and edit_song.rating_byd >= 0 else ('-1' if edit_song and edit_song.rating_byd == -1 else '') }}"></label>
+      <label>{{ tr('Eternal定数') }}<input name="rating_etr" value="{{ (edit_song.rating_etr / 10) if edit_song and edit_song.rating_etr is not none and edit_song.rating_etr >= 0 else ('-1' if edit_song and edit_song.rating_etr == -1 else '') }}"></label>
     </div>
 {% endcall %}
 {% call ui.panel(tr('删除歌曲'), 'changesong/deletesong', tr('删除歌曲'), tr('删除后无法撤销，确认继续？')) %}
-    {{ ui.field('sid') }}
+    <label>{{ tr('歌曲编号') }}<input name="sid" value="{{ edit_song.song_id if edit_song else sid }}" required></label>
 {% endcall %}
 </div>
 {% endblock %}

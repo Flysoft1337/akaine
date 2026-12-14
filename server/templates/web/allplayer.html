@@ -1,11 +1,79 @@
 {% extends 'base.html' %}
-{% import 'web/_ui.html' as ui with context %}
 {% block title %}{{ tr('玩家列表') }}{% endblock %}
-{% block header %}<h1>{{ tr('玩家列表') }}</h1>{% endblock %}
+{% block header %}
+<h1>{{ tr('玩家列表') }} <small class="badge badge-info">{{ posts|length }}</small></h1>
+<a class="primary" href="{{ url_for('index.create_player') }}">{{ tr('＋ 创建玩家账号') }}</a>
+{% endblock %}
 {% block content %}
-<div class="records">
-{% for p in posts %}
-{{ ui.player(p) }}
-{% else %}{% if not get_flashed_messages() %}<p class="hint">{{ tr('暂无记录。') }}</p>{% endif %}{% endfor %}
+<form class="toolbar" method="get" action="{{ url_for('index.all_player') }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="{{ tr('搜索玩家名 / 好友码 / UID...') }}">
+  <select name="status" onchange="this.form.submit()">
+    <option value="all" {% if status == 'all' %}selected{% endif %}>{{ tr('全部状态') }}</option>
+    <option value="active" {% if status == 'active' %}selected{% endif %}>{{ tr('仅正常账号') }}</option>
+    <option value="banned" {% if status == 'banned' %}selected{% endif %}>{{ tr('仅封禁账号') }}</option>
+    <option value="hidden_ptt" {% if status == 'hidden_ptt' %}selected{% endif %}>{{ tr('隐藏 PTT') }}</option>
+    <option value="private" {% if status == 'private' %}selected{% endif %}>{{ tr('私密档案') }}</option>
+  </select>
+  <select name="sort" onchange="this.form.submit()">
+    <option value="ptt_desc" {% if sort == 'ptt_desc' %}selected{% endif %}>{{ tr('按 Potential 降序') }}</option>
+    <option value="join_desc" {% if sort == 'join_desc' %}selected{% endif %}>{{ tr('按注册时间最新') }}</option>
+    <option value="id_asc" {% if sort == 'id_asc' %}selected{% endif %}>{{ tr('按玩家编号升序') }}</option>
+    <option value="name_asc" {% if sort == 'name_asc' %}selected{% endif %}>{{ tr('按用户名排序') }}</option>
+  </select>
+  <button type="submit">{{ tr('筛选') }}</button>
+</form>
+
+{% if posts %}
+<div class="record table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>UID</th>
+        <th>{{ tr('玩家名') }}</th>
+        <th>{{ tr('好友码') }}</th>
+        <th>Potential</th>
+        <th>{{ tr('成绩数') }}</th>
+        <th>{{ tr('体力') }} / Memories</th>
+        <th>{{ tr('状态标记') }}</th>
+        <th>{{ tr('注册时间') }}</th>
+        <th>{{ tr('操作') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in posts %}
+      <tr>
+        <td class="num">#{{ p.user_id }}</td>
+        <td>
+          <a href="{{ url_for('index.player_detail', user_id=p.user_id) }}"><strong>{{ p.name }}</strong></a>
+        </td>
+        <td class="num"><code>{{ p.user_code }}</code></td>
+        <td class="num"><strong>{{ '%.3f'|format((p.rating_ptt or 0)/100) }}</strong></td>
+        <td class="num">{{ p.score_count }}</td>
+        <td class="num">{{ p.stamina }} / {{ p.ticket }}</td>
+        <td>
+          {% if p.ban_info.permanent %}
+            <span class="badge badge-danger">{{ tr('永久封禁') }}</span>
+          {% elif p.ban_info.temp_active %}
+            <span class="badge badge-warn">{{ tr('临时封禁') }}</span>
+          {% else %}
+            <span class="badge badge-ok">{{ tr('正常') }}</span>
+          {% endif %}
+          {% if p.is_hide_rating %}<span class="badge badge-muted">{{ tr('隐藏PTT') }}</span>{% endif %}
+          {% if not p.is_profile_public %}<span class="badge badge-muted">{{ tr('私密') }}</span>{% endif %}
+        </td>
+        <td class="num" style="white-space:nowrap">{{ p.join_date }}</td>
+        <td style="white-space:nowrap">
+          <a href="{{ url_for('index.player_detail', user_id=p.user_id) }}">{{ tr('详情') }}</a> ·
+          <a href="{{ url_for('index.user_items', user_code=p.user_code, name=p.name) }}">{{ tr('道具') }}</a> ·
+          <a href="{{ url_for('index.play_log', user_code=p.user_code) }}">{{ tr('流水') }}</a> ·
+          <a href="{{ url_for('index.ban_user', user_code=p.user_code, name=p.name) }}">{{ tr('封禁') }}</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
+{% else %}
+<p class="hint">{{ tr('暂无匹配的记录。') }}</p>
+{% endif %}
 {% endblock %}

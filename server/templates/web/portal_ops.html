@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('玩家门户运维') }}{% endblock %}
+{% block header %}<h1>{{ tr('玩家门户运维') }}</h1>{% endblock %}
+{% block content %}
+<div class="kpi-grid">
+  <div class="kpi-card {{ 'kpi-ok' if info.enabled else 'kpi-warn' }}">
+    <div class="kpi-label">{{ tr('门户状态') }}</div>
+    <div class="kpi-val">{{ tr('已开启') if info.enabled else tr('已关闭') }}</div>
+    <div class="kpi-sub"><a href="https://portal.flysoft.top" target="_blank" rel="noopener">portal.flysoft.top ↗</a></div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">{{ tr('活跃网页会话') }}</div>
+    <div class="kpi-val">{{ info.sessions|length }}</div>
+    <div class="kpi-sub">{{ tr('独立 Cookie 会话') }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">{{ tr('渲染图磁盘缓存') }}</div>
+    <div class="kpi-val">{{ info.cache_files }} {{ tr('张') }}</div>
+    <div class="kpi-sub">{{ info.cache_mb }} MB · <code>{{ info.cache_dir }}</code></div>
+  </div>
+</div>
+
+<div class="panels" style="margin-bottom:18px">
+  {% call ui.panel(tr('清理渲染缓存'), 'portal-ops/clear-cache', tr('清理 B30 / 成绩图缓存'), tr('确认清理所有已缓存的渲染图片？下次请求将重新生成。')) %}
+    <p class="hint">{{ tr('清理磁盘上的 B30 / 单曲成绩图缓存（不影响玩家成绩数据）。') }}</p>
+  {% endcall %}
+  {% call ui.panel(tr('强制全部门户下线'), 'portal-ops/kick-all', tr('踢出全部门户会话'), tr('确认强制退出所有玩家门户登录态？')) %}
+    <p class="hint">{{ tr('清除全部玩家门户网页登录会话，玩家需重新登录（不影响游戏内会话）。') }}</p>
+  {% endcall %}
+</div>
+
+<h2>{{ tr('当前门户在线会话') }} ({{ info.sessions|length }})</h2>
+<div class="record table-wrap">
+  {% if info.sessions %}
+  <table>
+    <thead>
+      <tr>
+        <th>{{ tr('玩家名') }}</th>
+        <th>{{ tr('好友码') }}</th>
+        <th>IP</th>
+        <th>{{ tr('创建时间') }}</th>
+        <th>{{ tr('过期时间') }}</th>
+        <th>User-Agent</th>
+        <th>{{ tr('操作') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in info.sessions %}
+      <tr>
+        <td><a href="{{ url_for('index.player_detail', user_id=s.user_id) }}">{{ s.name }}</a></td>
+        <td class="num"><code>{{ s.user_code }}</code></td>
+        <td><code>{{ s.ip }}</code></td>
+        <td class="num">{{ s.created_at }}</td>
+        <td class="num">{{ s.expires_at }}</td>
+        <td><small>{{ s.user_agent }}</small></td>
+        <td>
+          <form class="inline-form" method="post" action="{{ url_for('index.portal_ops_kick') }}">
+            <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+            <input type="hidden" name="sid" value="{{ s.sid }}">
+            <button type="submit" class="mini-btn danger-btn">{{ tr('踢出') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="hint">{{ tr('暂无活跃的门户网页会话。') }}</p>
+  {% endif %}
+</div>
+{% endblock %}

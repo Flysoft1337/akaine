@@ -157,3 +157,81 @@ html:not([lang="zh-CN"]) .panel button {height:auto;white-space:normal}
 .mini-btn {padding:5px 10px !important;margin:0 !important;font-size:13px !important;border-radius:6px !important}
 .inline-row-form {display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 !important}
 .section-filter {width:min(100%,320px) !important;margin:0 0 12px !important;padding:8px 12px !important}
+
+/* Console v5 Sidebar + Topbar + Workspace */
+.topbar {position:sticky;top:0;z-index:45;display:flex;align-items:center;gap:14px;padding:10px 20px;background:#1e1f3b url('dusk.svg') center 38%/cover;box-shadow:inset 0 0 0 1000px #15142d99,0 2px 12px #0d0f2428;color:#fff}
+.topbar .brand {font-size:19px;margin-right:8px}
+.topbar a,.topbar a:hover {color:#fff;text-decoration:none}
+.icon-btn {display:none;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.24);border-radius:8px;padding:6px 10px;margin:0;line-height:1;font-size:16px}
+.quick-jump {display:flex;align-items:center;gap:6px;flex:1 1 240px;max-width:380px;margin:0 !important}
+.quick-jump input {margin:0 !important;padding:7px 11px !important;height:36px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.24);border-radius:8px;font-size:13px;width:100%}
+.quick-jump input::placeholder {color:#c7c9e6}
+.quick-jump button {margin:0 !important;padding:7px 12px !important;height:36px;background:#7260cc;color:#fff;border:0;border-radius:8px;font-size:13px;white-space:nowrap}
+.topbar-actions {display:flex;align-items:center;gap:12px;margin-left:auto;flex-wrap:wrap}
+.topbar-link {font-size:13px;padding:6px 10px;border-radius:7px;background:rgba(255,255,255,.08)}
+.topbar-link:hover {background:rgba(255,255,255,.18) !important}
+.topbar #language {width:auto;margin:0;padding:6px 8px;height:34px;background:#252449;color:#fff;border:1px solid #ffffff50;font-size:13px;border-radius:8px}
+
+.console-shell {display:grid;grid-template-columns:236px minmax(0,1fr);flex:1;min-height:0}
+.sidebar {background:#1a1b34;color:#d6d9f0;padding:14px 10px 28px;border-right:1px solid #2a2c4f;overflow-y:auto;position:sticky;top:56px;max-height:calc(100svh - 56px)}
+.nav-group {margin-bottom:14px}
+.nav-group-title {font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:#8c91ba;padding:6px 10px 4px}
+.nav-item {display:block;padding:7px 10px;border-radius:8px;color:#d6d9f0;font-size:13.5px;margin:1px 0;transition:background .12s,color .12s}
+.nav-item:hover {background:rgba(131,113,206,.2);color:#fff;text-decoration:none}
+.nav-item.active {background:#5745a6;color:#fff;font-weight:600}
+
+.console-main {display:flex;flex-direction:column;min-width:0}
+.console .console-main .content {width:min(1380px,96%);margin:20px auto;padding:clamp(18px,2.5vw,30px);border-radius:16px}
+
+.flash-ok {background:#ecfdf3;color:#14643f;border:1px solid #b5e6ca}
+.flash-error {background:#fff1f3;color:#9b1c3b;border:1px solid #f4c0cd}
+
+/* Badges & Tables */
+.badge {display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.5;white-space:nowrap}
+.badge-ok {background:#e7f9ef;color:#146d43}
+.badge-warn {background:#fff6e2;color:#8b5b00}
+.badge-danger {background:#fde8ee;color:#9b1c3b}
+.badge-info {background:#eceafd;color:#4a3999}
+.badge-muted {background:#eef0f7;color:#5a5e78}
+
+.console table {font-size:13.5px}
+.console thead th {position:sticky;top:0;background:#f7f7fc;z-index:1;color:#4e526e;font-weight:650;white-space:nowrap}
+.console tbody tr:hover {background:#fafaff}
+.num {font-variant-numeric:tabular-nums}
+
+/* Toolbar, KPI & Dashboard */
+.toolbar {display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 16px;padding:12px 14px;background:#f8f8fd;border:1px solid #e4e5f2;border-radius:12px}
+.toolbar input,.toolbar select {margin:0 !important;height:38px;padding:6px 10px !important;background:#fff;font-size:13.5px}
+.toolbar input[type=search],.toolbar input[type=text] {flex:1 1 200px}
+.toolbar select {width:auto}
+.toolbar button,.toolbar .primary {margin:0 !important;padding:8px 14px !important;font-size:13.5px;height:38px;display:inline-flex;align-items:center}
+
+.kpi-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px;margin:0 0 18px}
+.kpi-card {padding:15px 16px;background:#fcfcff;border:1px solid #e1e2f0;border-left:4px solid #6c59bd;border-radius:12px}
+.kpi-card.kpi-warn {border-left-color:#c98a12}
+.kpi-card.kpi-ok {border-left-color:#1f8f5c}
+.kpi-card .kpi-label {font-size:12.5px;color:#626680;font-weight:600}
+.kpi-card .kpi-val {font-size:24px;font-weight:700;color:#22263e;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.kpi-card .kpi-sub {font-size:12px;color:#73758c}
+
+.dash-grid {display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start}
+.dash-card {background:#fff;border:1px solid #e1e2f0;border-radius:14px;padding:16px 18px}
+.dash-card h2 {margin:0 0 12px;font-size:16px;display:flex;align-items:center;justify-content:space-between}
+.dash-card h2 a {font-size:12.5px;font-weight:500}
+.quick-pills {display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+.quick-pills a {padding:7px 12px;background:#f2f0fc;color:#45338e;border-radius:9px;font-size:13px;font-weight:600}
+.quick-pills a:hover {background:#e4dff9;text-decoration:none}
+
+.anchor-bar {position:sticky;top:62px;z-index:20;display:flex;gap:8px;flex-wrap:wrap;padding:8px 10px;margin:0 0 14px;background:rgba(255,255,255,.94);backdrop-filter:blur(6px);border:1px solid #e1e2f0;border-radius:11px}
+.anchor-bar a {padding:4px 10px;border-radius:7px;font-size:12.5px;color:#41455e;background:#f4f4fb}
+.anchor-bar a:hover {background:#e7e2fb;color:#372379;text-decoration:none}
+
+@media(max-width:960px){
+  .icon-btn {display:inline-flex;align-items:center}
+  .console-shell {grid-template-columns:1fr}
+  .sidebar {display:none;position:fixed;left:0;top:56px;bottom:0;width:250px;z-index:50;box-shadow:6px 0 24px #0b0d1f55}
+  .sidebar.open {display:block}
+  .dash-grid {grid-template-columns:1fr}
+  .quick-jump {order:3;flex:1 1 100%;max-width:none}
+  .topbar {flex-wrap:wrap}
+}

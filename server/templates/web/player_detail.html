@@ -3,9 +3,24 @@
 {% block title %}{{ player.name }} · {{ tr('玩家详情') }}{% endblock %}
 {% block header %}
 <h1>{{ player.name }} <small>#{{ player.user_id }}</small></h1>
-<a class="primary" href="{{ url_for('index.play_log', user_code=player.user_code) }}">{{ tr('游玩记录') }}</a>
+<div style="display:flex;gap:10px;flex-wrap:wrap">
+  <a class="primary" href="{{ url_for('index.play_log', user_code=player.user_code) }}">{{ tr('游玩记录') }}</a>
+  {% if portal_enabled and player.is_profile_public %}
+  <a class="primary" href="https://portal.flysoft.top/u/{{ player.user_code }}" target="_blank" rel="noopener">{{ tr('门户公开主页') }} ↗</a>
+  {% endif %}
+</div>
 {% endblock %}
 {% block content %}
+<nav class="anchor-bar" aria-label="{{ tr('区块跳转') }}">
+  <a href="#profile">{{ tr('核心资料') }}</a>
+  <a href="#scores">{{ tr('成绩') }} ({{ player.scores|length }})</a>
+  <a href="#chars">{{ tr('搭档') }} ({{ player['chars']|length }})</a>
+  <a href="#items">{{ tr('道具') }} ({{ player['items']|length }})</a>
+  <a href="#world">{{ tr('世界模式') }} ({{ player.world|length }})</a>
+  <a href="#course-mission">{{ tr('段位与任务') }}</a>
+  <a href="#social">{{ tr('好友与邮箱') }}</a>
+  <a href="#security">{{ tr('安全与会话') }}</a>
+</nav>
 <div class="stat-grid">
   <div class="record"><h3>Potential</h3><strong>{{ '%.3f'|format((player.rating_ptt or 0)/100) }}</strong><p class="hint">{{ tr('好友码') }}: {{ player.user_code }}</p></div>
   <div class="record"><h3>{{ tr('体力') }} / Memories</h3><strong>{{ player.stamina }} / {{ player.ticket }}</strong><p class="hint">Beyond Boost: {{ player.beyond_boost_gauge }}</p></div>

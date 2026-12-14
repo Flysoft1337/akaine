@@ -1,15 +1,45 @@
 {% extends 'base.html' %}
 {% import 'web/_ui.html' as ui with context %}
 {% block title %}{{ tr('谱面列表') }}{% endblock %}
-{% block header %}<h1>{{ tr('谱面列表') }}</h1>{% endblock %}
+{% block header %}
+<h1>{{ tr('谱面列表') }} {% if posts %}<small class="badge badge-info">{{ posts|length }}</small>{% endif %}</h1>
+<a class="primary" href="{{ url_for('index.change_song') }}">{{ tr('＋ 添加/编辑歌曲') }}</a>
+{% endblock %}
 {% block content %}
-<div class="records">
-{% for p in posts %}
-<article class="record">
-<h3>{{ p.name_en or p.song_id }}</h3><small>{{ tr('歌曲编号') }} {{ p.song_id }}</small>
-<div class="ratings">{% for key in ['pst','prs','ftr','byn','etr'] %}
-{% set rating = p['rating_' ~ key] %}{% if rating %}<span class="diff-{{ loop.index0 }}">{{ ui.levels[loop.index0] }} {{ rating }}</span>{% endif %}
-{% endfor %}</div></article>
-{% else %}{% if not get_flashed_messages() %}<p class="hint">{{ tr('暂无记录。') }}</p>{% endif %}{% endfor %}
+{% if posts %}
+<div class="record table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>{{ tr('歌曲编号') }}</th>
+        <th>{{ tr('曲名') }}</th>
+        <th>{{ tr('定数') }}</th>
+        <th>{{ tr('操作') }}</th>
+      </tr>
+    </thead>
+    <tbody class="records">
+      {% for p in posts %}
+      <tr>
+        <td><code>{{ p.song_id }}</code></td>
+        <td><strong>{{ p.name_en or p.song_id }}</strong></td>
+        <td>
+          <div class="ratings" style="margin:0">
+            {% for key in ['pst','prs','ftr','byn','etr'] %}
+              {% set rating = p['rating_' ~ key] %}
+              {% if rating is not none %}<span class="diff-{{ loop.index0 }}">{{ ui.levels[loop.index0] }} {{ rating }}</span>{% endif %}
+            {% endfor %}
+          </div>
+        </td>
+        <td style="white-space:nowrap">
+          <a href="{{ url_for('index.change_song', sid=p.song_id) }}">{{ tr('编辑') }}</a> ·
+          <a href="{{ url_for('index.single_chart_top', sid=p.song_id) }}">{{ tr('排行榜') }}</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
+{% else %}
+{% if not get_flashed_messages() %}<p class="hint">{{ tr('暂无记录。') }}</p>{% endif %}
+{% endif %}
 {% endblock %}

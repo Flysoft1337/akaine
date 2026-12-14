@@ -1,25 +1,139 @@
 {% extends 'base.html' %}
 {% block title %}{{ tr('管理首页') }}{% endblock %}
 {% block header %}
-<h1>{{ tr('管理首页') }}</h1>
+<h1>{{ tr('运营总览') }}</h1>
 <a class="primary" href="{{ url_for('index.create_player') }}">{{ tr('＋ 创建玩家账号') }}</a>
 {% endblock %}
 {% block content %}
-{% set groups = [
-  (tr('玩家管理'), [('all_player',tr('玩家列表')),('change_user',tr('编辑玩家信息')),('edit_userpwd',tr('修改密码')),('user_items',tr('道具与搭档')),('change_user_purchase',tr('编辑玩家购买记录')),('update_user_save',tr('更新玩家存档')),('ban_user',tr('封禁管理'))]),
-  (tr('成绩与曲库'), [('single_player_score',tr('玩家成绩')),('single_player_ptt',tr('Potential详情')),('play_log',tr('游玩记录')),('single_chart_top',tr('谱面排行榜')),('all_song',tr('谱面列表')),('change_song',tr('编辑歌曲')),('change_score',tr('删除成绩'))]),
-  (tr('角色与商店'), [('all_character',tr('角色列表')),('change_character',tr('编辑角色')),('all_item',tr('物品列表')),('change_item',tr('编辑物品')),('all_purchase',tr('商品列表')),('change_purchase',tr('编辑商品')),('change_purchase_item',tr('编辑商品内容'))]),
-  (tr('奖励与兑换'), [('all_present',tr('奖励列表')),('change_present',tr('编辑奖励')),('deliver_present',tr('发放奖励')),('all_redeem',tr('兑换码列表')),('change_redeem',tr('编辑兑换码'))]),
-  (tr('系统维护'), [('system_status',tr('系统状态与备份')),('linkplay_monitor',tr('Link Play 房间')),('api_keys',tr('查分 API Key')),('update_database',tr('更新数据库'))])
-] %}
-<div class="groups">
-{% for title, links in groups %}
-<section>
-  <h2>{{ title }}</h2>
-  {% for endpoint, label in links %}
-  <a href="{{ url_for('index.' + endpoint) }}">{{ label }}<span aria-hidden="true">↗</span></a>
-  {% endfor %}
-</section>
-{% endfor %}
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">{{ tr('玩家总数') }}</div>
+    <div class="kpi-val">{{ overview.counts.users }}</div>
+    <div class="kpi-sub">{{ tr('已封禁') }}: {{ overview.counts.banned }}</div>
+  </div>
+  <div class="kpi-card kpi-ok">
+    <div class="kpi-label">{{ tr('游戏在线会话') }}</div>
+    <div class="kpi-val">{{ overview.counts.game_sessions }}</div>
+    <div class="kpi-sub">{{ tr('门户网页会话') }}: {{ overview.counts.portal_sessions }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">{{ tr('最佳成绩 / 曲库') }}</div>
+    <div class="kpi-val">{{ overview.counts.best_scores }}</div>
+    <div class="kpi-sub">{{ tr('曲库谱面') }}: {{ overview.counts.charts }}</div>
+  </div>
+  <div class="kpi-card {{ 'kpi-ok' if overview.linkplay_status == 'online' else 'kpi-warn' }}">
+    <div class="kpi-label">Link Play</div>
+    <div class="kpi-val">{{ overview.linkplay_rooms }} {{ tr('房间') }}</div>
+    <div class="kpi-sub">{{ overview.linkplay_status }} · <a href="{{ url_for('index.linkplay_monitor') }}">{{ tr('房间监控') }}</a></div>
+  </div>
+  <div class="kpi-card {{ 'kpi-warn' if overview.disk.used_pct > 85 else '' }}">
+    <div class="kpi-label">{{ tr('磁盘可用空间') }}</div>
+    <div class="kpi-val">{{ overview.disk.free_gb }} GB</div>
+    <div class="kpi-sub">{{ tr('已用') }} {{ overview.disk.used_pct }}%</div>
+  </div>
+</div>
+
+<div class="quick-pills">
+  <a href="{{ url_for('index.all_player') }}">{{ tr('玩家列表') }}</a>
+  <a href="{{ url_for('index.leaderboard') }}">{{ tr('全服排行榜') }}</a>
+  <a href="{{ url_for('index.play_log') }}">{{ tr('游玩记录') }}</a>
+  <a href="{{ url_for('index.deliver_present') }}">{{ tr('发放奖励') }}</a>
+  <a href="{{ url_for('index.system_status') }}">{{ tr('系统状态与备份') }}</a>
+  <a href="{{ url_for('index.portal_ops') }}">{{ tr('玩家门户运维') }}</a>
+  <a href="{{ url_for('index.audit_log') }}">{{ tr('操作审计日志') }}</a>
+</div>
+
+<div class="dash-grid">
+  <div style="display:grid;gap:18px">
+    <section class="dash-card">
+      <h2>{{ tr('近期游玩流水') }} <a href="{{ url_for('index.play_log') }}">{{ tr('查看全部') }} ↗</a></h2>
+      {% if overview.recent_plays[0] %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{{ tr('时间') }}</th>
+              <th>{{ tr('玩家') }}</th>
+              <th>{{ tr('歌曲') }}</th>
+              <th>{{ tr('分数') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in overview.recent_plays[0] %}
+            <tr>
+              <td class="num" style="white-space:nowrap">{{ r.time_played }}</td>
+              <td><a href="{{ url_for('index.player_detail', user_id=r.user_id) }}">{{ r.name }}</a></td>
+              <td><code>{{ r.song_id }}</code></td>
+              <td class="num"><strong>{{ r.score }}</strong></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="hint">{{ tr('暂无游玩记录。') }}</p>
+      {% endif %}
+    </section>
+
+    <section class="dash-card">
+      <h2>{{ tr('最新注册玩家') }} <a href="{{ url_for('index.all_player', sort='join_desc') }}">{{ tr('玩家列表') }} ↗</a></h2>
+      {% if overview.recent_players %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>{{ tr('玩家名') }}</th><th>{{ tr('好友码') }}</th><th>PTT</th><th>{{ tr('注册时间') }}</th></tr>
+          </thead>
+          <tbody>
+            {% for p in overview.recent_players %}
+            <tr>
+              <td><a href="{{ url_for('index.player_detail', user_id=p.user_id) }}">{{ p.name }}</a></td>
+              <td class="num"><code>{{ p.user_code }}</code></td>
+              <td class="num">{{ '%.3f'|format((p.rating_ptt or 0)/100) }}</td>
+              <td class="num">{{ p.join_date }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="hint">{{ tr('暂无玩家数据。') }}</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <div style="display:grid;gap:18px">
+    <section class="dash-card">
+      <h2>{{ tr('最近后台操作审计') }} <a href="{{ url_for('index.audit_log') }}">{{ tr('查看全部') }} ↗</a></h2>
+      {% if overview.recent_audits %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>{{ tr('时间') }}</th><th>{{ tr('操作') }}</th><th>{{ tr('目标') }}</th></tr></thead>
+          <tbody>
+            {% for a in overview.recent_audits %}
+            <tr>
+              <td class="num" style="white-space:nowrap">{{ a.ts_str }}</td>
+              <td><code>{{ a.path }}</code></td>
+              <td>{{ a.target }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="hint">{{ tr('暂无后台操作审计记录。') }}</p>
+      {% endif %}
+    </section>
+
+    <section class="dash-card">
+      <h2>{{ tr('常用维护入口') }}</h2>
+      <div style="display:grid;gap:6px">
+        <a href="{{ url_for('index.all_song') }}">{{ tr('谱面列表与快捷编辑') }} →</a>
+        <a href="{{ url_for('index.change_user') }}">{{ tr('编辑玩家信息 / 发残片') }} →</a>
+        <a href="{{ url_for('index.ban_user') }}">{{ tr('封禁管理 / 解除封禁') }} →</a>
+        <a href="{{ url_for('index.api_keys') }}">{{ tr('查分 API Key 管理') }} →</a>
+        <a href="{{ url_for('index.update_database') }}">{{ tr('刷新曲库 / Bundle / 世界地图缓存') }} →</a>
+      </div>
+    </section>
+  </div>
 </div>
 {% endblock %}

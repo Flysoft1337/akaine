@@ -5,25 +5,128 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ tr('管理后台') }}{% endblock %} · Arclight</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=4) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=5) }}">
 </head>
 <body class="{{ 'login' if not g.user else 'console' }}">
+{% if not g.user %}
 <nav>
-  <a class="brand" href="{{ url_for('index.index') if g.user else url_for('login.login') }}">
+  <a class="brand" href="{{ url_for('login.login') }}">
     <svg width="36" height="36" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M2 35 20 3l4 7-14 25zm13 0 11-20 12 20h-8l-4-7-4 7z"/></svg>
     Arclight
   </a>
-  {% if g.user %}
-  <a href="{{ url_for('index.index') }}">{{ tr('管理首页') }}</a>
-  <a href="{{ url_for('index.all_player') }}">{{ tr('玩家列表') }}</a>
-  <a href="{{ url_for('login.logout') }}">{{ tr('退出登录') }}</a>
-  {% else %}<span>{{ tr('服务端   /   7.3.1') }}</span>{% endif %}
+  <span>{{ tr('服务端   /   7.3.1') }}</span>
   <select id="language" aria-label="{{ tr('语言') }}">
     {% for code, label in admin_languages.items() %}
     <option value="{{ code }}" {% if admin_language() == code %}selected{% endif %}>{{ label }}</option>
     {% endfor %}
   </select>
 </nav>
+<main class="content">
+  <header>{% block header %}{% endblock %}</header>
+  {% for message in get_flashed_messages() %}<div class="flash" role="status">{{ tr(message) }}</div>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<footer>{{ tr('Arclight 7.3.1   ·   原项目作者 Lost') }}</footer>
+{% else %}
+<header class="topbar">
+  <button id="nav-toggle" class="icon-btn" type="button" aria-label="{{ tr('切换导航菜单') }}" aria-expanded="false">☰</button>
+  <a class="brand" href="{{ url_for('index.index') }}">
+    <svg width="30" height="30" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M2 35 20 3l4 7-14 25zm13 0 11-20 12 20h-8l-4-7-4 7z"/></svg>
+    Arclight
+  </a>
+  <form class="quick-jump" method="get" action="{{ url_for('index.quick_jump') }}">
+    <input name="q" type="search" placeholder="{{ tr('跳到玩家（名称 / 好友码 / ID）') }}" aria-label="{{ tr('快速跳转玩家') }}">
+    <button type="submit">{{ tr('直达') }}</button>
+  </form>
+  <div class="topbar-actions">
+    {% if portal_enabled %}
+    <a class="topbar-link" href="https://portal.flysoft.top" target="_blank" rel="noopener">{{ tr('玩家门户') }} ↗</a>
+    {% endif %}
+    <select id="language" aria-label="{{ tr('语言') }}">
+      {% for code, label in admin_languages.items() %}
+      <option value="{{ code }}" {% if admin_language() == code %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <a class="topbar-link" href="{{ url_for('login.logout') }}">{{ tr('退出登录') }}</a>
+  </div>
+</header>
+
+<div class="console-shell">
+  <aside id="admin-sidebar" class="sidebar" aria-label="{{ tr('后台导航') }}">
+    {% set ep = request.endpoint or '' %}
+    {% set nav_sections = [
+      (tr('总览与运维'), [
+        ('index.index', tr('管理首页')),
+        ('index.system_status', tr('系统状态与备份')),
+        ('index.linkplay_monitor', tr('Link Play 房间')),
+        ('index.portal_ops', tr('玩家门户运维')),
+        ('index.audit_log', tr('操作审计日志')),
+      ]),
+      (tr('玩家管理'), [
+        ('index.all_player', tr('玩家列表')),
+        ('index.create_player', tr('创建玩家账号')),
+        ('index.change_user', tr('编辑玩家信息')),
+        ('index.user_items', tr('道具与搭档')),
+        ('index.ban_user', tr('封禁管理')),
+        ('index.edit_userpwd', tr('修改密码')),
+        ('index.change_user_purchase', tr('编辑玩家购买记录')),
+        ('index.update_user_save', tr('更新玩家存档')),
+      ]),
+      (tr('成绩与曲库'), [
+        ('index.leaderboard', tr('全服排行榜')),
+        ('index.play_log', tr('游玩记录')),
+        ('index.single_player_score', tr('玩家成绩')),
+        ('index.single_player_ptt', tr('Potential详情')),
+        ('index.all_song', tr('谱面列表')),
+        ('index.change_song', tr('编辑歌曲')),
+        ('index.single_chart_top', tr('谱面排行榜')),
+        ('index.change_score', tr('删除成绩')),
+      ]),
+      (tr('角色与商店'), [
+        ('index.all_character', tr('角色列表')),
+        ('index.change_character', tr('编辑角色')),
+        ('index.all_item', tr('物品列表')),
+        ('index.change_item', tr('编辑物品')),
+        ('index.all_purchase', tr('商品列表')),
+        ('index.change_purchase', tr('编辑商品')),
+        ('index.change_purchase_item', tr('编辑商品内容')),
+      ]),
+      (tr('奖励与系统'), [
+        ('index.all_present', tr('奖励列表')),
+        ('index.change_present', tr('编辑奖励')),
+        ('index.deliver_present', tr('发放奖励')),
+        ('index.all_redeem', tr('兑换码列表')),
+        ('index.change_redeem', tr('编辑兑换码')),
+        ('index.api_keys', tr('查分 API Key')),
+        ('index.update_database', tr('更新数据库')),
+      ]),
+    ] %}
+    {% for sec_title, items in nav_sections %}
+    <div class="nav-group">
+      <div class="nav-group-title">{{ sec_title }}</div>
+      {% for target_ep, label in items %}
+      <a class="nav-item {{ 'active' if ep == target_ep else '' }}" href="{{ url_for(target_ep) }}">{{ label }}</a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </aside>
+
+  <div class="console-main">
+    <main class="content">
+      {% if request.endpoint != "index.index" %}<a class="back" href="{{ url_for('index.index') }}">{{ tr('← 返回管理首页') }}</a>{% endif %}
+      <header>{{ self.header() }}</header>
+      {% for category, message in get_flashed_messages(with_categories=true) %}
+        {% set msg_text = tr(message) %}
+        {% set is_err = category == 'error' or ('失败' in msg_text) or ('错误' in msg_text) or ('不存在' in msg_text) or ('无效' in msg_text) or ('不能' in msg_text) or ('已被' in msg_text) or ('没有' in msg_text) or ('未找到' in msg_text) or ('无法' in msg_text) %}
+        <div class="flash {{ 'flash-error' if is_err else 'flash-ok' }}" role="status">{{ msg_text }}</div>
+      {% endfor %}
+      {{ self.content() }}
+    </main>
+    <footer>{{ tr('Arclight 7.3.1   ·   原项目作者 Lost') }}</footer>
+  </div>
+</div>
+{% endif %}
+
 <script>
 document.getElementById('language').addEventListener('change', function () {
   document.cookie = 'arclight_lang=' + this.value + '; Path=/web; Max-Age=31536000; SameSite=Lax'
@@ -31,13 +134,6 @@ document.getElementById('language').addEventListener('change', function () {
   location.replace(location.pathname + location.search);
 });
 </script>
-<main class="content">
-  {% if g.user and request.endpoint != "index.index" %}<a class="back" href="{{ url_for('index.index') }}">{{ tr('← 返回管理首页') }}</a>{% endif %}
-  <header>{% block header %}{% endblock %}</header>
-  {% for message in get_flashed_messages() %}<div class="flash" role="status">{{ tr(message) }}</div>{% endfor %}
-  {% block content %}{% endblock %}
-</main>
-<footer>{{ tr('Arclight 7.3.1   ·   原项目作者 Lost') }}</footer>
 {% if g.user %}
 <template id="filter">
   <div class="filter">
@@ -46,6 +142,20 @@ document.getElementById('language').addEventListener('change', function () {
   </div>
 </template>
 <script>
+const navToggle = document.getElementById('nav-toggle');
+const sidebar = document.getElementById('admin-sidebar');
+if (navToggle && sidebar) {
+  navToggle.addEventListener('click', () => {
+    const open = sidebar.classList.toggle('open');
+    navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && sidebar.classList.contains('open')) {
+      sidebar.classList.remove('open');
+      navToggle.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
 const list = document.querySelector('.records');
 if (list && list.children.length > 1) {
   const filter = document.querySelector('#filter').content.firstElementChild.cloneNode(true);

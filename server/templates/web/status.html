@@ -51,6 +51,17 @@
 {% call ui.panel(tr('重算全服 Potential'), 'status/recalcptt-all', tr('重算全部玩家 PTT'), tr('确认重新计算全服所有玩家的 Potential？')) %}
     <p class="hint">{{ tr('按当前 best_score 与 7.3.1 算法批量刷新所有玩家的总 Potential。') }}</p>
 {% endcall %}
+{% call ui.panel(tr('清理过期临时封禁'), 'status/clean-expired-bans', tr('清理过期封禁标记'), tr('确认清理所有已过期的临时封禁标记？')) %}
+    <p class="hint">{{ tr('清除 ban_flag 中到期时间已早于当前时间的记录（不影响永久封禁与未到期封禁）。') }}</p>
+{% endcall %}
+{% call ui.panel(tr('全服补齐缺失权限与搭档'), 'status/repair-entitlements', tr('全服补齐权限'), tr('确认扫描所有玩家并补齐缺失的曲包/单曲/满级搭档记录？')) %}
+    <p class="hint">{{ tr('按当前 item / purchase_item / character 表幂等补齐每位玩家的缺失解锁项。') }}</p>
+{% endcall %}
+</div>
+<div class="quick-pills">
+  <a href="{{ url_for('index.portal_ops') }}">{{ tr('玩家门户运维') }} ↗</a>
+  <a href="{{ url_for('index.audit_log') }}">{{ tr('操作审计日志') }} ↗</a>
+  <a href="{{ url_for('index.linkplay_monitor') }}">{{ tr('Link Play 房间监控') }} ↗</a>
 </div>
 
 {% if status.backups %}

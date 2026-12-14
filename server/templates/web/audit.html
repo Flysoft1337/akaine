@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block title %}{{ tr('操作审计日志') }}{% endblock %}
+{% block header %}<h1>{{ tr('操作审计日志') }}</h1>{% endblock %}
+{% block content %}
+<form class="toolbar" method="get" action="{{ url_for('index.audit_log') }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="{{ tr('搜索路径 / 目标 / 参数详情...') }}">
+  <select name="action" onchange="this.form.submit()">
+    <option value="" {% if not action %}selected{% endif %}>{{ tr('全部类型') }}</option>
+    <option value="player" {% if action == 'player' %}selected{% endif %}>{{ tr('玩家操作') }}</option>
+    <option value="status" {% if action == 'status' %}selected{% endif %}>{{ tr('系统维护') }}</option>
+    <option value="portal" {% if action == 'portal' %}selected{% endif %}>{{ tr('门户运维') }}</option>
+    <option value="changesong" {% if action == 'changesong' %}selected{% endif %}>{{ tr('曲库/角色') }}</option>
+    <option value="ban" {% if action == 'ban' %}selected{% endif %}>{{ tr('封禁管理') }}</option>
+  </select>
+  <button type="submit">{{ tr('筛选') }}</button>
+</form>
+
+<div class="record table-wrap">
+  {% if logs %}
+  <table>
+    <thead>
+      <tr>
+        <th>{{ tr('时间') }}</th>
+        <th>{{ tr('管理员') }}</th>
+        <th>IP</th>
+        <th>{{ tr('路径') }}</th>
+        <th>{{ tr('目标') }}</th>
+        <th>{{ tr('状态码') }}</th>
+        <th>{{ tr('参数摘要') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in logs %}
+      <tr>
+        <td class="num" style="white-space:nowrap">{{ row.ts_str }}</td>
+        <td>{{ row.admin_user }}</td>
+        <td><code>{{ row.ip }}</code></td>
+        <td><code>{{ row.path }}</code></td>
+        <td><code>{{ row.target }}</code></td>
+        <td class="num"><span class="badge {{ 'badge-ok' if row.status_code < 400 else 'badge-danger' }}">{{ row.status_code }}</span></td>
+        <td><small style="word-break:break-all">{{ row.detail }}</small></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="card-actions" style="margin-top:12px">
+    {% if page > 1 %}
+    <a href="{{ url_for('index.audit_log', q=q, action=action, page=page-1) }}">← {{ tr('上一页') }}</a>
+    {% endif %}
+    {% if has_more %}
+    <a href="{{ url_for('index.audit_log', q=q, action=action, page=page+1) }}">{{ tr('下一页') }} →</a>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="hint">{{ tr('暂无后台操作审计记录。') }}</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -538,6 +538,8 @@ def _collect_safe_runtime_config() -> list[tuple[str, str]]:
         "BUNDLE_DOWNLOAD_LINK_PREFIX_APP_OVERRIDES",
         "DOWNLOAD_LINK_PREFIX_7_3_1",
         "LINKPLAY_DISPLAY_HOST",
+        "ENABLE_PLAYER_PORTAL",
+        "PORTAL_RENDER_CACHE_DIR",
     )
     items = []
     for k in keys:
@@ -1370,3 +1372,346 @@ def edit_song(c, song_id: str, name_en: Optional[str], ratings: dict[str, int]) 
     set_clause = ", ".join(f"{k} = ?" for k in updates)
     c.execute(f"UPDATE chart SET {set_clause} WHERE song_id = ?", (*updates.values(), song_id))
     return True
+
+
+def get_song_for_edit(c, song_id: str) -> Optional[dict]:
+    clean = (song_id or "").strip()
+    if not clean:
+        return None
+    row = c.execute(
+        "SELECT song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr "
+        "FROM chart WHERE song_id = ? LIMIT 1",
+        (clean,),
+    ).fetchone()
+    if not row:
+        return None
+    return {
+        "song_id": row[0],
+        "name_en": row[1] or "",
+        "rating_pst": row[2],
+        "rating_prs": row[3],
+        "rating_ftr": row[4],
+        "rating_byd": row[5],
+        "rating_etr": row[6],
+    }
+
+
+def quick_find_player(c, query: str) -> tuple[Optional[int], int]:
+    q = (query or "").strip()
+    if not q:
+        return None, 0
+    if q.isdigit():
+        if len(q) == 9:
+            row = c.execute("SELECT user_id FROM user WHERE user_code = ? LIMIT 1", (q,)).fetchone()
+            if row:
+                return int(row[0]), 1
+        row = c.execute("SELECT user_id FROM user WHERE user_id = ? LIMIT 1", (int(q),)).fetchone()
+        if row:
+            return int(row[0]), 1
+    row = c.execute("SELECT user_id FROM user WHERE LOWER(name) = LOWER(?) LIMIT 1", (q,)).fetchone()
+    if row:
+        return int(row[0]), 1
+    like_q = f"%{q.lower()}%"
+    rows = c.execute(
+        "SELECT user_id FROM user WHERE LOWER(name) LIKE ? OR user_code LIKE ? LIMIT 2",
+        (like_q, like_q),
+    ).fetchall()
+    if len(rows) == 1:
+        return int(rows[0][0]), 1
+    return None, len(rows)
+
+
+def query_players_filtered(c, q: str = "", status: str = "all", sort: str = "ptt_desc") -> list[dict]:
+    cols = {str(r[1]) for r in c.execute("PRAGMA table_info(user)").fetchall()}
+    has_pub = "is_profile_public" in cols
+    pub_expr = "COALESCE(u.is_profile_public, 0)" if has_pub else "0"
+    hide_expr = "COALESCE(u.is_hide_rating, 0)" if "is_hide_rating" in cols else "0"
+    tables = _existing_tables(c)
+    score_cnt_expr = (
+        "(SELECT COUNT(*) FROM best_score b WHERE b.user_id = u.user_id)"
+        if "best_score" in tables
+        else "0"
+    )
+    rows = c.execute(
+        f"SELECT u.user_id, u.name, u.user_code, u.join_date, u.rating_ptt, u.ticket, u.stamina, u.max_stamina_ts, "
+        f"u.password, u.ban_flag, {hide_expr} AS is_hide_rating, {pub_expr} AS is_profile_public, "
+        f"u.song_id, u.difficulty, u.score, u.time_played, {score_cnt_expr} AS score_count "
+        "FROM user u"
+    ).fetchall()
+
+    clean_q = q.strip().lower()
+    items = []
+    for r in rows:
+        uid = int(r[0])
+        name = str(r[1] or "")
+        user_code = str(r[2] or "")
+        ban = parse_ban_status(r[8], r[9])
+        hide_ptt = bool(int(r[10] or 0))
+        pub_profile = bool(int(r[11] or 0))
+
+        if clean_q and clean_q not in name.lower() and clean_q not in user_code.lower() and clean_q != str(uid):
+            continue
+        if status == "active" and ban["is_banned"]:
+            continue
+        if status == "banned" and not ban["is_banned"]:
+            continue
+        if status == "hidden_ptt" and not hide_ptt:
+            continue
+        if status == "private" and pub_profile:
+            continue
+
+        items.append({
+            "user_id": uid,
+            "name": name,
+            "user_code": user_code,
+            "join_date_raw": int(r[3] or 0),
+            "join_date": _format_ts(r[3], ms=True),
+            "rating_ptt": float(r[4]) if r[4] is not None else 0.0,
+            "ticket": int(r[5] or 0),
+            "stamina": compute_current_stamina(r[7], r[6]),
+            "ban_info": ban,
+            "is_hide_rating": hide_ptt,
+            "is_profile_public": pub_profile,
+            "last_song": r[12] or "",
+            "last_score": r[14] or 0,
+            "last_played": _format_ts(r[15], ms=True),
+            "score_count": int(r[16] or 0),
+        })
+
+    if sort == "join_desc":
+        items.sort(key=lambda x: x["join_date_raw"], reverse=True)
+    elif sort == "id_asc":
+        items.sort(key=lambda x: x["user_id"])
+    elif sort == "name_asc":
+        items.sort(key=lambda x: x["name"].lower())
+    else:
+        items.sort(key=lambda x: (x["rating_ptt"], -x["user_id"]), reverse=True)
+    return items
+
+
+def query_leaderboard(
+    c,
+    page: int = 1,
+    per_page: int = 50,
+    include_hidden: bool = True,
+    include_banned: bool = False,
+) -> tuple[list[dict], int, bool]:
+    cols = {str(r[1]) for r in c.execute("PRAGMA table_info(user)").fetchall()}
+    pub_expr = "COALESCE(u.is_profile_public, 0)" if "is_profile_public" in cols else "0"
+    hide_expr = "COALESCE(u.is_hide_rating, 0)" if "is_hide_rating" in cols else "0"
+    tables = _existing_tables(c)
+    if "best_score" in tables:
+        score_sub = (
+            "(SELECT COUNT(*) FROM best_score b WHERE b.user_id = u.user_id)",
+            "(SELECT COUNT(*) FROM best_score b WHERE b.user_id = u.user_id AND COALESCE(b.best_clear_type, b.clear_type) = 3)",
+            "(SELECT COUNT(*) FROM best_score b WHERE b.user_id = u.user_id AND COALESCE(b.best_clear_type, b.clear_type) = 2)",
+        )
+    else:
+        score_sub = ("0", "0", "0")
+
+    rows = c.execute(
+        f"SELECT u.user_id, u.name, u.user_code, u.rating_ptt, u.password, u.ban_flag, "
+        f"{hide_expr} AS is_hide_rating, {pub_expr} AS is_profile_public, "
+        f"{score_sub[0]}, {score_sub[1]}, {score_sub[2]} "
+        "FROM user u ORDER BY COALESCE(u.rating_ptt, 0) DESC, u.user_id ASC"
+    ).fetchall()
+
+    filtered = []
+    for r in rows:
+        ban = parse_ban_status(r[4], r[5])
+        hide = bool(int(r[6] or 0))
+        if not include_banned and ban["is_banned"]:
+            continue
+        if not include_hidden and hide:
+            continue
+        filtered.append({
+            "user_id": int(r[0]),
+            "name": str(r[1] or ""),
+            "user_code": str(r[2] or ""),
+            "rating_ptt": float(r[3]) if r[3] is not None else 0.0,
+            "is_banned": ban["is_banned"],
+            "is_hide_rating": hide,
+            "is_profile_public": bool(int(r[7] or 0)),
+            "total_scores": int(r[8] or 0),
+            "pm_count": int(r[9] or 0),
+            "fr_count": int(r[10] or 0),
+        })
+
+    total = len(filtered)
+    page = max(1, int(page))
+    per_page = max(1, min(100, int(per_page)))
+    start = (page - 1) * per_page
+    sliced = filtered[start : start + per_page]
+    for idx, item in enumerate(sliced, start + 1):
+        item["rank"] = idx
+    has_more = (start + per_page) < total
+    return sliced, total, has_more
+
+
+def clean_expired_temp_bans(c) -> int:
+    now_ms = int(time.time() * 1000)
+    rows = c.execute("SELECT user_id, ban_flag FROM user WHERE ban_flag IS NOT NULL AND ban_flag != ''").fetchall()
+    cleaned = 0
+    for uid, bflag in rows:
+        if isinstance(bflag, str) and ":" in bflag:
+            try:
+                expire_ts = int(bflag.split(":", 1)[1])
+                if expire_ts <= now_ms:
+                    c.execute("UPDATE user SET ban_flag = NULL WHERE user_id = ?", (uid,))
+                    cleaned += 1
+            except (TypeError, ValueError):
+                continue
+    return cleaned
+
+
+def repair_all_user_entitlements(c) -> dict[str, int]:
+    from core.content_grants import grant_missing_content, grant_missing_full_characters
+
+    if not c.connection.in_transaction:
+        c.execute("BEGIN")
+    user_ids = [int(r[0]) for r in c.execute("SELECT user_id FROM user ORDER BY user_id").fetchall()]
+    content_granted = 0
+    chars_granted = 0
+    for uid in user_ids:
+        res = grant_missing_content(c, uid)
+        content_granted += int(res.get("inserted", 0)) + int(res.get("raised_null_or_zero_to_one", 0))
+        chars_granted += max(0, int(grant_missing_full_characters(c, uid) or 0))
+    return {
+        "users_checked": len(user_ids),
+        "content_granted": content_granted,
+        "chars_granted": chars_granted,
+    }
+
+
+def _portal_render_cache_dir() -> Path:
+    configured = getattr(Config, "PORTAL_RENDER_CACHE_DIR", "")
+    if configured:
+        return Path(configured)
+    return Path(Constant.SQLITE_DATABASE_PATH).resolve().parents[1] / ".cache" / "portal-render"
+
+
+def collect_portal_ops_status(c) -> dict:
+    sessions_data = []
+    try:
+        from portal.auth import list_sessions
+
+        active = list_sessions()
+        user_map = {}
+        if active:
+            uids = sorted({s.user_id for s in active})
+            placeholders = ",".join("?" for _ in uids)
+            for r in c.execute(
+                f"SELECT user_id, name, user_code FROM user WHERE user_id IN ({placeholders})",
+                tuple(uids),
+            ).fetchall():
+                user_map[int(r[0])] = (str(r[1] or ""), str(r[2] or ""))
+        for s in active:
+            uname, ucode = user_map.get(s.user_id, (f"#{s.user_id}", ""))
+            sessions_data.append({
+                "sid": s.sid,
+                "sid_short": s.sid[:10],
+                "user_id": s.user_id,
+                "name": uname,
+                "user_code": ucode,
+                "ip": s.ip or "—",
+                "user_agent": s.user_agent or "—",
+                "created_at": _format_ts(int(s.created_at), ms=False),
+                "expires_at": _format_ts(int(s.expires_at), ms=False),
+            })
+    except ImportError:
+        pass
+
+    cache_dir = _portal_render_cache_dir()
+    file_count = 0
+    total_bytes = 0
+    if cache_dir.is_dir():
+        for p in cache_dir.iterdir():
+            if p.is_file() and p.suffix.lower() in {".jpg", ".png"}:
+                file_count += 1
+                try:
+                    total_bytes += p.stat().st_size
+                except OSError:
+                    pass
+
+    return {
+        "enabled": bool(getattr(Config, "ENABLE_PLAYER_PORTAL", False)),
+        "sessions": sessions_data,
+        "cache_dir": str(cache_dir),
+        "cache_files": file_count,
+        "cache_mb": round(total_bytes / (1024 * 1024), 2),
+    }
+
+
+def clear_portal_render_cache() -> int:
+    cache_dir = _portal_render_cache_dir()
+    if not cache_dir.is_dir():
+        return 0
+    removed = 0
+    for p in cache_dir.iterdir():
+        if p.is_file() and p.suffix.lower() in {".jpg", ".png"}:
+            try:
+                p.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def collect_dashboard_overview(c) -> dict:
+    from web.audit import query_audit_logs
+
+    tables = _existing_tables(c)
+    users = int(c.execute("SELECT COUNT(*) FROM user").fetchone()[0]) if "user" in tables else 0
+    banned = 0
+    recent_players = []
+    if "user" in tables:
+        for pwd, bflag in c.execute("SELECT password, ban_flag FROM user").fetchall():
+            if parse_ban_status(pwd, bflag)["is_banned"]:
+                banned += 1
+        for r in c.execute(
+            "SELECT user_id, name, user_code, rating_ptt, join_date FROM user ORDER BY user_id DESC LIMIT 6"
+        ).fetchall():
+            recent_players.append({
+                "user_id": r[0],
+                "name": r[1],
+                "user_code": r[2],
+                "rating_ptt": float(r[3]) if r[3] is not None else 0.0,
+                "join_date": _format_ts(r[4], ms=True),
+            })
+
+    best_scores = int(c.execute("SELECT COUNT(*) FROM best_score").fetchone()[0]) if "best_score" in tables else 0
+    charts = int(c.execute("SELECT COUNT(*) FROM chart").fetchone()[0]) if "chart" in tables else 0
+    game_sessions = int(c.execute("SELECT COUNT(*) FROM login").fetchone()[0]) if "login" in tables else 0
+
+    portal_sessions = 0
+    try:
+        from portal.auth import list_sessions
+
+        portal_sessions = len(list_sessions())
+    except ImportError:
+        pass
+
+    linkplay_status, linkplay_rooms = _check_linkplay_status()
+    disk = shutil.disk_usage(Path(Constant.SQLITE_DATABASE_PATH).resolve().parent)
+    recent_plays = query_play_log(c, limit=8, offset=0)
+    recent_audits, _ = query_audit_logs(page=1, per_page=8)
+
+    return {
+        "counts": {
+            "users": users,
+            "banned": banned,
+            "game_sessions": game_sessions,
+            "portal_sessions": portal_sessions,
+            "best_scores": best_scores,
+            "charts": charts,
+        },
+        "linkplay_status": linkplay_status,
+        "linkplay_rooms": linkplay_rooms,
+        "disk": {
+            "free_gb": round(disk.free / (1024 ** 3), 2),
+            "used_pct": round((disk.used / disk.total) * 100, 1) if disk.total else 0.0,
+        },
+        "recent_plays": recent_plays,
+        "recent_players": recent_players,
+        "recent_audits": recent_audits,
+    }

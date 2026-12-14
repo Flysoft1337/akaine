@@ -95,6 +95,13 @@ def clear_all_sessions() -> None:
         _SESSIONS.clear()
 
 
+def list_sessions() -> list[PortalSession]:
+    now = time.time()
+    with _LOCK:
+        _prune_expired(now)
+        return sorted(_SESSIONS.values(), key=lambda s: s.created_at, reverse=True)
+
+
 def is_https_request() -> bool:
     proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
     return bool(request.is_secure or proto == "https")
