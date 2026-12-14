@@ -213,7 +213,7 @@ def _draw_tile(
     return tile
 
 
-def _query_b30n_data(game_db_path: Path, user_id: int) -> dict:
+def _query_b30n_data(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> dict:
     conn = sqlite3.connect(f"file:{game_db_path}?mode=ro", uri=True, timeout=15)
     conn.row_factory = sqlite3.Row
     try:
@@ -237,7 +237,8 @@ def _query_b30n_data(game_db_path: Path, user_id: int) -> dict:
         if row is None:
             raise ValidationError("Account does not exist.")
 
-        raw_ptt = -1 if int(row["is_hide_rating"]) == 1 or row["rating_ptt"] is None else float(row["rating_ptt"])
+        is_hidden = (int(row["is_hide_rating"]) == 1) and not show_hidden_ptt
+        raw_ptt = -1 if is_hidden or row["rating_ptt"] is None else float(row["rating_ptt"])
         rank_row = conn.execute(
             f"""
             SELECT COUNT(*) FROM user
@@ -278,7 +279,8 @@ def _query_b30n_data(game_db_path: Path, user_id: int) -> dict:
         r10_avg = 0.0
         if "recent30" in tables:
             r10 = conn.execute(
-                "SELECT rating FROM recent30 WHERE user_id = ? AND rating > 0 ORDER BY rating DESC LIMIT 10",
+                "SELECT MAX(rating) AS rating FROM recent30 WHERE user_id = ? AND rating > 0 "
+                "GROUP BY song_id, difficulty ORDER BY rating DESC LIMIT 10",
                 (int(user_id),),
             ).fetchall()
             if r10:
@@ -320,9 +322,10 @@ def _query_b30n_data(game_db_path: Path, user_id: int) -> dict:
         "username": str(row["name"]),
         "user_code": str(row["user_code"]),
         "raw_ptt": raw_ptt,
+        "hide_ptt": is_hidden,
         "server_rank": server_rank,
         "character_id": int(row["character_id"]) if row["character_id"] is not None else 0,
-        "is_uncapped": bool(row["is_char_uncapped_override"]) or bool(row["is_char_uncapped"]),
+        "is_uncapped": bool(row["is_char_uncapped"]) and not bool(row["is_char_uncapped_override"]),
         "b30_avg": b30_avg,
         "r10_avg": r10_avg,
         "theory_max": theory_max,
@@ -330,8 +333,8 @@ def _query_b30n_data(game_db_path: Path, user_id: int) -> dict:
     }
 
 
-def _render_b30n_sync(game_db_path: Path, user_id: int) -> bytes:
-    data = _query_b30n_data(game_db_path, user_id)
+def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> bytes:
+    data = _query_b30n_data(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)
 
     bg_path = THEME_DIR / "b30" / "B30.png"
     base = _open_rgba(bg_path)
@@ -374,9 +377,12 @@ def _render_b30n_sync(game_db_path: Path, user_id: int) -> bytes:
 
     # Right sub-banner & Akaine rank/max (cleanly below baked "Player Info" box)
     rank_line = f"Rank: #{data['server_rank']}" if data["server_rank"] else "Rank: Hidden"
-    draw.text((100, 540), f"Best 30: {data['b30_avg']:.4f}", fill=(255, 255, 255, 255), font=f_stat, anchor="lb")
-    draw.text((760, 540), f"Recent 10: {data['r10_avg']:.4f}", fill=(255, 255, 255, 255), font=f_stat, anchor="lb")
-    draw.text((1900, 540), f"{rank_line}  ·  Max: {data['theory_max']:.3f}", fill=(205, 222, 255, 245), font=f_right_sm, anchor="rb")
+    b30_txt = "--" if data["hide_ptt"] else f"{data['b30_avg']:.4f}"
+    r10_txt = "--" if data["hide_ptt"] else f"{data['r10_avg']:.4f}"
+    max_txt = "--" if data["hide_ptt"] else f"{data['theory_max']:.3f}"
+    draw.text((100, 540), f"Best 30: {b30_txt}", fill=(255, 255, 255, 255), font=f_stat, anchor="lb")
+    draw.text((760, 540), f"Recent 10: {r10_txt}", fill=(255, 255, 255, 255), font=f_stat, anchor="lb")
+    draw.text((1900, 540), f"{rank_line}  ·  Max: {max_txt}", fill=(205, 222, 255, 245), font=f_right_sm, anchor="rb")
 
     # Load tile mask & overlay once
     mask_path = THEME_DIR / "b30" / "mask.png"
@@ -425,9 +431,9 @@ def _render_b30n_sync(game_db_path: Path, user_id: int) -> bytes:
     return out.getvalue()
 
 
-def render_b30n(game_db_path: Path, user_id: int) -> bytes:
+def render_b30n(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> bytes:
     with _B30N_SLOT:
-        return _render_b30n_sync(game_db_path, user_id)
+        return _render_b30n_sync(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)
 
 
 def _get_fade_alpha_mask_landscape() -> Image.Image:
@@ -646,8 +652,8 @@ def _make_landscape_backdrop(w: int, h: int, entries: list[dict]) -> Image.Image
     return Image.alpha_composite(bg, glow)
 
 
-def _render_b30n2_sync(game_db_path: Path, user_id: int) -> bytes:
-    data = _query_b30n_data(game_db_path, user_id)
+def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> bytes:
+    data = _query_b30n_data(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)
     entries = data["entries"][:30]
 
     w, h = 2560, 1600
@@ -729,9 +735,9 @@ def _render_b30n2_sync(game_db_path: Path, user_id: int) -> bytes:
     f_st_val = _get_font("Exo-Medium.ttf", 44)
     rank_val = f"#{data['server_rank']}" if data["server_rank"] else "Hidden"
     stats = [
-        ("BEST 30", f"{data['b30_avg']:.4f}"),
-        ("RECENT 10", f"{data['r10_avg']:.4f}"),
-        ("MAX THEORY", f"{data['theory_max']:.4f}"),
+        ("BEST 30", "--" if data["hide_ptt"] else f"{data['b30_avg']:.4f}"),
+        ("RECENT 10", "--" if data["hide_ptt"] else f"{data['r10_avg']:.4f}"),
+        ("MAX THEORY", "--" if data["hide_ptt"] else f"{data['theory_max']:.4f}"),
         ("SERVER RANK", rank_val),
     ]
     sx1, sx2 = 1090, 2290
@@ -782,6 +788,6 @@ def _render_b30n2_sync(game_db_path: Path, user_id: int) -> bytes:
     return out.getvalue()
 
 
-def render_b30n2(game_db_path: Path, user_id: int) -> bytes:
+def render_b30n2(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> bytes:
     with _B30N_SLOT:
-        return _render_b30n2_sync(game_db_path, user_id)
+        return _render_b30n2_sync(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)

@@ -19,7 +19,7 @@
     <thead><tr><th>{{ tr('日期') }}</th><th>Potential</th></tr></thead>
     <tbody>
       {% for r in rating_history %}
-      <tr><td>{{ r.date }}</td><td>{{ '%.3f'|format((r.rating_ptt or 0)/100) }}</td></tr>
+      <tr><td>{{ r.date }}</td><td>{{ '%.3f'|format(r.rating_ptt or 0) }}</td></tr>
       {% endfor %}
     </tbody>
   </table>

@@ -114,7 +114,8 @@ def register(bp) -> None:
                     flash('定数格式无效。')
                     return redirect(url_for('index.change_song', sid=song_id))
                 val = float(raw)
-                ratings[key] = int(val * 10) if val >= 0 else -1
+                col_key = 'rating_byn' if key == 'rating_byd' else key
+                ratings[col_key] = int(val * 10) if val >= 0 else -1
         with open_db() as c:
             ok = admin_ops.edit_song(c, song_id, name_en, ratings)
         flash('歌曲修改成功' if ok else '歌曲不存在')

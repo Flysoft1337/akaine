@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { portalApi, setCsrfToken, type PlayerSummary } from '../api'
+import { ApiError, portalApi, setCsrfToken, type PlayerSummary } from '../api'
 
 export const authState = reactive<{
   loaded: boolean
@@ -33,9 +33,11 @@ export async function fetchMe(): Promise<void> {
       authState.user = null
       setCsrfToken('')
     }
-  } catch {
-    authState.user = null
-    setCsrfToken('')
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      authState.user = null
+      setCsrfToken('')
+    }
   } finally {
     authState.loaded = true
     authState.loading = false

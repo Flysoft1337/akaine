@@ -5,6 +5,7 @@ from time import time
 from .config_manager import Config
 from .error import NoAccess, NoData, RateLimit, UserBan
 from .limiter import ArcLimiter
+from .password_hash import hash_password as hash_user_password
 from .user import UserOnline
 
 
@@ -130,7 +131,7 @@ class APIUser(UserOnline):
             raise RateLimit(
                 f'Too many login attempts of username {name}', api_error_code=-203)
 
-        self.c.execute('''select user_id, password from user where name = :a''', {
+        self.c.execute('''select user_id, password, ban_flag from user where name = :a''', {
                        'a': self.name})
         x = self.c.fetchone()
         if x is None:
@@ -138,9 +139,21 @@ class APIUser(UserOnline):
                 f'The user `{self.name}` does not exist.', api_error_code=-201, status=401)
         if x[1] == '':
             raise UserBan(f'The user `{x[0]}` is banned.')
-        if not self.verify_password(x[1]):
+        if isinstance(x[2], str) and ':' in x[2]:
+            try:
+                expire_ts = int(x[2].split(':', 1)[1])
+                if expire_ts > int(time() * 1000):
+                    raise UserBan(f'The user `{x[0]}` is banned.')
+            except ValueError:
+                pass
+        valid, needs_rehash = self.verify_password(x[1])
+        if not valid:
             raise NoAccess(f'The password of user `{x[0]}` is incorrect.',
                            api_error_code=-201, status=401)
+        if needs_rehash:
+            new_hash = hash_user_password(self.password)
+            self.c.execute('''update user set password = :p where user_id = :u''',
+                           {'p': new_hash, 'u': x[0]})
 
         self.user_id = x[0]
         now = int(time() * 1000)

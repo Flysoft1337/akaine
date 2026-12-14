@@ -21,10 +21,10 @@ def _guard_index_blueprint():
 @bp.after_request
 def _record_admin_audit(response):
     if request.method == 'POST' and g.get('user'):
-        forwarded = request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
-        ip = forwarded or request.remote_addr or 'unknown'
+        ip = request.remote_addr or 'unknown'
+        admin_user = str(g.user.get('username', 'admin') if isinstance(g.user, dict) else g.user)
         record_audit_event(
-            admin_user=str(g.user),
+            admin_user=admin_user,
             ip=ip,
             endpoint=request.endpoint or '',
             path=request.path,

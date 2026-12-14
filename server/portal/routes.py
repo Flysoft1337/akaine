@@ -60,8 +60,7 @@ def _load_renderers(root: Path, asset_root: Path):
 
 
 def _client_ip() -> str:
-    forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-    return forwarded or request.remote_addr or "unknown"
+    return request.remote_addr or "unknown"
 
 
 def _existing_tables(conn: sqlite3.Connection) -> set[str]:
@@ -295,7 +294,7 @@ def create_blueprint(
             server_rank = int(rank_row[0]) + 1 if rank_row else 1
 
         char_id = int(row["character_id"]) if row.get("character_id") is not None else 0
-        is_uncapped = bool(row.get("is_char_uncapped_override")) or bool(row.get("is_char_uncapped"))
+        is_uncapped = bool(row.get("is_char_uncapped")) and not bool(row.get("is_char_uncapped_override"))
         char_name = ""
         if "character" in tables:
             crow = conn.execute(
@@ -309,7 +308,7 @@ def create_blueprint(
         pm_count = 0
         fr_count = 0
         ex_plus_count = 0
-        b30_avg = 0.0
+        b30_avg: Optional[float] = None
         if "best_score" in tables:
             agg = conn.execute(
                 "SELECT COUNT(*) AS total, "
@@ -331,10 +330,11 @@ def create_blueprint(
             if b30_rows:
                 b30_avg = sum(float(r["rating"]) for r in b30_rows) / 30.0
 
-        r10_avg = 0.0
+        r10_avg: Optional[float] = None
         if "recent30" in tables:
             r10_rows = conn.execute(
-                "SELECT rating FROM recent30 WHERE user_id = ? AND rating > 0 ORDER BY rating DESC LIMIT 10",
+                "SELECT MAX(rating) AS rating FROM recent30 WHERE user_id = ? AND rating > 0 "
+                "GROUP BY song_id, difficulty ORDER BY rating DESC LIMIT 10",
                 (uid,),
             ).fetchall()
             if r10_rows:
@@ -354,8 +354,8 @@ def create_blueprint(
             "character_id": char_id,
             "character_name": char_name,
             "is_char_uncapped": is_uncapped,
-            "b30_avg": round(b30_avg, 4) if show_ptt else None,
-            "r10_avg": round(r10_avg, 4) if show_ptt else None,
+            "b30_avg": round(b30_avg, 4) if (show_ptt and b30_avg is not None) else None,
+            "r10_avg": round(r10_avg, 4) if (show_ptt and r10_avg is not None) else None,
             "stats": {
                 "total_scores": total_scores,
                 "pm_count": pm_count,
@@ -552,7 +552,7 @@ def create_blueprint(
             if (show_ptt and player.get("rating_ptt") is not None)
             else -1
         )
-        is_uncapped = bool(player.get("is_char_uncapped_override")) or bool(player.get("is_char_uncapped"))
+        is_uncapped = bool(player.get("is_char_uncapped")) and not bool(player.get("is_char_uncapped_override"))
         character_id = int(player["character_id"]) if player.get("character_id") is not None else None
 
         return bot_core.ScoreCardData(
@@ -835,7 +835,7 @@ def create_blueprint(
                     "ptt_display": _format_ptt(raw_ptt),
                     "is_hide_rating": hide,
                     "character_id": int(r["character_id"]) if r["character_id"] is not None else 0,
-                    "is_char_uncapped": bool(r["is_char_uncapped_override"]) or bool(r["is_char_uncapped"]),
+                    "is_char_uncapped": bool(r["is_char_uncapped"]) and not bool(r["is_char_uncapped_override"]),
                 })
             return jsonify({"items": items})
         finally:
@@ -868,7 +868,7 @@ def create_blueprint(
             uid = int(player["user_id"])
             tables = _existing_tables(conn)
             items: list[dict] = []
-            b30_avg = 0.0
+            b30_avg: Optional[float] = None
             if "best_score" in tables:
                 has_chart = "chart" in tables
                 chart_join = "LEFT JOIN chart c ON c.song_id = b.song_id" if has_chart else ""
@@ -889,10 +889,11 @@ def create_blueprint(
                 if items:
                     b30_avg = sum(float(x["rating"]) for x in items[:30]) / 30.0
 
-            r10_avg = 0.0
+            r10_avg: Optional[float] = None
             if "recent30" in tables:
                 r10_rows = conn.execute(
-                    "SELECT rating FROM recent30 WHERE user_id = ? AND rating > 0 ORDER BY rating DESC LIMIT 10",
+                    "SELECT MAX(rating) AS rating FROM recent30 WHERE user_id = ? AND rating > 0 "
+                    "GROUP BY song_id, difficulty ORDER BY rating DESC LIMIT 10",
                     (uid,),
                 ).fetchall()
                 if r10_rows:
@@ -904,8 +905,8 @@ def create_blueprint(
                 "player_name": str(player["name"]),
                 "is_hide_rating": hide_rating,
                 "is_self": is_self,
-                "b30_avg": round(b30_avg, 4) if show_ptt else None,
-                "r10_avg": round(r10_avg, 4) if show_ptt else None,
+                "b30_avg": round(b30_avg, 4) if (show_ptt and b30_avg is not None) else None,
+                "r10_avg": round(r10_avg, 4) if (show_ptt and r10_avg is not None) else None,
                 "items": items,
             })
         finally:
@@ -1079,11 +1080,12 @@ def create_blueprint(
             sig_payload = {
                 "uid": uid,
                 "style": style,
+                "is_self": is_self,
                 "name": player.get("name"),
                 "ptt": player.get("rating_ptt"),
                 "hide": int(player.get("is_hide_rating") or 0),
                 "char": player.get("character_id"),
-                "uncap": int(bool(player.get("is_char_uncapped_override")) or bool(player.get("is_char_uncapped"))),
+                "uncap": int(bool(player.get("is_char_uncapped")) and not bool(player.get("is_char_uncapped_override"))),
                 "scores": sig_scores,
                 "r10": r10_sig,
             }
@@ -1100,9 +1102,9 @@ def create_blueprint(
             b30n_gen, _, bot_core = _load_renderers(root, assets)
             try:
                 image_bytes = (
-                    b30n_gen.render_b30n2(db_path, uid)
+                    b30n_gen.render_b30n2(db_path, uid, show_hidden_ptt=is_self)
                     if style == "wide"
-                    else b30n_gen.render_b30n(db_path, uid)
+                    else b30n_gen.render_b30n(db_path, uid, show_hidden_ptt=is_self)
                 )
             except bot_core.ValidationError:
                 return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B30"}), 404

@@ -10,17 +10,25 @@ const query = ref('')
 const players = ref<PublicPlayerListItem[]>([])
 const loading = ref(false)
 const error = ref('')
+let searchSeq = 0
 
 async function loadPlayers(q = '') {
+  const seq = ++searchSeq
   loading.value = true
   error.value = ''
   try {
     const res = await portalApi.searchPlayers(q, 24)
-    players.value = res.items
+    if (seq === searchSeq) {
+      players.value = res.items
+    }
   } catch (err: any) {
-    error.value = err?.message || '加载公开玩家列表失败'
+    if (seq === searchSeq) {
+      error.value = err?.message || '加载公开玩家列表失败'
+    }
   } finally {
-    loading.value = false
+    if (seq === searchSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -81,7 +89,7 @@ onMounted(() => {
           v-for="p in players"
           :key="p.user_id"
           class="player-tile"
-          :to="{ name: 'player', params: { target: p.user_code } }"
+          :to="{ name: 'player', params: { target: p.user_code || p.name } }"
         >
           <img
             class="avatar"

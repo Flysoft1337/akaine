@@ -14,8 +14,13 @@ function submitNavSearch() {
 }
 
 async function onLogout() {
-  await logoutUser()
-  router.push('/')
+  try {
+    await logoutUser()
+  } catch {
+    // Redirect even if server logout fails
+  } finally {
+    router.push('/')
+  }
 }
 </script>
 

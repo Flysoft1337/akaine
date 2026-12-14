@@ -156,6 +156,12 @@ def kick_user_sessions(c, user_id: int) -> int:
         if tbl in tables:
             cur = c.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (int(user_id),))
             removed += max(0, int(cur.rowcount or 0))
+    try:
+        from portal.auth import revoke_user_sessions
+
+        revoke_user_sessions(int(user_id))
+    except ImportError:
+        pass
     return removed
 
 
@@ -292,6 +298,8 @@ def set_single_user_character(
     default_uncap = 1 if char_row[1] else 0
 
     final_uncap = default_uncap
+    active_tbl = "user_char_full" if getattr(Config, "CHARACTER_FULL_UNLOCK", False) and "user_char_full" in tables else "user_char"
+    final_uncap = default_uncap
     final_ov = 0
     for tbl in ("user_char", "user_char_full"):
         if tbl not in tables:
@@ -301,11 +309,11 @@ def set_single_user_character(
             "WHERE user_id = ? AND character_id = ?",
             (uid, cid),
         ).fetchone()
-        cur_lvl = int(existing[0]) if existing else default_max
-        cur_exp = float(existing[1]) if existing else float(Constant.LEVEL_STEPS.get(cur_lvl, 0))
-        cur_uncap = int(existing[2]) if existing else default_uncap
-        cur_ov = int(existing[3]) if existing else 0
-        cur_flag = int(existing[4]) if existing else 0
+        cur_lvl = int(existing[0] or default_max) if existing else default_max
+        cur_exp = float(existing[1] or 0) if existing else float(Constant.LEVEL_STEPS.get(cur_lvl, 0))
+        cur_uncap = int(existing[2] or 0) if existing else default_uncap
+        cur_ov = int(existing[3] or 0) if existing else 0
+        cur_flag = int(existing[4] or 0) if existing else 0
 
         new_lvl = max(1, min(default_max, int(level))) if level is not None else min(cur_lvl, default_max)
         new_exp = float(Constant.LEVEL_STEPS.get(new_lvl, cur_exp)) if level is not None else cur_exp
@@ -317,8 +325,9 @@ def set_single_user_character(
                 new_uncap = 1
         req_ov = int(is_uncapped_override) if is_uncapped_override is not None else cur_ov
         new_ov = (1 if req_ov else 0) if new_uncap else 0
-        final_uncap = new_uncap
-        final_ov = new_ov
+        if tbl == active_tbl:
+            final_uncap = new_uncap
+            final_ov = new_ov
 
         c.execute(
             f"INSERT OR REPLACE INTO {tbl}(user_id, character_id, level, exp, is_uncapped, is_uncapped_override, skill_flag) "
@@ -651,7 +660,7 @@ def get_player_detail(c, user_id: int) -> Optional[dict]:
     hide_global_rank = False
     if "user_kvdata" in tables:
         kv = c.execute(
-            "SELECT value FROM user_kvdata WHERE user_id = ? AND class = 'user' AND key = 'hide_global_rank' LIMIT 1",
+            "SELECT value FROM user_kvdata WHERE user_id = ? AND class = 'setting' AND key = 'hide_global_rank' LIMIT 1",
             (uid,),
         ).fetchone()
         if kv and str(kv[0]).strip().lower() in ("1", "true", "yes"):
@@ -1029,8 +1038,8 @@ def update_player_profile(c, user_id: int, data: dict) -> None:
             ins = int(raw_insight)
         except ValueError:
             raise ValueError("Insight 状态必须为整数。")
-        if not (0 <= ins <= 4):
-            raise ValueError("Insight 状态需在 0 至 4 之间。")
+        if not (0 <= ins <= 6):
+            raise ValueError("Insight 状态需在 0 至 6 之间。")
         updates["insight_state"] = ins
 
     if updates:
@@ -1050,7 +1059,7 @@ def update_player_profile(c, user_id: int, data: dict) -> None:
     if "hide_global_rank" in data and "user_kvdata" in tables:
         hide_val = "1" if str(data["hide_global_rank"]).strip() in ("1", "true", "on") else "0"
         c.execute(
-            "INSERT OR REPLACE INTO user_kvdata(user_id, class, key, idx, value) VALUES (?, 'user', 'hide_global_rank', 0, ?)",
+            "INSERT OR REPLACE INTO user_kvdata(user_id, class, key, idx, value) VALUES (?, 'setting', 'hide_global_rank', 0, ?)",
             (uid, hide_val),
         )
 
@@ -1364,9 +1373,12 @@ def edit_song(c, song_id: str, name_en: Optional[str], ratings: dict[str, int]) 
     updates = {}
     if name_en:
         updates["name"] = name_en[:200]
+    normalized = dict(ratings)
+    if "rating_byd" in normalized and "rating_byn" not in normalized:
+        normalized["rating_byn"] = normalized["rating_byd"]
     for col_name in ("rating_pst", "rating_prs", "rating_ftr", "rating_byn", "rating_etr"):
-        if col_name in ratings and ratings[col_name] is not None:
-            updates[col_name] = int(ratings[col_name])
+        if col_name in normalized and normalized[col_name] is not None:
+            updates[col_name] = int(normalized[col_name])
     if not updates:
         return True
     set_clause = ", ".join(f"{k} = ?" for k in updates)

@@ -141,7 +141,7 @@
       <header>{{ self.header() }}</header>
       {% for category, message in get_flashed_messages(with_categories=true) %}
         {% set msg_text = tr(message) %}
-        {% set is_err = category == 'error' or ('失败' in msg_text) or ('错误' in msg_text) or ('不存在' in msg_text) or ('无效' in msg_text) or ('不能' in msg_text) or ('已被' in msg_text) or ('没有' in msg_text) or ('未找到' in msg_text) or ('无法' in msg_text) %}
+        {% set is_err = category == 'error' or ('失败' in message) or ('错误' in message) or ('不存在' in message) or ('无效' in message) or ('不能' in message) or ('已被' in message) or ('没有' in message) or ('未找到' in message) or ('无法' in message) %}
         <div class="flash {{ 'flash-error' if is_err else 'flash-ok' }}" role="status">{{ msg_text }}</div>
       {% endfor %}
       {{ self.content() }}

@@ -16,15 +16,18 @@ const loading = ref(true)
 const failed = ref(false)
 
 watch(
-  () => props.imageUrl,
-  () => {
-    loading.value = true
-    failed.value = false
+  [() => props.open, () => props.imageUrl],
+  ([isOpen]) => {
+    if (isOpen) {
+      loading.value = true
+      failed.value = false
+    }
   },
 )
 
 function onLoad() {
   loading.value = false
+  failed.value = false
 }
 
 function onError() {

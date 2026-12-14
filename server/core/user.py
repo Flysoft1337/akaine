@@ -1048,7 +1048,10 @@ class UserOnline(UserInfo):
             raise NoData('No user.', 108, -3)
         self.insight_state = x[0]
         rq = Constant.INSIGHT_TOGGLE_STATES
-        self.insight_state = rq[(rq.index(self.insight_state) + 1) % len(rq)]
+        if self.insight_state not in rq:
+            self.insight_state = rq[0]
+        else:
+            self.insight_state = rq[(rq.index(self.insight_state) + 1) % len(rq)]
 
         self.c.execute(
             '''update user set insight_state = ? where user_id = ?''', (self.insight_state, self.user_id))

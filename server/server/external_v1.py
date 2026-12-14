@@ -714,7 +714,7 @@ def create_blueprint(
             if int(user_row["is_hide_rating"]) == 1 or user_row["rating_ptt"] is None
             else float(user_row["rating_ptt"])
         )
-        is_uncapped = bool(user_row["is_char_uncapped_override"]) or bool(user_row["is_char_uncapped"])
+        is_uncapped = bool(user_row["is_char_uncapped"]) and not bool(user_row["is_char_uncapped_override"])
         character_id = int(user_row["character_id"]) if user_row["character_id"] is not None else None
 
         return bot_core.ScoreCardData(

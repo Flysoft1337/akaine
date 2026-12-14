@@ -9,7 +9,7 @@ from .config_manager import Config
 from .client_compat import uses_current_contract
 from .constant import Constant
 from .course import CoursePlay
-from .error import NoData, StaminaNotEnough
+from .error import InputError, NoData, StaminaNotEnough
 from .item import ItemCore
 from .song import Chart
 from .sql import Connect, Query, Sql
@@ -405,6 +405,8 @@ class UserPlay(UserScore):
         self.song_token = b64encode(urandom(64)).decode()
         self.stamina_multiply = int(stamina_multiply)
         self.fragment_multiply = int(fragment_multiply)
+        if self.stamina_multiply not in (1, 2, 4, 6) or self.fragment_multiply not in (100, 110, 125, 150):
+            raise InputError('Invalid world play multiplier.')
         self.prog_boost_multiply = int(prog_boost_multiply)
         self.beyond_boost_gauge_usage = int(beyond_boost_gauge_usage)
         self.skill_cytusii_flag = skill_cytusii_flag

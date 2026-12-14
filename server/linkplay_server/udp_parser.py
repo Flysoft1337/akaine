@@ -426,7 +426,11 @@ class CommandParser:
         if self.room.state != 2:
             return [self.s.command_0d(5)]
         player = self.room.players[self.player_index]
-        player.voting = bi(self.command[24:26])
+        vote = bi(self.command[24:26])
+        max_unlock_bits = min(0x10000, Config.LINK_PLAY_UNLOCK_LENGTH * 8)
+        if vote != 0xffff and vote * 5 >= max_unlock_bits:
+            return [self.s.command_0d(5)]
+        player.voting = vote
         logging.info(
             f'Player `{player.name}` votes for song `{player.voting}`')
         self.room.append_command(self.s.command_12(self.player_index))

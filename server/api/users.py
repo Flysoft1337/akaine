@@ -77,7 +77,7 @@ def users_user_get(user, user_id):
 
     with Connect() as c:
         u = UserInfo(c, user_id)
-        app_ver = request.headers.get('AppVersion') or ('7.3.1' if Config.CLIENT_7_3_ENABLED else None)
+        app_ver = request.headers.get('AppVersion')
         return success_return(u.to_dict(app_version=app_ver))
 
 
@@ -119,6 +119,11 @@ def users_user_put(data, user, user_id):
             c.execute('''delete from login where user_id = ?''', (user_id,))
             c.execute('''delete from api_login where user_id = ?''', (user_id,))
             c.execute('''delete from songplay_token where user_id = ?''', (user_id,))
+            try:
+                from portal.auth import revoke_user_sessions
+                revoke_user_sessions(user_id)
+            except ImportError:
+                pass
         r.pop('password', None)
         return success_return(r)
 

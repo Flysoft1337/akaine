@@ -8,7 +8,7 @@ from core.bundle import BundleDownload
 from core.character import UserCharacter
 from core.config_manager import Config
 from core.download import DownloadList
-from core.error import RateLimit, ArcError, NoData
+from core.error import InputError, RateLimit, ArcError, NoData
 from core.item import ItemCharacter
 from core.notification import NotificationFactory
 from core.sql import Connect
@@ -228,22 +228,23 @@ map_dict = {
 @bp.route('/compose/aggregate', methods=['GET'])  # 集成式请求
 def aggregate():
     try:
-        # global request
         finally_response = {'success': True, 'value': []}
-        # request_ = request
-        get_list = json.loads(request.args.get('calls'))
-        if len(get_list) > 10:
-            # 请求太多驳回
-            return error_return()
+        raw_calls = request.args.get('calls')
+        if not raw_calls:
+            return error_return(InputError('Missing calls parameter.'))
+        get_list = json.loads(raw_calls)
+        if not isinstance(get_list, list) or len(get_list) > 10:
+            return error_return(InputError('Invalid calls parameter.'))
 
         for i in get_list:
+            if not isinstance(i, dict) or not isinstance(i.get('endpoint'), str) or 'id' not in i:
+                return error_return(InputError('Invalid aggregate item.'))
             endpoint = i['endpoint']
             request.args = ImmutableMultiDict(
                 parse_qsl(urlparse(endpoint).query, keep_blank_values=True))
 
             resp_t = map_dict[urlparse(endpoint).path]()
             if isinstance(resp_t, tuple):
-                # The response may be a tuple, if it is an error response
                 resp_t = resp_t[0]
 
             if hasattr(resp_t, "response"):
@@ -255,13 +256,11 @@ def aggregate():
                     'error_code'), 'id': i['id']}
                 if "extra" in resp:
                     finally_response['extra'] = resp['extra']
-                # request = request_
                 return jsonify(finally_response)
 
             finally_response['value'].append(
                 {'id': i.get('id'), 'value': resp['value'] if hasattr(resp, 'get') else resp})
 
-        # request = request_
         return jsonify(finally_response)
-    except KeyError:
-        return error_return()
+    except (TypeError, ValueError, KeyError):
+        return error_return(InputError('Invalid aggregate request.'))

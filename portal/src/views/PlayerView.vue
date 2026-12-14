@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   b30RenderUrl,
@@ -30,16 +30,20 @@ const error = ref('')
 const player = ref<PlayerSummary | null>(null)
 const activeTab = ref<TabKey>('b30')
 const copiedTip = ref('')
+const copiedIsError = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | null = null
 
 // B30 state
 const b30Items = ref<ScoreItem[]>([])
 const b30Loaded = ref(false)
+const b30Error = ref('')
 const showOverflow = ref(false)
 
 // All scores state
 const scoreRows = ref<ScoreItem[]>([])
 const scoreTotal = ref(0)
 const scoreLoading = ref(false)
+const scoresError = ref('')
 const scoreQ = ref('')
 const scoreDiff = ref('all')
 const scoreClear = ref('all')
@@ -51,6 +55,7 @@ const scoreLimit = 50
 // Recent state
 const recentItems = ref<ScoreItem[]>([])
 const recentLoaded = ref(false)
+const recentError = ref('')
 
 // B30 image state
 const b30Style = ref<'wide' | 'vertical'>('wide')
@@ -64,6 +69,11 @@ const modalTitle = ref('')
 const modalImgUrl = ref('')
 const modalDlUrl = ref('')
 
+let summarySeq = 0
+let b30Seq = 0
+let scoresSeq = 0
+let recentSeq = 0
+
 const b30PreviewUrl = computed(() => {
   const base = b30RenderUrl(target.value, b30Style.value, false)
   return `${base}&v=${b30ImgNonce.value}`
@@ -72,36 +82,72 @@ const b30PreviewUrl = computed(() => {
 const b30DownloadUrl = computed(() => b30RenderUrl(target.value, b30Style.value, true))
 
 async function loadSummary() {
+  const seq = ++summarySeq
+  b30Seq++
+  scoresSeq++
+  recentSeq++
+
   loading.value = true
   error.value = ''
   player.value = null
   b30Loaded.value = false
+  b30Error.value = ''
   recentLoaded.value = false
+  recentError.value = ''
+  scoresError.value = ''
   b30Items.value = []
   recentItems.value = []
   scoreRows.value = []
+  scoreTotal.value = 0
   scoreOffset.value = 0
+  scoreQ.value = ''
+  scoreDiff.value = 'all'
+  scoreClear.value = 'all'
+  scoreSort.value = 'rating'
+  scoreOrder.value = 'desc'
+  showOverflow.value = false
+  modalOpen.value = false
+  modalTitle.value = ''
+  modalImgUrl.value = ''
+  modalDlUrl.value = ''
+  copiedTip.value = ''
+  copiedIsError.value = false
+
   try {
     const res = await portalApi.getSummary(target.value)
+    if (seq !== summarySeq) return
     player.value = res.player
     await loadTabData(activeTab.value)
   } catch (err: any) {
+    if (seq !== summarySeq) return
     error.value = err?.message || '无法加载玩家主页'
   } finally {
-    loading.value = false
+    if (seq === summarySeq) {
+      loading.value = false
+    }
   }
 }
 
 async function loadB30() {
   if (b30Loaded.value) return
-  const res = await portalApi.getB30(target.value)
-  b30Items.value = res.items
-  b30Loaded.value = true
+  const seq = ++b30Seq
+  b30Error.value = ''
+  try {
+    const res = await portalApi.getB30(target.value)
+    if (seq !== b30Seq) return
+    b30Items.value = res.items
+    b30Loaded.value = true
+  } catch (err: any) {
+    if (seq !== b30Seq) return
+    b30Error.value = err?.message || '加载 B30 失败'
+  }
 }
 
-async function loadScores(resetPage = false) {
-  if (resetPage) scoreOffset.value = 0
+async function loadScores(resetPage = false, nextOffset?: number) {
+  const seq = ++scoresSeq
+  const targetOffset = resetPage ? 0 : (nextOffset !== undefined ? nextOffset : scoreOffset.value)
   scoreLoading.value = true
+  scoresError.value = ''
   try {
     const res = await portalApi.getScores(target.value, {
       q: scoreQ.value.trim(),
@@ -110,20 +156,35 @@ async function loadScores(resetPage = false) {
       sort: scoreSort.value,
       order: scoreOrder.value,
       limit: scoreLimit,
-      offset: scoreOffset.value,
+      offset: targetOffset,
     })
+    if (seq !== scoresSeq) return
     scoreRows.value = res.items
     scoreTotal.value = res.total
+    scoreOffset.value = targetOffset
+  } catch (err: any) {
+    if (seq !== scoresSeq) return
+    scoresError.value = err?.message || '查询成绩失败'
   } finally {
-    scoreLoading.value = false
+    if (seq === scoresSeq) {
+      scoreLoading.value = false
+    }
   }
 }
 
 async function loadRecent() {
   if (recentLoaded.value) return
-  const res = await portalApi.getRecent(target.value)
-  recentItems.value = res.items
-  recentLoaded.value = true
+  const seq = ++recentSeq
+  recentError.value = ''
+  try {
+    const res = await portalApi.getRecent(target.value)
+    if (seq !== recentSeq) return
+    recentItems.value = res.items
+    recentLoaded.value = true
+  } catch (err: any) {
+    if (seq !== recentSeq) return
+    recentError.value = err?.message || '加载最近游玩记录失败'
+  }
 }
 
 async function loadTabData(tab: TabKey) {
@@ -168,16 +229,30 @@ function openRecentCard(item: ScoreItem) {
 }
 
 async function copyText(text: string, label: string) {
+  if (copyTimer) {
+    clearTimeout(copyTimer)
+    copyTimer = null
+  }
   try {
     await navigator.clipboard.writeText(text)
+    copiedIsError.value = false
     copiedTip.value = `${label}已复制`
-    setTimeout(() => {
-      copiedTip.value = ''
-    }, 2000)
   } catch {
+    copiedIsError.value = true
     copiedTip.value = '复制失败，请手动复制'
   }
+  copyTimer = setTimeout(() => {
+    copiedTip.value = ''
+    copyTimer = null
+  }, 2000)
 }
+
+onBeforeUnmount(() => {
+  if (copyTimer) {
+    clearTimeout(copyTimer)
+    copyTimer = null
+  }
+})
 
 function copyProfileLink() {
   if (!player.value) return
@@ -237,7 +312,7 @@ watch(target, () => {
           </div>
 
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
-            <span v-if="copiedTip" style="font-size: 0.85rem; color: var(--success)">{{ copiedTip }}</span>
+            <span v-if="copiedTip" :style="{ fontSize: '0.85rem', color: copiedIsError ? 'var(--danger)' : 'var(--success)' }">{{ copiedTip }}</span>
             <button v-if="player.is_profile_public" class="btn btn-sm" type="button" @click="copyProfileLink">
               复制主页链接
             </button>
@@ -293,7 +368,8 @@ watch(target, () => {
 
         <!-- B30 Tab -->
         <div v-if="activeTab === 'b30'">
-          <div v-if="!b30Loaded" style="color: var(--text-dim)">加载 B30 中...</div>
+          <div v-if="b30Error" class="alert alert-error">{{ b30Error }}</div>
+          <div v-else-if="!b30Loaded" style="color: var(--text-dim)">加载 B30 中...</div>
           <div v-else-if="!b30Items.length" style="color: var(--text-dim)">暂无 B30 成绩记录。</div>
           <template v-else>
             <div class="b30-grid">
@@ -384,7 +460,8 @@ watch(target, () => {
             <button class="btn btn-primary" type="submit">查询</button>
           </form>
 
-          <div v-if="scoreLoading" style="color: var(--text-dim); padding: 14px 0">查询中...</div>
+          <div v-if="scoresError" class="alert alert-error">{{ scoresError }}</div>
+          <div v-else-if="scoreLoading" style="color: var(--text-dim); padding: 14px 0">查询中...</div>
           <div v-else-if="!scoreRows.length" style="color: var(--text-dim); padding: 14px 0">没有匹配的成绩。</div>
           <template v-else>
             <div class="table-wrap">
@@ -435,16 +512,16 @@ watch(target, () => {
                 <button
                   class="btn btn-sm"
                   type="button"
-                  :disabled="scoreOffset <= 0"
-                  @click="scoreOffset = Math.max(0, scoreOffset - scoreLimit); loadScores(false)"
+                  :disabled="scoreOffset <= 0 || scoreLoading"
+                  @click="loadScores(false, Math.max(0, scoreOffset - scoreLimit))"
                 >
                   上一页
                 </button>
                 <button
                   class="btn btn-sm"
                   type="button"
-                  :disabled="scoreOffset + scoreLimit >= scoreTotal"
-                  @click="scoreOffset += scoreLimit; loadScores(false)"
+                  :disabled="scoreOffset + scoreLimit >= scoreTotal || scoreLoading"
+                  @click="loadScores(false, scoreOffset + scoreLimit)"
                 >
                   下一页
                 </button>
@@ -455,7 +532,8 @@ watch(target, () => {
 
         <!-- Recent Tab -->
         <div v-if="activeTab === 'recent'">
-          <div v-if="!recentLoaded" style="color: var(--text-dim)">加载最近游玩记录...</div>
+          <div v-if="recentError" class="alert alert-error">{{ recentError }}</div>
+          <div v-else-if="!recentLoaded" style="color: var(--text-dim)">加载最近游玩记录...</div>
           <div v-else-if="!recentItems.length" style="color: var(--text-dim)">暂无最近游玩记录。</div>
           <div v-else class="table-wrap">
             <table class="score-table">

@@ -10,7 +10,10 @@
 {% endcall %}
 {% call ui.panel(tr('解除封禁'), 'banuser/unban', tr('解除封禁'), '') %}
     {{ ui.player_fields() }}
-    <div class="pair">{{ ui.field('pwd') }}{{ ui.field('pwd2') }}</div>
+    <div class="pair">
+      <label>{{ tr('新密码') }}<input name="pwd" type="password" autocomplete="new-password"></label>
+      <label>{{ tr('确认新密码') }}<input name="pwd2" type="password" autocomplete="new-password"></label>
+    </div>
     <p class="hint">{{ tr('临时封禁（多设备）可留空密码直接解除；清空密码的永久封禁需同时设置新密码。') }}</p>
 {% endcall %}
 {% call ui.panel(tr('清空玩家成绩'), 'banuser/deleteuserscore', tr('清空该玩家的成绩'), tr('删除后无法撤销，确认继续？')) %}

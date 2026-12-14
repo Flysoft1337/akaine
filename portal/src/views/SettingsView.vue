@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { portalApi, setCsrfToken } from '../api'
 import { authState, fetchMe } from '../store/auth'
+
+onMounted(() => {
+  fetchMe()
+})
 
 const currentPassword = ref('')
 const newPassword = ref('')

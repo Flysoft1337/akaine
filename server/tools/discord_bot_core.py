@@ -2407,7 +2407,7 @@ class BotRepository:
 
         last_sid = str(row["last_song_id"]) if row["last_song_id"] else None
         last_title = charts[last_sid].title if last_sid and last_sid in charts else last_sid
-        is_uncapped = bool(row["is_char_uncapped_override"]) or bool(row["is_char_uncapped"])
+        is_uncapped = bool(row["is_char_uncapped"]) and not bool(row["is_char_uncapped_override"])
         return Profile(
             user_id=int(row["user_id"]),
             username=str(row["name"]),

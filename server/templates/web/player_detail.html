@@ -16,7 +16,7 @@
   <a href="#scores">{{ tr('成绩') }} ({{ player.scores|length }})</a>
   <a href="#chars">{{ tr('搭档') }} ({{ player['chars']|length }})</a>
   <a href="#items">{{ tr('道具') }} ({{ player['items']|length }})</a>
-  <a href="#world">{{ tr('世界模式') }} ({{ player.world|length }})</a>
+  <a href="#world">{{ tr('世界模式') }} ({{ player.worlds|length }})</a>
   <a href="#course-mission">{{ tr('段位与任务') }}</a>
   <a href="#social">{{ tr('好友与邮箱') }}</a>
   <a href="#security">{{ tr('安全与会话') }}</a>
@@ -103,7 +103,7 @@
       </label>
       <label>Beyond Boost (0-200)<input name="beyond_boost_gauge" value="{{ player.beyond_boost_gauge }}"></label>
       <label>{{ tr('群愿存储进度') }}<input name="kanae_stored_prog" value="{{ player.kanae_stored_prog }}"></label>
-      <label>Insight {{ tr('状态') }} (0-4)<input name="insight_state" type="number" min="0" max="4" value="{{ player.insight_state }}"></label>
+      <label>Insight {{ tr('状态') }} (0-6)<input name="insight_state" type="number" min="0" max="6" value="{{ player.insight_state }}"></label>
       <label>{{ tr('自定义横幅') }}<input name="custom_banner" value="{{ player.custom_banner }}"></label>
     </div>
     <div class="check-grid">
@@ -292,7 +292,6 @@
           <option value="world_song">world_song</option>
           <option value="world_unlock">world_unlock</option>
           <option value="course_banner">course_banner</option>
-          <option value="fragment">fragment</option>
         </select>
       </label>
       <label>{{ tr('物品编号') }}<input name="item_id" list="player-item-options" required></label>
@@ -628,9 +627,12 @@ document.querySelectorAll('.section-filter').forEach(input => {
     for (const tr of rows) tr.hidden = q ? !tr.textContent.toLowerCase().includes(q) : false;
   });
 });
-if (location.hash) {
-  const sec = document.querySelector(location.hash);
+function openHashSection() {
+  if (!location.hash) return;
+  const sec = document.getElementById(location.hash.slice(1));
   if (sec && sec.tagName === 'DETAILS') sec.open = true;
 }
+openHashSection();
+window.addEventListener('hashchange', openHashSection);
 </script>
 {% endblock %}

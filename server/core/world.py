@@ -654,7 +654,7 @@ class WorldSkillMixin:
         '''
         ilith & ivy 技能，根据 skill_cytusii_flag 来增加三个数值，最高生命每过 20 就对应数值 +10
         '''
-        if not self.user_play.skill_cytusii_flag:
+        if not self.user_play.skill_cytusii_flag or self.user_play.highest_health is None:
             return
         x = self.user_play.skill_cytusii_flag[:
                                               self.user_play.highest_health // 20]
@@ -665,7 +665,7 @@ class WorldSkillMixin:
         '''
         hikari & vanessa 技能，根据 skill_cytusii_flag 来减少三个数值，最高生命每过 20 就对应数值 -10
         '''
-        if not self.user_play.skill_cytusii_flag:
+        if not self.user_play.skill_cytusii_flag or self.user_play.lowest_health is None:
             return
         x = self.user_play.skill_cytusii_flag[:5 -
                                               self.user_play.lowest_health // 20]

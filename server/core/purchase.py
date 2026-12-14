@@ -1,6 +1,6 @@
 from time import time
 
-from .error import InputError, NoData, TicketNotEnough
+from .error import ArcError, InputError, NoData, TicketNotEnough
 from .item import CollectionItemMixin, ItemFactory
 
 
@@ -153,7 +153,10 @@ class Purchase(CollectionItemMixin):
     def select_items(self) -> None:
         '''从数据库拉取purchase_item数据'''
         self.c.execute(
-            '''select item_id, type, amount from purchase_item where purchase_name=:a''', {'a': self.purchase_name})
+            '''select pi.item_id, pi.type, pi.amount, coalesce(it.is_available, 1)
+               from purchase_item pi
+               left join item it on it.item_id = pi.item_id and it.type = pi.type
+               where pi.purchase_name=:a''', {'a': self.purchase_name})
         x = self.c.fetchall()
         # if not x:
         #     raise NoData(
@@ -163,19 +166,17 @@ class Purchase(CollectionItemMixin):
         t = None
 
         for i in x:
+            item_dict = {
+                'item_id': i[0],
+                'type': i[1],
+                'amount': i[2] if i[2] else 1,
+                'is_available': bool(i[3]),
+            }
             if i[0] == self.purchase_name:
                 # 物品排序，否则客户端报错
-                t = ItemFactory.from_dict({
-                    'item_id': i[0],
-                    'type': i[1],
-                    'amount': i[2] if i[2] else 1
-                }, self.c)
+                t = ItemFactory.from_dict(item_dict, self.c)
             else:
-                self.items.append(ItemFactory.from_dict({
-                    'item_id': i[0],
-                    'type': i[1],
-                    'amount': i[2] if i[2] else 1
-                }, self.c))
+                self.items.append(ItemFactory.from_dict(item_dict, self.c))
         if t is not None:
             self.items = [t] + self.items
 
@@ -192,18 +193,23 @@ class Purchase(CollectionItemMixin):
             raise TicketNotEnough(
                 'The user does not have enough memories.', -6)
 
-        if not (self.orig_price == 0 or self.price == 0 and self.discount_from <= int(time() * 1000) <= self.discount_to):
-            if price_used == 0:
-                x = ItemFactory(self.c).get_item(self.discount_reason)
-                x.item_id = self.discount_reason
-                x.amount = -1
-                x.user_claim_item(self.user)
-            else:
-                self.user.ticket -= price_used
-                self.user.update_user_one_column('ticket')
+        try:
+            if not (self.orig_price == 0 or self.price == 0 and self.discount_from <= int(time() * 1000) <= self.discount_to):
+                if price_used == 0:
+                    x = ItemFactory(self.c).get_item(self.discount_reason)
+                    x.item_id = self.discount_reason
+                    x.amount = -1
+                    x.user_claim_item(self.user)
+                else:
+                    self.user.ticket -= price_used
+                    self.user.update_user_one_column('ticket')
 
-        for i in self.items:
-            i.user_claim_item(self.user)
+            for i in self.items:
+                i.user_claim_item(self.user)
+        except ArcError:
+            if getattr(self.c, 'connection', None) is not None:
+                self.c.connection.rollback()
+            raise
 
     def delete_purchase_item(self) -> None:
         '''删除purchase_item表'''

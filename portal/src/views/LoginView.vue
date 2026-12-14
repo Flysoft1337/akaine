@@ -21,10 +21,16 @@ async function onSubmit() {
   submitting.value = true
   try {
     await loginUser(u, password.value)
-    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
-      ? route.query.redirect
-      : '/me'
-    router.replace(redirect)
+    const raw = route.query.redirect
+    const safeRedirect =
+      typeof raw === 'string' &&
+      raw.startsWith('/') &&
+      !raw.startsWith('//') &&
+      !raw.startsWith('/\\') &&
+      !raw.startsWith('/login')
+        ? raw
+        : '/me'
+    router.replace(safeRedirect)
   } catch (err: any) {
     error.value = err?.message || '登录失败'
   } finally {

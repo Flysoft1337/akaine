@@ -227,8 +227,9 @@ export function recentRenderUrl(target: string, index: number, download = false)
 }
 
 export function formatScore(score: number): string {
-  const s = String(Math.max(0, Math.floor(score))).padStart(8, '0')
-  return `${s.slice(0, 2)}'${s.slice(2, 5)}'${s.slice(5, 8)}`
+  const safe = Number.isFinite(score) ? Math.max(0, Math.floor(score)) : 0
+  const s = String(safe).padStart(8, '0')
+  return `${s.slice(0, -6)}'${s.slice(-6, -3)}'${s.slice(-3)}`
 }
 
 export function formatTime(tsSec: number): string {
