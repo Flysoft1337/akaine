@@ -81,7 +81,7 @@ th,td {padding:9px;border-bottom:1px solid #e4e6f1;text-align:left}
 .console .groups h2 {margin:4px 10px 12px}
 .console .panel p {margin:0}
 .console .panel label {display:block;min-width:0}
-.console .panel input:not([type=radio]):not([type=submit]),.console .panel select {display:block;margin:5px 0 0;width:100%;background:white;font-weight:400;height:45px}
+.console .panel input:not([type=radio]):not([type=checkbox]):not([type=submit]),.console .panel select {display:block;margin:5px 0 0;width:100%;background:white;font-weight:400;height:45px}
 .console .panel input[type=file] {padding:8px}
 .console .panel select {cursor:pointer}
 .console .panel input[type=radio] {margin:0;accent-color:#5745a6}
@@ -142,3 +142,18 @@ html:not([lang="zh-CN"]) .panel button {height:auto;white-space:normal}
 .inline-form {margin:0 !important;display:inline}
 .danger-btn {background:#a33856 !important;padding:6px 12px !important;margin:0 !important;font-size:13px}
 .danger-btn:hover {background:#852340 !important}
+
+.triple {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+.check-grid {display:flex;gap:16px;flex-wrap:wrap;padding:6px 0}
+.check-grid label {display:inline-flex;align-items:center;gap:6px;font-weight:500;cursor:pointer}
+.detail-section {margin:18px 0;background:#fff;border:1px solid #e1e2f0;border-radius:14px;padding:16px 20px}
+.detail-section>summary {cursor:pointer;font-size:18px;font-weight:650;color:#22263e;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.detail-section>summary::after {content:"▾";color:#7061af;font-size:14px}
+.detail-section[open]>summary {margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #ebebf4}
+.detail-section[open]>summary::after {content:"▴"}
+.table-wrap {overflow-x:auto}
+.mini-input,.mini-select {padding:5px 8px !important;height:auto !important;margin:0 !important;font-size:13px !important;border-radius:6px !important;width:auto !important;min-width:64px}
+.mini-input.num {width:84px !important}
+.mini-btn {padding:5px 10px !important;margin:0 !important;font-size:13px !important;border-radius:6px !important}
+.inline-row-form {display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 !important}
+.section-filter {width:min(100%,320px) !important;margin:0 0 12px !important;padding:8px 12px !important}

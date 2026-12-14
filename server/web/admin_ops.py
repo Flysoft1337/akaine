@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import math
 import os
 import re
 import secrets
@@ -13,9 +14,14 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from core.account_provisioning import USERNAME_PATTERN
 from core.config_manager import Config
 from core.constant import Constant
+from core.mission import MISSION_DICT
 from core.password_hash import hash_password as hash_user_password
+from core.ptt_v7 import best_potential, stored_potential
+from core.score import Score
+from core.user import User, UserOnline
 
 GRANTABLE_ITEM_TYPES = frozenset({
     "core",
@@ -270,6 +276,7 @@ def set_single_user_character(
     character_id: int,
     level: Optional[int] = None,
     is_uncapped: Optional[int] = None,
+    is_uncapped_override: Optional[int] = None,
 ) -> bool:
     char_row = c.execute(
         "SELECT max_level, is_uncapped FROM character WHERE character_id = ?",
@@ -284,6 +291,8 @@ def set_single_user_character(
     default_max = int(char_row[0] or 20)
     default_uncap = 1 if char_row[1] else 0
 
+    final_uncap = default_uncap
+    final_ov = 0
     for tbl in ("user_char", "user_char_full"):
         if tbl not in tables:
             continue
@@ -306,7 +315,10 @@ def set_single_user_character(
             new_uncap = int(is_uncapped) if is_uncapped is not None else cur_uncap
             if new_lvl > 20 and new_uncap == 0 and is_uncapped is None:
                 new_uncap = 1
-        new_ov = cur_ov if new_uncap else 0
+        req_ov = int(is_uncapped_override) if is_uncapped_override is not None else cur_ov
+        new_ov = (1 if req_ov else 0) if new_uncap else 0
+        final_uncap = new_uncap
+        final_ov = new_ov
 
         c.execute(
             f"INSERT OR REPLACE INTO {tbl}(user_id, character_id, level, exp, is_uncapped, is_uncapped_override, skill_flag) "
@@ -315,14 +327,11 @@ def set_single_user_character(
         )
 
     equipped = c.execute("SELECT character_id FROM user WHERE user_id = ?", (uid,)).fetchone()
-    if equipped and int(equipped[0] or -1) == cid:
-        if default_uncap == 0 or (is_uncapped == 0):
-            c.execute(
-                "UPDATE user SET is_char_uncapped = 0, is_char_uncapped_override = 0 WHERE user_id = ?",
-                (uid,),
-            )
-        elif is_uncapped == 1 or (level is not None and int(level) > 20 and default_uncap):
-            c.execute("UPDATE user SET is_char_uncapped = 1 WHERE user_id = ?", (uid,))
+    if equipped and equipped[0] is not None and int(equipped[0]) == cid:
+        c.execute(
+            "UPDATE user SET is_char_uncapped = ?, is_char_uncapped_override = ? WHERE user_id = ?",
+            (final_uncap, final_ov, uid),
+        )
     return True
 
 
@@ -742,7 +751,8 @@ def get_player_detail(c, user_id: int) -> Optional[dict]:
     char_tbl = "user_char_full" if Config.CHARACTER_FULL_UNLOCK and "user_char_full" in tables else "user_char"
     if char_tbl in tables and "character" in tables:
         for r in c.execute(
-            f"SELECT uc.character_id, ch.name, uc.level, uc.is_uncapped, uc.is_uncapped_override "
+            f"SELECT uc.character_id, ch.name, uc.level, uc.is_uncapped, uc.is_uncapped_override, "
+            "COALESCE(ch.max_level, 20), COALESCE(ch.is_uncapped, 0) "
             f"FROM {char_tbl} uc LEFT JOIN character ch ON ch.character_id = uc.character_id "
             "WHERE uc.user_id = ? ORDER BY uc.character_id",
             (uid,),
@@ -753,27 +763,120 @@ def get_player_detail(c, user_id: int) -> Optional[dict]:
                 "level": r[2],
                 "is_uncapped": bool(r[3]),
                 "is_uncapped_override": bool(r[4]),
+                "max_level": int(r[5] or 20),
+                "can_uncap": bool(r[6]),
             })
 
+    scores = []
+    if "best_score" in tables:
+        has_chart = "chart" in tables
+        chart_join = "LEFT JOIN chart ch ON ch.song_id = b.song_id" if has_chart else ""
+        title_col = "COALESCE(ch.name, b.song_id)" if has_chart else "b.song_id"
+        for r in c.execute(
+            f"SELECT b.song_id, {title_col}, b.difficulty, b.score, b.shiny_perfect_count, "
+            "b.perfect_count, b.near_count, b.miss_count, b.health, b.modifier, b.time_played, "
+            "b.best_clear_type, b.clear_type, b.rating "
+            f"FROM best_score b {chart_join} WHERE b.user_id = ? ORDER BY b.rating DESC, b.score DESC",
+            (uid,),
+        ).fetchall():
+            scores.append({
+                "song_id": r[0],
+                "song_name": r[1],
+                "difficulty": int(r[2] or 0),
+                "score": int(r[3] or 0),
+                "shiny_perfect_count": int(r[4] or 0),
+                "perfect_count": int(r[5] or 0),
+                "near_count": int(r[6] or 0),
+                "miss_count": int(r[7] or 0),
+                "health": int(r[8] or 0),
+                "modifier": int(r[9] or 0),
+                "time_played": _format_ts(r[10], ms=False),
+                "best_clear_type": int(r[11] or 0),
+                "clear_type": int(r[12] or 0),
+                "rating": round(float(r[13] or 0), 4),
+            })
+
+    mission_map = {}
+    if "user_mission" in tables:
+        for mid, st in c.execute(
+            "SELECT mission_id, status FROM user_mission WHERE user_id = ?", (uid,)
+        ).fetchall():
+            mission_map[mid] = int(st or 0)
+    missions = [
+        {"mission_id": mid, "status": mission_map.get(mid, 0)}
+        for mid in MISSION_DICT
+    ]
+
+    role_id = "user"
+    if "user_role" in tables:
+        rrow = c.execute("SELECT role_id FROM user_role WHERE user_id = ? LIMIT 1", (uid,)).fetchone()
+        if rrow and rrow[0]:
+            role_id = str(rrow[0])
+    all_roles = ["user"]
+    if "role" in tables:
+        for (rid,) in c.execute("SELECT role_id FROM role ORDER BY role_id").fetchall():
+            if rid not in all_roles:
+                all_roles.append(rid)
+
+    all_chars = (
+        c.execute("SELECT character_id, name, COALESCE(max_level, 20), COALESCE(is_uncapped, 0) FROM character ORDER BY character_id").fetchall()
+        if "character" in tables else []
+    )
+    all_items = (
+        c.execute("SELECT item_id, type FROM item ORDER BY type, item_id").fetchall()
+        if "item" in tables else []
+    )
+    all_presents = (
+        c.execute("SELECT present_id, COALESCE(description, '') FROM present ORDER BY expire_ts DESC").fetchall()
+        if "present" in tables else []
+    )
+    all_courses = (
+        c.execute("SELECT course_id, COALESCE(course_name, course_id) FROM course ORDER BY course_id").fetchall()
+        if "course" in tables else []
+    )
+    all_charts = (
+        c.execute("SELECT song_id, COALESCE(name, song_id) FROM chart ORDER BY song_id").fetchall()
+        if "chart" in tables else []
+    )
+
     world_lock_ts = int(col("world_mode_locked_end_ts", 0) or 0)
+    fragstam_ts = int(col("next_fragstam_ts", 0) or 0)
     now_ms = int(time.time() * 1000)
     return {
         "user_id": uid,
         "name": col("name"),
         "user_code": col("user_code"),
+        "email": col("email", "") or "",
         "rating_ptt": col("rating_ptt"),
-        "ticket": col("ticket"),
-        "character_id": col("character_id"),
+        "ticket": col("ticket", 0) or 0,
+        "character_id": col("character_id", 0) or 0,
+        "favorite_character": col("favorite_character", -1) if col("favorite_character") is not None else -1,
+        "is_skill_sealed": bool(col("is_skill_sealed", 0)),
+        "is_char_uncapped": bool(col("is_char_uncapped", 0)),
+        "is_char_uncapped_override": bool(col("is_char_uncapped_override", 0)),
         "stamina": compute_current_stamina(col("max_stamina_ts", 0), col("stamina", 12)),
         "join_date": _format_ts(col("join_date"), ms=True),
         "time_played": _format_ts(col("time_played"), ms=True),
         "is_hide_rating": bool(col("is_hide_rating", 0)),
         "is_profile_public": bool(col("is_profile_public", 1)) if col("is_profile_public", 1) is not None else True,
+        "max_stamina_notification_enabled": bool(col("max_stamina_notification_enabled", 0)),
+        "mp_notification_enabled": bool(col("mp_notification_enabled", 1)) if col("mp_notification_enabled", 1) is not None else True,
         "hide_global_rank": hide_global_rank,
         "ban_info": ban_info,
         "world_locked": world_lock_ts > now_ms,
         "world_locked_until": _format_ts(world_lock_ts, ms=True) if world_lock_ts > now_ms else "",
-        "beyond_boost_gauge": col("beyond_boost_gauge", 0),
+        "fragstam_cooldown_active": fragstam_ts > now_ms,
+        "fragstam_cooldown_until": _format_ts(fragstam_ts, ms=True) if fragstam_ts > now_ms else "",
+        "current_map": col("current_map", "") or "",
+        "prog_boost": int(col("prog_boost", 0) or 0),
+        "beyond_boost_gauge": round(float(col("beyond_boost_gauge", 0) or 0), 2),
+        "kanae_stored_prog": round(float(col("kanae_stored_prog", 0) or 0), 2),
+        "insight_state": int(col("insight_state", 4) if col("insight_state") is not None else 4),
+        "custom_banner": col("custom_banner", "") or "",
+        "world_rank_score": round(float(col("world_rank_score", 0) or 0), 2),
+        "showcase_characters": col("showcase_characters", "[-1,-1,-1]") or "[-1,-1,-1]",
+        "role_id": role_id,
+        "all_roles": all_roles,
         "save_info": save_info,
         "sessions": sessions,
         "friends": friends,
@@ -781,9 +884,373 @@ def get_player_detail(c, user_id: int) -> Optional[dict]:
         "worlds": worlds,
         "courses": courses,
         "mission_stats": mission_stats,
+        "missions": missions,
+        "scores": scores,
         "items": items,
         "chars": chars,
+        "all_chars": all_chars,
+        "all_items": all_items,
+        "all_presents": all_presents,
+        "all_courses": all_courses,
+        "all_charts": all_charts,
     }
+
+
+def update_player_profile(c, user_id: int, data: dict) -> None:
+    uid = int(user_id)
+    if not c.execute("SELECT 1 FROM user WHERE user_id = ?", (uid,)).fetchone():
+        raise ValueError("玩家不存在")
+
+    cols = {r[1] for r in c.execute("PRAGMA table_info(user)").fetchall()}
+    tables = _existing_tables(c)
+    updates: dict = {}
+
+    new_name = (data.get("name") or "").strip()
+    if new_name:
+        if not USERNAME_PATTERN.fullmatch(new_name):
+            raise ValueError("用户名限 3 至 16 位英文字母或数字。")
+        if c.execute("SELECT 1 FROM user WHERE name = ? AND user_id != ?", (new_name, uid)).fetchone():
+            raise ValueError("用户名已存在。")
+        updates["name"] = new_name
+
+    new_code = (data.get("user_code") or "").strip()
+    if new_code:
+        if not (len(new_code) == 9 and new_code.isdigit()):
+            raise ValueError("好友码必须为 9 位数字。")
+        if c.execute("SELECT 1 FROM user WHERE user_code = ? AND user_id != ?", (new_code, uid)).fetchone():
+            raise ValueError("好友码已存在。")
+        updates["user_code"] = new_code
+
+    if "email" in data and "email" in cols:
+        updates["email"] = str(data.get("email") or "").strip()[:128]
+
+    raw_ptt = (data.get("rating_ptt") or "").strip()
+    if raw_ptt != "":
+        try:
+            ptt_val = float(raw_ptt)
+        except ValueError:
+            raise ValueError("Potential 格式无效。")
+        if not math.isfinite(ptt_val) or not (0 <= ptt_val <= 20):
+            raise ValueError("Potential 需在 0 至 20 之间。")
+        updates["rating_ptt"] = round(ptt_val * 100, 1)
+
+    raw_ticket = (data.get("ticket") or "").strip()
+    if raw_ticket != "":
+        try:
+            ticket_val = int(raw_ticket)
+        except ValueError:
+            raise ValueError("Memories 余额必须为整数。")
+        if ticket_val < 0:
+            raise ValueError("Memories 余额不能为负数。")
+        updates["ticket"] = ticket_val
+
+    raw_char = (data.get("character_id") or "").strip()
+    if raw_char != "":
+        try:
+            cid = int(raw_char)
+        except ValueError:
+            raise ValueError("搭档编号必须为整数。")
+        if not c.execute("SELECT 1 FROM character WHERE character_id = ?", (cid,)).fetchone():
+            raise ValueError("搭档编号不存在。")
+        updates["character_id"] = cid
+        char_tbl = "user_char_full" if Config.CHARACTER_FULL_UNLOCK and "user_char_full" in tables else "user_char"
+        if char_tbl in tables:
+            crow = c.execute(
+                f"SELECT is_uncapped, is_uncapped_override FROM {char_tbl} WHERE user_id = ? AND character_id = ?",
+                (uid, cid),
+            ).fetchone()
+            if crow:
+                if "is_char_uncapped" in cols:
+                    updates["is_char_uncapped"] = int(crow[0] or 0)
+                if "is_char_uncapped_override" in cols:
+                    updates["is_char_uncapped_override"] = int(crow[1] or 0)
+
+    raw_fav = (data.get("favorite_character") or "").strip()
+    if raw_fav != "" and "favorite_character" in cols:
+        try:
+            fav = int(raw_fav)
+        except ValueError:
+            raise ValueError("展示搭档编号必须为整数。")
+        if fav < -1:
+            raise ValueError("展示搭档编号无效。")
+        updates["favorite_character"] = fav
+
+    for bool_col in (
+        "is_skill_sealed",
+        "is_hide_rating",
+        "is_profile_public",
+        "max_stamina_notification_enabled",
+        "mp_notification_enabled",
+    ):
+        if bool_col in data and bool_col in cols:
+            updates[bool_col] = 1 if str(data[bool_col]).strip() in ("1", "true", "on") else 0
+
+    if "current_map" in data and "current_map" in cols:
+        updates["current_map"] = str(data.get("current_map") or "").strip()[:128]
+
+    if "custom_banner" in data and "custom_banner" in cols:
+        updates["custom_banner"] = str(data.get("custom_banner") or "").strip()[:128]
+
+    raw_pb = (data.get("prog_boost") or "").strip()
+    if raw_pb != "" and "prog_boost" in cols:
+        try:
+            pb = int(raw_pb)
+        except ValueError:
+            raise ValueError("源韵强化值无效。")
+        if pb not in (0, 300):
+            raise ValueError("源韵强化仅支持 0 或 300。")
+        updates["prog_boost"] = pb
+
+    raw_bbg = (data.get("beyond_boost_gauge") or "").strip()
+    if raw_bbg != "" and "beyond_boost_gauge" in cols:
+        try:
+            bbg = float(raw_bbg)
+        except ValueError:
+            raise ValueError("Beyond Boost 格式无效。")
+        if not math.isfinite(bbg) or not (0 <= bbg <= 200):
+            raise ValueError("Beyond Boost 需在 0 至 200 之间。")
+        updates["beyond_boost_gauge"] = bbg
+
+    raw_kanae = (data.get("kanae_stored_prog") or "").strip()
+    if raw_kanae != "" and "kanae_stored_prog" in cols:
+        try:
+            kv = float(raw_kanae)
+        except ValueError:
+            raise ValueError("群愿存储进度格式无效。")
+        if not math.isfinite(kv) or kv < 0:
+            raise ValueError("群愿存储进度不能为负数。")
+        updates["kanae_stored_prog"] = kv
+
+    raw_insight = (data.get("insight_state") or "").strip()
+    if raw_insight != "" and "insight_state" in cols:
+        try:
+            ins = int(raw_insight)
+        except ValueError:
+            raise ValueError("Insight 状态必须为整数。")
+        if not (0 <= ins <= 4):
+            raise ValueError("Insight 状态需在 0 至 4 之间。")
+        updates["insight_state"] = ins
+
+    if updates:
+        set_clause = ", ".join(f"{k} = ?" for k in updates)
+        c.execute(f"UPDATE user SET {set_clause} WHERE user_id = ?", (*updates.values(), uid))
+
+    raw_stam = (data.get("stamina") or "").strip()
+    if raw_stam != "":
+        try:
+            stam_val = int(raw_stam)
+        except ValueError:
+            raise ValueError("体力值必须为整数。")
+        if not (0 <= stam_val <= 999):
+            raise ValueError("体力值需在 0 至 999 之间。")
+        set_user_stamina(c, uid, stam_val)
+
+    if "hide_global_rank" in data and "user_kvdata" in tables:
+        hide_val = "1" if str(data["hide_global_rank"]).strip() in ("1", "true", "on") else "0"
+        c.execute(
+            "INSERT OR REPLACE INTO user_kvdata(user_id, class, key, idx, value) VALUES (?, 'user', 'hide_global_rank', 0, ?)",
+            (uid, hide_val),
+        )
+
+    raw_role = (data.get("role_id") or "").strip()
+    if raw_role and "user_role" in tables:
+        if raw_role == "user":
+            c.execute("DELETE FROM user_role WHERE user_id = ?", (uid,))
+        else:
+            if "role" in tables and not c.execute("SELECT 1 FROM role WHERE role_id = ?", (raw_role,)).fetchone():
+                raise ValueError("指定的 API 角色不存在。")
+            c.execute("DELETE FROM user_role WHERE user_id = ?", (uid,))
+            c.execute("INSERT INTO user_role(user_id, role_id) VALUES (?, ?)", (uid, raw_role))
+
+
+def reset_fragstam_cooldown(c, user_id: int) -> None:
+    cols = {r[1] for r in c.execute("PRAGMA table_info(user)").fetchall()}
+    if "next_fragstam_ts" in cols:
+        c.execute("UPDATE user SET next_fragstam_ts = 0 WHERE user_id = ?", (int(user_id),))
+
+
+def recalc_player_ptt_and_rank(c, user_id: int) -> float:
+    uid = int(user_id)
+    new_ptt = stored_potential(best_potential(c, uid))
+    c.execute("UPDATE user SET rating_ptt = ? WHERE user_id = ?", (new_ptt, uid))
+    UserOnline(c, uid).update_global_rank()
+    c.execute(
+        "UPDATE user SET world_rank_score = 0 WHERE user_id = ? AND NOT EXISTS "
+        "(SELECT 1 FROM best_score WHERE user_id = ? AND difficulty IN (2, 3, 4))",
+        (uid, uid),
+    )
+    return new_ptt / 100
+
+
+def upsert_user_score(
+    c,
+    user_id: int,
+    song_id: str,
+    difficulty: int,
+    score: int,
+    shiny_perfect_count: int,
+    perfect_count: int,
+    near_count: int,
+    miss_count: int,
+    clear_type: int,
+    best_clear_type: Optional[int] = None,
+) -> float:
+    uid = int(user_id)
+    sid = str(song_id).strip()
+    diff = int(difficulty)
+    if diff not in (0, 1, 2, 3, 4):
+        raise ValueError("无效的谱面难度。")
+    if score < 0 or shiny_perfect_count < 0 or perfect_count < 0 or near_count < 0 or miss_count < 0:
+        raise ValueError("分数与判定数不能为负数。")
+    if clear_type not in (0, 1, 2, 3, 4, 5):
+        raise ValueError("无效的通关状态。")
+    best_ct = int(best_clear_type) if best_clear_type is not None else clear_type
+    if best_ct not in (0, 1, 2, 3, 4, 5):
+        raise ValueError("无效的最佳通关状态。")
+
+    chart = c.execute(
+        "SELECT rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr FROM chart WHERE song_id = ?",
+        (sid,),
+    ).fetchone()
+    if not chart:
+        raise ValueError("歌曲编号不存在。")
+    raw_const = chart[diff]
+    if raw_const is None or int(raw_const) < 0:
+        defnum = -1.0
+        rating = -1.0
+        score_v2 = 0.0
+    else:
+        defnum = int(raw_const) / 10
+        rating = Score.calculate_rating(defnum, int(score), best_ct)
+        score_v2 = Score.calculate_score_v2(defnum, shiny_perfect_count, perfect_count, near_count, miss_count)
+
+    existing = c.execute(
+        "SELECT health, modifier, time_played FROM best_score WHERE user_id = ? AND song_id = ? AND difficulty = ?",
+        (uid, sid, diff),
+    ).fetchone()
+    health = int(existing[0]) if existing and existing[0] is not None else 100
+    modifier = int(existing[1]) if existing and existing[1] is not None else 0
+    time_played = int(existing[2]) if existing and existing[2] else int(time.time())
+
+    c.execute(
+        "INSERT OR REPLACE INTO best_score("
+        "user_id, song_id, difficulty, score, shiny_perfect_count, perfect_count, near_count, miss_count, "
+        "health, modifier, time_played, best_clear_type, clear_type, rating, score_v2) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (uid, sid, diff, int(score), int(shiny_perfect_count), int(perfect_count), int(near_count), int(miss_count),
+         health, modifier, time_played, best_ct, int(clear_type), rating, score_v2),
+    )
+
+    if "best_pass_score" in _existing_tables(c):
+        if Score.get_song_state(best_ct) > 0:
+            c.execute(
+                "INSERT OR REPLACE INTO best_pass_score(user_id, song_id, difficulty, score) VALUES (?, ?, ?, ?)",
+                (uid, sid, diff, int(score)),
+            )
+        else:
+            c.execute(
+                "DELETE FROM best_pass_score WHERE user_id = ? AND song_id = ? AND difficulty = ?",
+                (uid, sid, diff),
+            )
+
+    recalc_player_ptt_and_rank(c, uid)
+    return rating
+
+
+def delete_user_single_score(c, user_id: int, song_id: str, difficulty: int) -> bool:
+    uid = int(user_id)
+    sid = str(song_id).strip()
+    diff = int(difficulty)
+    cur = c.execute(
+        "DELETE FROM best_score WHERE user_id = ? AND song_id = ? AND difficulty = ?",
+        (uid, sid, diff),
+    )
+    c.execute(
+        "DELETE FROM recent30 WHERE user_id = ? AND song_id = ? AND difficulty = ?",
+        (uid, sid, diff),
+    )
+    recalc_player_ptt_and_rank(c, uid)
+    return int(cur.rowcount or 0) > 0
+
+
+def upsert_user_world(c, user_id: int, map_id: str, curr_position: int, curr_capture: float, is_locked: bool) -> None:
+    mid = str(map_id).strip()
+    if not mid:
+        raise ValueError("地图编号不能为空。")
+    if int(curr_position) < 0 or float(curr_capture) < 0:
+        raise ValueError("地图步数与进度不能为负数。")
+    c.execute(
+        "INSERT OR REPLACE INTO user_world(user_id, map_id, curr_position, curr_capture, is_locked) VALUES (?, ?, ?, ?, ?)",
+        (int(user_id), mid, int(curr_position), float(curr_capture), 1 if is_locked else 0),
+    )
+
+
+def delete_user_world(c, user_id: int, map_id: str) -> bool:
+    cur = c.execute(
+        "DELETE FROM user_world WHERE user_id = ? AND map_id = ?",
+        (int(user_id), str(map_id).strip()),
+    )
+    return int(cur.rowcount or 0) > 0
+
+
+def upsert_user_course(c, user_id: int, course_id: str, high_score: int, best_clear_type: int) -> None:
+    cid = str(course_id).strip()
+    if not cid:
+        raise ValueError("段位编号不能为空。")
+    if int(high_score) < 0 or int(best_clear_type) not in (0, 1, 2, 3, 4, 5):
+        raise ValueError("段位分数或通关状态无效。")
+    c.execute(
+        "INSERT OR REPLACE INTO user_course(user_id, course_id, high_score, best_clear_type) VALUES (?, ?, ?, ?)",
+        (int(user_id), cid, int(high_score), int(best_clear_type)),
+    )
+
+
+def delete_user_course(c, user_id: int, course_id: str) -> bool:
+    cur = c.execute(
+        "DELETE FROM user_course WHERE user_id = ? AND course_id = ?",
+        (int(user_id), str(course_id).strip()),
+    )
+    return int(cur.rowcount or 0) > 0
+
+
+def set_user_mission_status(c, user_id: int, mission_id: str, status: int) -> None:
+    uid = int(user_id)
+    if mission_id == "__claim_all__":
+        c.executemany(
+            "INSERT OR REPLACE INTO user_mission(user_id, mission_id, status) VALUES (?, ?, 4)",
+            [(uid, mid) for mid in MISSION_DICT],
+        )
+        return
+    if mission_id == "__reset_all__":
+        c.execute("DELETE FROM user_mission WHERE user_id = ?", (uid,))
+        return
+    if mission_id not in MISSION_DICT:
+        raise ValueError("任务编号不存在。")
+    st = int(status)
+    if st not in (0, 1, 2, 3, 4):
+        raise ValueError("任务状态无效。")
+    if st == 0:
+        c.execute("DELETE FROM user_mission WHERE user_id = ? AND mission_id = ?", (uid, mission_id))
+    else:
+        c.execute(
+            "INSERT OR REPLACE INTO user_mission(user_id, mission_id, status) VALUES (?, ?, ?)",
+            (uid, mission_id, st),
+        )
+
+
+def delete_user_item(c, user_id: int, item_type: str, item_id: str) -> bool:
+    cur = c.execute(
+        "DELETE FROM user_item WHERE user_id = ? AND type = ? AND item_id = ?",
+        (int(user_id), str(item_type).strip(), str(item_id).strip()),
+    )
+    return int(cur.rowcount or 0) > 0
+
+
+def deliver_present_to_user(c, user_id: int, present_id: str) -> None:
+    pid = str(present_id).strip()
+    if not pid or not c.execute("SELECT 1 FROM present WHERE present_id = ?", (pid,)).fetchone():
+        raise ValueError("奖励编号不存在。")
+    c.execute("INSERT OR IGNORE INTO user_present(user_id, present_id) VALUES (?, ?)", (int(user_id), pid))
 
 
 def add_friend_pair(c, user_id: int, target_user_id: int, mutual: bool = False) -> None:

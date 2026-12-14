@@ -397,6 +397,189 @@ class WebAdminExtTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual(row, (20, 0))
 
+    def test_player_detail_inline_editing_all_sections(self) -> None:
+        csrf = self._get_csrf()
+        uid = self.p1["user_id"]
+
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO chart (song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr) "
+                "VALUES ('sayonarahatsukoi', 'Sayonara Hatsukoi', 10, 40, 70, -1, -1)"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO present (present_id, expire_ts, description) "
+                "VALUES ('test_pres_1', 9999999999999, 'Test Present')"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO role (role_id, caption) VALUES ('system', 'System')"
+            )
+            conn.commit()
+
+        # 1. Core profile inline edit
+        r_prof = self.client.post(
+            f"/web/player/{uid}/profile",
+            data={
+                "csrf_token": csrf,
+                "name": "EditedName1",
+                "user_code": "111222333",
+                "email": "edited@example.com",
+                "rating_ptt": "12.345",
+                "ticket": "888",
+                "stamina": "18",
+                "character_id": "0",
+                "favorite_character": "0",
+                "is_skill_sealed": "1",
+                "is_hide_rating": "1",
+                "is_profile_public": "0",
+                "hide_global_rank": "1",
+                "current_map": "byd_inkarusi",
+                "prog_boost": "300",
+                "beyond_boost_gauge": "150.5",
+                "kanae_stored_prog": "12.5",
+                "insight_state": "2",
+                "custom_banner": "banner_x",
+                "role_id": "system",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("玩家资料已更新", r_prof.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            row = conn.execute(
+                "SELECT name, user_code, email, rating_ptt, ticket, stamina, is_skill_sealed, "
+                "is_hide_rating, is_profile_public, current_map, prog_boost, beyond_boost_gauge, "
+                "kanae_stored_prog, insight_state, custom_banner FROM user WHERE user_id = ?",
+                (uid,),
+            ).fetchone()
+            self.assertEqual(
+                row,
+                ("EditedName1", "111222333", "edited@example.com", 1234.5, 888, 18, 1, 1, 0,
+                 "byd_inkarusi", 300, 150.5, 12.5, 2, "banner_x"),
+            )
+            kv = conn.execute(
+                "SELECT value FROM user_kvdata WHERE user_id = ? AND key = 'hide_global_rank'",
+                (uid,),
+            ).fetchone()[0]
+            self.assertEqual(kv, "1")
+            role = conn.execute("SELECT role_id FROM user_role WHERE user_id = ?", (uid,)).fetchone()[0]
+            self.assertEqual(role, "system")
+
+        # 2. Inline score add/edit & delete
+        r_sc = self.client.post(
+            f"/web/player/{uid}/score/save",
+            data={
+                "csrf_token": csrf,
+                "song_id": "sayonarahatsukoi",
+                "difficulty": "2",
+                "score": "10000500",
+                "perfect_count": "500",
+                "shiny_perfect_count": "500",
+                "near_count": "0",
+                "miss_count": "0",
+                "clear_type": "3",
+                "best_clear_type": "3",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("已保存成绩", r_sc.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            sc_row = conn.execute(
+                "SELECT score, rating FROM best_score WHERE user_id = ? AND song_id = 'sayonarahatsukoi' AND difficulty = 2",
+                (uid,),
+            ).fetchone()
+            self.assertEqual(sc_row[0], 10000500)
+            self.assertAlmostEqual(sc_row[1], 9.2, places=3)
+
+        r_sc_del = self.client.post(
+            f"/web/player/{uid}/score/delete",
+            data={"csrf_token": csrf, "song_id": "sayonarahatsukoi", "difficulty": "2"},
+            follow_redirects=True,
+        )
+        self.assertIn("已删除该条成绩", r_sc_del.get_data(as_text=True))
+
+        # 3. World mode, course, mission inline save & delete
+        r_w = self.client.post(
+            f"/web/player/{uid}/world/save",
+            data={"csrf_token": csrf, "map_id": "byd_inkarusi", "curr_position": "10", "curr_capture": "4.5", "is_locked": "0"},
+            follow_redirects=True,
+        )
+        self.assertIn("已保存地图", r_w.get_data(as_text=True))
+        r_w_del = self.client.post(
+            f"/web/player/{uid}/world/delete",
+            data={"csrf_token": csrf, "map_id": "byd_inkarusi"},
+            follow_redirects=True,
+        )
+        self.assertIn("已删除该地图进度", r_w_del.get_data(as_text=True))
+
+        r_co = self.client.post(
+            f"/web/player/{uid}/course/save",
+            data={"csrf_token": csrf, "course_id": "phase1_1", "high_score": "39500000", "best_clear_type": "2"},
+            follow_redirects=True,
+        )
+        self.assertIn("已保存段位", r_co.get_data(as_text=True))
+        r_co_del = self.client.post(
+            f"/web/player/{uid}/course/delete",
+            data={"csrf_token": csrf, "course_id": "phase1_1"},
+            follow_redirects=True,
+        )
+        self.assertIn("已删除该段位记录", r_co_del.get_data(as_text=True))
+
+        r_m = self.client.post(
+            f"/web/player/{uid}/mission/save",
+            data={"csrf_token": csrf, "mission_id": "__claim_all__", "status": "4"},
+            follow_redirects=True,
+        )
+        self.assertIn("已更新任务状态", r_m.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            mcnt = conn.execute("SELECT COUNT(*) FROM user_mission WHERE user_id = ? AND status = 4", (uid,)).fetchone()[0]
+            self.assertGreater(mcnt, 10)
+
+        # 4. Partner inline edit (with override), item save/delete, present deliver, fragstam reset, ban/unban
+        r_ch = self.client.post(
+            f"/web/player/{uid}/char/save",
+            data={"csrf_token": csrf, "character_id": "0", "level": "25", "is_uncapped": "1", "is_uncapped_override": "1"},
+            follow_redirects=True,
+        )
+        self.assertIn("已更新搭档", r_ch.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            ov = conn.execute("SELECT is_char_uncapped, is_char_uncapped_override FROM user WHERE user_id = ?", (uid,)).fetchone()
+            self.assertEqual(ov, (1, 1))
+
+        r_it = self.client.post(
+            f"/web/player/{uid}/item/save",
+            data={"csrf_token": csrf, "item_type": "core", "item_id": "core_generic", "amount": "42", "mode": "set"},
+            follow_redirects=True,
+        )
+        self.assertIn("数量为 42", r_it.get_data(as_text=True))
+        r_it_del = self.client.post(
+            f"/web/player/{uid}/item/delete",
+            data={"csrf_token": csrf, "item_type": "core", "item_id": "core_generic"},
+            follow_redirects=True,
+        )
+        self.assertIn("已移除该道具", r_it_del.get_data(as_text=True))
+
+        r_pr = self.client.post(
+            f"/web/player/{uid}/present/deliver",
+            data={"csrf_token": csrf, "present_id": "test_pres_1"},
+            follow_redirects=True,
+        )
+        self.assertIn("已向玩家邮箱发放礼物", r_pr.get_data(as_text=True))
+
+        r_fs = self.client.post(
+            f"/web/player/{uid}/reset-fragstam",
+            data={"csrf_token": csrf},
+            follow_redirects=True,
+        )
+        self.assertIn("已清除碎片买体力冷却", r_fs.get_data(as_text=True))
+
+        r_ban = self.client.post(f"/web/player/{uid}/ban", data={"csrf_token": csrf}, follow_redirects=True)
+        self.assertIn("封禁成功", r_ban.get_data(as_text=True))
+        r_unban = self.client.post(
+            f"/web/player/{uid}/unban",
+            data={"csrf_token": csrf, "pwd": "NewStr0ngPass!9", "pwd2": "NewStr0ngPass!9"},
+            follow_redirects=True,
+        )
+        self.assertIn("已重置密码并解除封禁", r_unban.get_data(as_text=True))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,7 +24,7 @@ from core.rank import RankList
 from core.ptt_v7 import BEST_COUNT, best_potential, stored_potential
 from core.score import Potential
 from core.sql import Connect
-from core.user import User
+from core.user import User, UserOnline
 from web.i18n import tr
 from web.login import enforce_web_guard, login_required
 
@@ -1811,9 +1811,7 @@ def delete_score():
             for (uid,) in affected:
                 c.execute('update user set rating_ptt=? where user_id=?',
                           (stored_potential(best_potential(c, uid)), uid))
-                u = User(c)
-                u.user_id = uid
-                u.update_global_rank()
+                UserOnline(c, uid).update_global_rank()
                 c.execute(
                     'update user set world_rank_score=0 where user_id=? and not exists (select 1 from best_score where user_id=? and difficulty in (2,3,4))',
                     (uid, uid),
@@ -2079,3 +2077,339 @@ def status_kick_all_sessions():
                 c.execute(f'DELETE FROM {tbl}')
     flash('已强制踢出全服所有在线会话。')
     return redirect(url_for('index.system_status'))
+
+
+
+@bp.route('/player/<int:user_id>/profile', methods=['POST'])
+@login_required
+def player_edit_profile(user_id: int):
+    payload = {
+        'name': request.form.get('name', ''),
+        'user_code': request.form.get('user_code', ''),
+        'email': request.form.get('email', ''),
+        'rating_ptt': request.form.get('rating_ptt', ''),
+        'ticket': request.form.get('ticket', ''),
+        'stamina': request.form.get('stamina', ''),
+        'character_id': request.form.get('character_id', ''),
+        'favorite_character': request.form.get('favorite_character', ''),
+        'is_skill_sealed': '1' if request.form.get('is_skill_sealed') == '1' else '0',
+        'is_hide_rating': '1' if request.form.get('is_hide_rating') == '1' else '0',
+        'is_profile_public': '1' if request.form.get('is_profile_public') == '1' else '0',
+        'max_stamina_notification_enabled': '1' if request.form.get('max_stamina_notification_enabled') == '1' else '0',
+        'mp_notification_enabled': '1' if request.form.get('mp_notification_enabled') == '1' else '0',
+        'hide_global_rank': '1' if request.form.get('hide_global_rank') == '1' else '0',
+        'current_map': request.form.get('current_map', ''),
+        'prog_boost': request.form.get('prog_boost', ''),
+        'beyond_boost_gauge': request.form.get('beyond_boost_gauge', ''),
+        'kanae_stored_prog': request.form.get('kanae_stored_prog', ''),
+        'insight_state': request.form.get('insight_state', ''),
+        'custom_banner': request.form.get('custom_banner', ''),
+        'role_id': request.form.get('role_id', ''),
+    }
+    with Connect() as c:
+        try:
+            admin_ops.update_player_profile(c, user_id, payload)
+            flash('玩家资料已更新。')
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='profile'))
+
+
+@bp.route('/player/<int:user_id>/recalc-ptt', methods=['POST'])
+@login_required
+def player_recalc_ptt(user_id: int):
+    with Connect() as c:
+        new_ptt = admin_ops.recalc_player_ptt_and_rank(c, user_id)
+    flash(f'已重算 Potential 为 {new_ptt:.3f}。')
+    return redirect(url_for('index.player_detail', user_id=user_id))
+
+
+@bp.route('/player/<int:user_id>/reset-fragstam', methods=['POST'])
+@login_required
+def player_reset_fragstam(user_id: int):
+    with Connect() as c:
+        admin_ops.reset_fragstam_cooldown(c, user_id)
+    flash('已清除碎片买体力冷却。')
+    return redirect(url_for('index.player_detail', user_id=user_id))
+
+
+@bp.route('/player/<int:user_id>/send-fragments', methods=['POST'])
+@login_required
+def player_send_fragments(user_id: int):
+    try:
+        amount = int(request.form.get('amount', '0'))
+    except (TypeError, ValueError):
+        flash('残片数量必须为整数。')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='profile'))
+    with Connect() as c:
+        try:
+            admin_ops.send_fragment_present(c, amount, user_id=user_id)
+            flash(f'已向玩家邮箱发送 {amount} 残片礼物。')
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='profile'))
+
+
+@bp.route('/player/<int:user_id>/password', methods=['POST'])
+@login_required
+def player_reset_password(user_id: int):
+    pwd = request.form.get('pwd', '')
+    pwd2 = request.form.get('pwd2', '')
+    if pwd != pwd2:
+        flash('两次输入的密码不一致')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
+    if not MIN_PASSWORD_LENGTH <= len(pwd) <= MAX_PASSWORD_LENGTH or pwd != pwd.strip():
+        flash('密码限 8 至 32 位，首尾不能有空格。')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
+    with Connect() as c:
+        web.system.change_userpwd(c, user_id, pwd)
+    flash('用户密码修改成功')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
+
+
+@bp.route('/player/<int:user_id>/ban', methods=['POST'])
+@login_required
+def player_ban_perm(user_id: int):
+    with Connect() as c:
+        web.system.ban_one_user(c, user_id)
+    flash('封禁成功')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
+
+
+@bp.route('/player/<int:user_id>/unban', methods=['POST'])
+@login_required
+def player_unban_full(user_id: int):
+    pwd = request.form.get('pwd', '')
+    pwd2 = request.form.get('pwd2', '')
+    if pwd or pwd2:
+        if pwd != pwd2:
+            flash('两次输入的密码不一致')
+            return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
+        if not MIN_PASSWORD_LENGTH <= len(pwd) <= MAX_PASSWORD_LENGTH or pwd != pwd.strip():
+            flash('密码限 8 至 32 位，首尾不能有空格。')
+            return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
+    with Connect() as c:
+        try:
+            flash(admin_ops.unban_user(c, user_id, pwd or None))
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
+
+
+@bp.route('/player/<int:user_id>/score/save', methods=['POST'])
+@login_required
+def player_save_score(user_id: int):
+    try:
+        song_id = request.form.get('song_id', '').strip()
+        difficulty = int(request.form.get('difficulty', '2'))
+        score = int(request.form.get('score', '0'))
+        shiny = int(request.form.get('shiny_perfect_count', '0'))
+        perfect = int(request.form.get('perfect_count', '0'))
+        near = int(request.form.get('near_count', '0'))
+        miss = int(request.form.get('miss_count', '0'))
+        clear_type = int(request.form.get('clear_type', '1'))
+        raw_best_ct = request.form.get('best_clear_type', '').strip()
+        best_ct = int(raw_best_ct) if raw_best_ct != '' else clear_type
+    except (TypeError, ValueError):
+        flash('成绩参数格式无效。')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='scores'))
+    with Connect() as c:
+        try:
+            rating = admin_ops.upsert_user_score(
+                c, user_id, song_id, difficulty, score, shiny, perfect, near, miss, clear_type, best_ct
+            )
+            flash(f'已保存成绩 {song_id}（Rating: {rating:.3f}），并同步重算 PTT。')
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='scores'))
+
+
+@bp.route('/player/<int:user_id>/score/delete', methods=['POST'])
+@login_required
+def player_delete_score(user_id: int):
+    song_id = request.form.get('song_id', '').strip()
+    try:
+        difficulty = int(request.form.get('difficulty', '-1'))
+    except (TypeError, ValueError):
+        flash('无效的谱面难度。')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='scores'))
+    with Connect() as c:
+        ok = admin_ops.delete_user_single_score(c, user_id, song_id, difficulty)
+    flash('已删除该条成绩并重算 PTT。' if ok else '未找到对应的成绩记录。')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='scores'))
+
+
+@bp.route('/player/<int:user_id>/world/save', methods=['POST'])
+@login_required
+def player_save_world(user_id: int):
+    map_id = request.form.get('map_id', '').strip()
+    try:
+        curr_position = int(request.form.get('curr_position', '0'))
+        curr_capture = float(request.form.get('curr_capture', '0'))
+        is_locked = request.form.get('is_locked') == '1'
+    except (TypeError, ValueError):
+        flash('世界模式参数格式无效。')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='world'))
+    with Connect() as c:
+        try:
+            admin_ops.upsert_user_world(c, user_id, map_id, curr_position, curr_capture, is_locked)
+            flash(f'已保存地图 {map_id} 进度。')
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='world'))
+
+
+@bp.route('/player/<int:user_id>/world/delete', methods=['POST'])
+@login_required
+def player_delete_world(user_id: int):
+    map_id = request.form.get('map_id', '').strip()
+    with Connect() as c:
+        ok = admin_ops.delete_user_world(c, user_id, map_id)
+    flash('已删除该地图进度。' if ok else '未找到该地图进度。')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='world'))
+
+
+@bp.route('/player/<int:user_id>/course/save', methods=['POST'])
+@login_required
+def player_save_course(user_id: int):
+    course_id = request.form.get('course_id', '').strip()
+    try:
+        high_score = int(request.form.get('high_score', '0'))
+        best_clear_type = int(request.form.get('best_clear_type', '1'))
+    except (TypeError, ValueError):
+        flash('段位参数格式无效。')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='course-mission'))
+    with Connect() as c:
+        try:
+            admin_ops.upsert_user_course(c, user_id, course_id, high_score, best_clear_type)
+            flash(f'已保存段位 {course_id} 记录。')
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='course-mission'))
+
+
+@bp.route('/player/<int:user_id>/course/delete', methods=['POST'])
+@login_required
+def player_delete_course(user_id: int):
+    course_id = request.form.get('course_id', '').strip()
+    with Connect() as c:
+        ok = admin_ops.delete_user_course(c, user_id, course_id)
+    flash('已删除该段位记录。' if ok else '未找到该段位记录。')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='course-mission'))
+
+
+@bp.route('/player/<int:user_id>/mission/save', methods=['POST'])
+@login_required
+def player_save_mission(user_id: int):
+    mission_id = request.form.get('mission_id', '').strip()
+    try:
+        status = int(request.form.get('status', '0'))
+    except (TypeError, ValueError):
+        flash('任务状态无效。')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='course-mission'))
+    with Connect() as c:
+        try:
+            admin_ops.set_user_mission_status(c, user_id, mission_id, status)
+            flash('已更新任务状态。')
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='course-mission'))
+
+
+@bp.route('/player/<int:user_id>/char/save', methods=['POST'])
+@login_required
+def player_save_char(user_id: int):
+    try:
+        cid = int(request.form.get('character_id', ''))
+        raw_lvl = request.form.get('level', '').strip()
+        lvl = int(raw_lvl) if raw_lvl != '' else None
+        raw_uncap = request.form.get('is_uncapped', '').strip()
+        uncap = int(raw_uncap) if raw_uncap in ('0', '1') else None
+        raw_ov = request.form.get('is_uncapped_override', '').strip()
+        ov = int(raw_ov) if raw_ov in ('0', '1') else None
+    except (TypeError, ValueError):
+        flash('搭档参数格式无效。')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='chars'))
+    with Connect() as c:
+        ok = admin_ops.set_single_user_character(c, user_id, cid, lvl, uncap, ov)
+    flash(f'已更新搭档 #{cid}。' if ok else '搭档编号不存在。')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='chars'))
+
+
+@bp.route('/player/<int:user_id>/char/unlock-all', methods=['POST'])
+@login_required
+def player_unlock_all_chars(user_id: int):
+    with Connect() as c:
+        cnt = admin_ops.unlock_all_user_characters(c, user_id)
+    flash(f'已为该玩家解锁并满级觉醒全部 {cnt} 个搭档。')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='chars'))
+
+
+@bp.route('/player/<int:user_id>/item/save', methods=['POST'])
+@login_required
+def player_save_item(user_id: int):
+    item_type = request.form.get('item_type', '').strip()
+    item_id = request.form.get('item_id', '').strip()
+    mode = request.form.get('mode', 'set').strip()
+    try:
+        amount = int(request.form.get('amount', '0'))
+    except (TypeError, ValueError):
+        flash('物品数量必须为整数。')
+        return redirect(url_for('index.player_detail', user_id=user_id, _anchor='items'))
+    with Connect() as c:
+        try:
+            new_amt = admin_ops.grant_user_item(c, user_id, item_type, item_id, amount, mode)
+            flash(f'已更新 {item_type}:{item_id} 数量为 {new_amt}。')
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='items'))
+
+
+@bp.route('/player/<int:user_id>/item/delete', methods=['POST'])
+@login_required
+def player_delete_item(user_id: int):
+    item_type = request.form.get('item_type', '').strip()
+    item_id = request.form.get('item_id', '').strip()
+    with Connect() as c:
+        ok = admin_ops.delete_user_item(c, user_id, item_type, item_id)
+    flash('已移除该道具。' if ok else '未找到对应的道具记录。')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='items'))
+
+
+@bp.route('/player/<int:user_id>/item/unlock-all', methods=['POST'])
+@login_required
+def player_unlock_all_items(user_id: int):
+    with Connect() as c:
+        cnt = admin_ops.unlock_all_user_content(c, user_id)
+    flash(f'已为该玩家解锁全部 {cnt} 项曲包/单曲/世界模式内容。')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='items'))
+
+
+@bp.route('/player/<int:user_id>/present/deliver', methods=['POST'])
+@login_required
+def player_deliver_present(user_id: int):
+    present_id = request.form.get('present_id', '').strip()
+    with Connect() as c:
+        try:
+            admin_ops.deliver_present_to_user(c, user_id, present_id)
+            flash(f'已向玩家邮箱发放礼物 {present_id}。')
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='social'))
+
+
+@bp.route('/player/<int:user_id>/clear-scores', methods=['POST'])
+@login_required
+def player_clear_scores(user_id: int):
+    DeleteUserScore().set_params(user_id=user_id).run()
+    flash('用户成绩删除成功')
+    return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
+
+
+@bp.route('/player/<int:user_id>/delete', methods=['POST'])
+@login_required
+def player_delete_account(user_id: int):
+    with Connect() as c:
+        admin_ops.delete_user_completely(c, user_id)
+    flash('已永久删除玩家账号')
+    return redirect(url_for('index.all_player'))
