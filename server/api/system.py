@@ -27,6 +27,9 @@ def operations_operation_post(user, operation_name: str):
         raise ArcError(
             f'No such operation: `{operation_name}`', api_error_code=-1, status=404)
     x = operation_dict[operation_name]()
-    x.set_params(**request.get_json())
+    params = request.get_json(silent=True) or {}
+    if not isinstance(params, dict):
+        raise ArcError('Payload must be a JSON object', api_error_code=-100)
+    x.set_params(**params)
     x.run()
     return success_return()

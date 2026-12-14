@@ -257,7 +257,12 @@ def register():
 
 
 def apply_client_world_song_projection(result, app_version):
-    if uses_current_contract(app_version) and Config.WORLD_SONG_FULL_UNLOCK:
+    if (
+        uses_current_contract(app_version)
+        and Config.WORLD_SONG_FULL_UNLOCK
+        and isinstance(result, dict)
+        and isinstance(result.get('world_songs'), list)
+    ):
         result['world_songs'] = result['world_songs'] + [
             key for key in ('diein', 'diein4')
             if key not in result['world_songs']
@@ -416,9 +421,10 @@ def sys_set(user_id, set_arg):
             value = 'true' == value
             if set_arg in ('is_hide_rating', 'max_stamina_notification_enabled', 'mp_notification_enabled'):
                 user.update_user_one_column(set_arg, value)
-        return success_return(user.to_dict(
-            app_version=request.headers.get('AppVersion')
-        ))
+        app_version = request.headers.get('AppVersion')
+        user_dict = user.to_dict(app_version=app_version)
+        apply_client_world_song_projection(user_dict, app_version)
+        return success_return(user_dict)
 
 
 @bp.route('/me/profile', methods=['POST'])

@@ -101,8 +101,10 @@ th,td {padding:9px;border-bottom:1px solid #e4e6f1;text-align:left}
 .record .record {background:#f4f3fc;padding:14px;border:0}
 .record h3 small,.ratings span {display:inline-block;font-size:12px;color:#544297;background:#efecfd;padding:3px 8px;border-radius:6px}
 .ratings {display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
-.ratings span:nth-child(1) {background:#e2f4fb;color:#195573}
-.ratings span:nth-child(2) {background:#e1f5ea;color:#17654b}
+.ratings .diff-0 {background:#e2f4fb;color:#195573}
+.ratings .diff-1 {background:#e1f5ea;color:#17654b}
+.ratings .diff-3 {background:#fde8ef;color:#932245}
+.ratings .diff-4 {background:#ece6fb;color:#4a3394}
 .line {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid #ebebf4}
 .line span {color:#60627b;font-size:14px}
 .record table {margin:12px 0;font-size:14px}

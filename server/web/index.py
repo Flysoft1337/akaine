@@ -1,4 +1,5 @@
 import io
+import math
 import os
 import time
 from pathlib import Path
@@ -10,12 +11,15 @@ import web.admin_ops as admin_ops
 import web.system
 import web.webscore
 from core.account_provisioning import USERNAME_PATTERN, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH
+from core.config_manager import Config
 from core.constant import Constant
+from core.error import ArcError, NoData
 from tools.create_user_cli import create_account
 from core.init import FileChecker
 from core.operation import (DeleteUserScore, RefreshAllScoreRating,
                             RefreshBundleCache, RefreshSongFileCache,
-                            SaveUpdateScore, UnlockUserItem)
+                            RefreshWorldMapCache, SaveUpdateScore,
+                            UnlockUserItem)
 from core.rank import RankList
 from core.ptt_v7 import BEST_COUNT, best_potential, stored_potential
 from core.score import Potential
@@ -36,12 +40,10 @@ def _guard_index_blueprint():
 
 
 def is_number(s):
-    try:  # 判断字符串s是浮点数
-        float(s)
-        return True
-    except ValueError:
-        pass
-    return False
+    try:  # 判断字符串s是有限浮点数
+        return math.isfinite(float(s))
+    except (TypeError, ValueError):
+        return False
 
 
 def _find_user_id(c, name: str, user_code: str):
@@ -190,10 +192,10 @@ def all_player():
                 if i[20]:
                     time_played = time.strftime('%Y-%m-%d %H:%M:%S',
                                                 time.localtime(int(i[20])//1000))
-                if i[2] == '':
-                    ban_flag = True
-                else:
-                    ban_flag = False
+                ban_info = admin_ops.parse_ban_status(
+                    i[2],
+                    i[user_cols['ban_flag']] if 'ban_flag' in user_cols else None,
+                )
 
                 max_stam_ts = i[user_cols['max_stamina_ts']] if 'max_stamina_ts' in user_cols else 0
                 raw_stam = i[user_cols['stamina']] if 'stamina' in user_cols else 12
@@ -219,7 +221,8 @@ def all_player():
                               'stamina': admin_ops.compute_current_stamina(max_stam_ts, raw_stam),
                               'is_hide_rating': hide_rating,
                               'is_profile_public': profile_public,
-                              'ban_flag': ban_flag
+                              'ban_flag': ban_info['is_banned'],
+                              'temp_ban_active': ban_info['temp_active'],
                               })
         else:
             error = '没有玩家数据'
@@ -237,10 +240,9 @@ def all_song():
     # 所有歌曲数据
     def defnum(x):
         # 定数转换
-        if x >= 0:
+        if x is not None and x >= 0:
             return x / 10
-        else:
-            return None
+        return None
 
     error = None
     with Connect() as c:
@@ -652,8 +654,8 @@ def edit_user():
                     error = '玩家不存在'
                 else:
                     user_id = row[0]
-                    if new_name and not (3 <= len(new_name) <= 16):
-                        error = '用户名长度需为 3 至 16 位。'
+                    if new_name and not USERNAME_PATTERN.fullmatch(new_name):
+                        error = '用户名限 3 至 16 位英文字母或数字。'
                     elif new_name and c.execute(
                         'select 1 from user where name = ? and user_id != ?',
                         (new_name, user_id),
@@ -936,10 +938,14 @@ def change_purchase():
 
             if price:
                 price = int(price)
+                if price < 0:
+                    raise ValueError
             else:
                 price = None
             if orig_price:
                 orig_price = int(orig_price)
+                if orig_price < 0:
+                    raise ValueError
             else:
                 orig_price = None
             if discount_from:
@@ -953,7 +959,7 @@ def change_purchase():
             else:
                 discount_to = -1
 
-            if not discount_reason:
+            if not discount_reason or discount_reason == '0':
                 discount_reason = ''
 
         except:
@@ -1092,52 +1098,38 @@ def update_user_save():
     if request.method == 'GET':
         return render_template('web/updateusersave.html')
 
-    error = None
-    flag = True
-    name = None
-    user_code = None
-
-    with Connect() as c:
-
-        # 全修改
-        if 'name' not in request.form and 'user_code' not in request.form:
-            flag = False
+    if 'name' not in request.form and 'user_code' not in request.form:
+        try:
             SaveUpdateScore().run()
             flash('全部用户存档同步成功')
+        except ArcError:
+            flash('部分或全部玩家暂无云存档。')
+        return redirect(url_for('index.update_user_save'))
 
-        else:
-            name = request.form['name']
-            user_code = request.form['user_code']
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
+    if not name and not user_code:
+        flash('请填写查询条件。')
+        return redirect(url_for('index.update_user_save'))
 
-        # 指定修改
-        if name or user_code:
+    with Connect() as c:
+        user_id = _find_user_id(c, name, user_code)
 
-            if user_code:
-                c.execute('''select user_id from user where user_code=:a''', {
-                    'a': user_code})
-            else:
-                c.execute(
-                    '''select user_id from user where name=:a''', {'a': name})
+    if not user_id:
+        flash('玩家不存在')
+        return redirect(url_for('index.update_user_save'))
 
-            user_id = c.fetchone()
-            if user_id:
-                user_id = user_id[0]
-                user = User()
-                user.user_id = user_id
-                SaveUpdateScore(user).run()
-                flash('用户存档同步成功')
+    user = User()
+    user.user_id = user_id
+    try:
+        SaveUpdateScore(user).run()
+        flash('用户存档同步成功')
+    except NoData:
+        flash('该玩家暂无云存档。')
+    except ArcError:
+        flash('操作失败，请检查输入。')
 
-            else:
-                error = '玩家不存在'
-
-        else:
-            if flag:
-                error = '请填写查询条件。'
-
-    if error:
-        flash(error)
-
-    return render_template('web/updateusersave.html')
+    return redirect(url_for('index.update_user_save'))
 
 
 @bp.route('/allpresent', methods=['GET'])
@@ -1436,8 +1428,8 @@ def edit_userpwd():
         flash('两次输入的密码不一致')
         return render_template('web/changeuserpwd.html')
     else:
-        if len(pwd) < 8 or len(pwd) > 20:
-            flash('密码长度不符合要求。')
+        if not MIN_PASSWORD_LENGTH <= len(pwd) <= MAX_PASSWORD_LENGTH or pwd != pwd.strip():
+            flash('密码限 8 至 32 位，首尾不能有空格。')
             return render_template('web/changeuserpwd.html')
 
     with Connect() as c:
@@ -1511,38 +1503,21 @@ def ban_user():
 @login_required
 def delete_user_score():
     # 删除用户所有成绩
-    error = None
-
-    name = request.form['name']
-    user_code = request.form['user_code']
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
+    if not name and not user_code:
+        flash('请填写查询条件。')
+        return redirect(url_for('index.ban_user'))
 
     with Connect() as c:
-        if name or user_code:
-            if user_code:
-                c.execute('''select user_id from user where user_code=:a''', {
-                    'a': user_code})
-            else:
-                c.execute(
-                    '''select user_id from user where name=:a''', {'a': name})
+        user_id = _find_user_id(c, name, user_code)
 
-            user_id = c.fetchone()
-            if user_id:
-                user_id = user_id[0]
-                c.execute('''update user set rating_ptt=0, song_id='', difficulty=0, score=0, shiny_perfect_count=0, perfect_count=0, near_count=0, miss_count=0, health=0, time_played=0, rating=0, world_rank_score=0 where user_id=:a''', {
-                          'a': user_id})
-                c.connection.commit()
-                DeleteUserScore().set_params(user_id=user_id).run()
-                flash('用户成绩删除成功')
+    if not user_id:
+        flash('玩家不存在')
+        return redirect(url_for('index.ban_user'))
 
-            else:
-                error = '玩家不存在'
-
-        else:
-            error = '请填写查询条件。'
-
-    if error:
-        flash(error)
-
+    DeleteUserScore().set_params(user_id=user_id).run()
+    flash('用户成绩删除成功')
     return redirect(url_for('index.ban_user'))
 
 
@@ -1569,7 +1544,7 @@ def delete_user_account():
 def user_items():
     with Connect() as c:
         items = c.execute(
-            "select item_id, type from item where type in ('core', 'pick_ticket', 'anni5tix', 'pack', 'single', 'world_song', 'world_unlock') "
+            "select item_id, type from item where type in ('core', 'pick_ticket', 'anni5tix', 'pack', 'single', 'world_song', 'world_unlock', 'course_banner') "
             "order by type, item_id"
         ).fetchall()
         chars = c.execute(
@@ -1726,11 +1701,14 @@ def run_backup_route():
     bot_db = admin_ops.get_api_key_db_path()
     backup_dir = game_db.parent / 'backup'
     created = []
-    for db_path in (game_db, log_db, bot_db):
-        if db_path.is_file():
-            out_path = admin_ops.create_online_backup(db_path, backup_dir)
-            created.append(out_path.name)
-    flash(f'热备份完成：{", ".join(created)}' if created else '未找到可备份的数据库文件。')
+    try:
+        for db_path in (game_db, log_db, bot_db):
+            if db_path.is_file():
+                out_path = admin_ops.create_online_backup(db_path, backup_dir)
+                created.append(out_path.name)
+        flash(f'热备份完成：{", ".join(created)}' if created else '未找到可备份的数据库文件。')
+    except Exception as exc:
+        flash(f'热备份失败：{exc}')
     return redirect(url_for('index.system_status'))
 
 
@@ -1745,7 +1723,11 @@ def download_backup_route(target: str):
     db_path = target_map.get(target)
     if db_path is None or not db_path.is_file():
         abort(404)
-    data, filename = admin_ops.export_db_gzip_bytes(db_path)
+    try:
+        data, filename = admin_ops.export_db_gzip_bytes(db_path)
+    except Exception as exc:
+        flash(f'导出备份失败：{exc}')
+        return redirect(url_for('index.system_status'))
     return send_file(
         io.BytesIO(data),
         mimetype='application/gzip',
@@ -1780,13 +1762,18 @@ def change_score():
 def delete_score():
     # 删除成绩
 
-    song_id = request.form['sid']
-    difficulty = request.form['difficulty']
-    if difficulty.isdigit() or difficulty == '-1':
-        difficulty = int(difficulty)
+    song_id = request.form.get('sid', '').strip()
+    raw_diff = request.form.get('difficulty', '').strip()
+    if raw_diff == '-1':
+        difficulty = -1
+    elif raw_diff.isdigit() and 0 <= int(raw_diff) <= 4:
+        difficulty = int(raw_diff)
+    else:
+        flash('无效的谱面难度。')
+        return redirect(url_for('index.change_score'))
 
-    name = request.form['name']
-    user_code = request.form['user_code']
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
 
     error = '操作失败，请检查输入。'
     flag = [False, False, False]
@@ -1797,41 +1784,40 @@ def delete_score():
 
     with Connect() as c:
         if name or user_code:
-            if user_code:
-                c.execute('''select user_id from user where user_code=:a''', {
-                    'a': user_code})
-            else:
-                c.execute(
-                    '''select user_id from user where name=:a''', {'a': name})
-
-            user_id = c.fetchone()
+            user_id = _find_user_id(c, name, user_code)
             if user_id:
-                user_id = user_id[0]
                 flag[2] = True
             else:
                 flash('玩家不存在')
                 return redirect(url_for('index.change_score'))
 
         if flag[0] or flag[1] or flag[2]:
-            sql = '''delete from best_score where '''
+            where_parts = []
             sql_dict = {}
             if flag[0]:
-                sql += 'song_id=:song_id and '
+                where_parts.append('song_id=:song_id')
                 sql_dict['song_id'] = song_id
             if flag[1]:
-                sql += 'difficulty=:difficulty and '
+                where_parts.append('difficulty=:difficulty')
                 sql_dict['difficulty'] = difficulty
             if flag[2]:
-                sql += 'user_id=:user_id '
+                where_parts.append('user_id=:user_id')
                 sql_dict['user_id'] = user_id
-            if sql[-4:-1] == 'and':
-                sql = sql[:-4]
+            where_sql = ' and '.join(where_parts)
 
-            affected = c.execute(sql.replace('delete from', 'select distinct user_id from'), sql_dict).fetchall()
-            c.execute(sql, sql_dict)
+            affected = c.execute(f'select distinct user_id from best_score where {where_sql}', sql_dict).fetchall()
+            c.execute(f'delete from best_score where {where_sql}', sql_dict)
+            c.execute(f'delete from recent30 where {where_sql}', sql_dict)
             for (uid,) in affected:
                 c.execute('update user set rating_ptt=? where user_id=?',
                           (stored_potential(best_potential(c, uid)), uid))
+                u = User(c)
+                u.user_id = uid
+                u.update_global_rank()
+                c.execute(
+                    'update user set world_rank_score=0 where user_id=? and not exists (select 1 from best_score where user_id=? and difficulty in (2,3,4))',
+                    (uid, uid),
+                )
             flash('成功删除成绩')
             error = None
         else:
@@ -1841,3 +1827,255 @@ def delete_score():
         flash(error)
 
     return redirect(url_for('index.change_score'))
+
+
+
+@bp.route('/updatedatabase/refreshworldmap', methods=['POST'])
+@login_required
+def update_world_map():
+    try:
+        RefreshWorldMapCache().run()
+        flash('世界地图缓存刷新成功')
+    except Exception:
+        flash('操作失败，请检查输入。')
+    return redirect(url_for('index.update_database'))
+
+
+@bp.route('/changesong/editsong', methods=['POST'])
+@login_required
+def edit_song_route():
+    song_id = request.form.get('sid', '').strip()
+    if not song_id:
+        flash('请输入歌曲编号。')
+        return redirect(url_for('index.change_song'))
+    name_en = request.form.get('name_en', '').strip() or None
+    ratings = {}
+    for key in ('rating_pst', 'rating_prs', 'rating_ftr', 'rating_byd', 'rating_etr'):
+        raw = request.form.get(key, '').strip()
+        if raw != '':
+            if not is_number(raw):
+                flash('定数格式无效。')
+                return redirect(url_for('index.change_song'))
+            val = float(raw)
+            ratings[key] = int(val * 10) if val >= 0 else -1
+    with Connect() as c:
+        ok = admin_ops.edit_song(c, song_id, name_en, ratings)
+    flash('歌曲修改成功' if ok else '歌曲不存在')
+    return redirect(url_for('index.change_song'))
+
+
+@bp.route('/banuser/unban', methods=['POST'])
+@login_required
+def unban_user_route():
+    name = request.form.get('name', '').strip()
+    user_code = request.form.get('user_code', '').strip()
+    pwd = request.form.get('pwd', '')
+    pwd2 = request.form.get('pwd2', '')
+    if not name and not user_code:
+        flash('请填写查询条件。')
+        return redirect(url_for('index.ban_user'))
+    if pwd or pwd2:
+        if pwd != pwd2:
+            flash('两次输入的密码不一致')
+            return redirect(url_for('index.ban_user'))
+        if not MIN_PASSWORD_LENGTH <= len(pwd) <= MAX_PASSWORD_LENGTH or pwd != pwd.strip():
+            flash('密码限 8 至 32 位，首尾不能有空格。')
+            return redirect(url_for('index.ban_user'))
+    with Connect() as c:
+        uid = _find_user_id(c, name, user_code)
+        if not uid:
+            flash('玩家不存在')
+            return redirect(url_for('index.ban_user'))
+        try:
+            msg = admin_ops.unban_user(c, uid, pwd or None)
+            flash(msg)
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.ban_user'))
+
+
+@bp.route('/player/<int:user_id>', methods=['GET'])
+@login_required
+def player_detail(user_id: int):
+    with Connect() as c:
+        detail = admin_ops.get_player_detail(c, user_id)
+    if detail is None:
+        flash('玩家不存在')
+        return redirect(url_for('index.all_player'))
+    return render_template('web/player_detail.html', player=detail)
+
+
+@bp.route('/player/<int:user_id>/kick', methods=['POST'])
+@login_required
+def player_kick_sessions(user_id: int):
+    with Connect() as c:
+        removed = admin_ops.kick_user_sessions(c, user_id)
+    flash(f'已踢出该玩家的 {removed} 个在线会话。')
+    return redirect(url_for('index.player_detail', user_id=user_id))
+
+
+@bp.route('/player/<int:user_id>/unban-temp', methods=['POST'])
+@login_required
+def player_unban_temp(user_id: int):
+    with Connect() as c:
+        try:
+            flash(admin_ops.unban_user(c, user_id, None))
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id))
+
+
+@bp.route('/player/<int:user_id>/unlock-world', methods=['POST'])
+@login_required
+def player_unlock_world(user_id: int):
+    with Connect() as c:
+        admin_ops.clear_world_lock(c, user_id)
+    flash('已解除世界模式锁定。')
+    return redirect(url_for('index.player_detail', user_id=user_id))
+
+
+@bp.route('/player/<int:user_id>/friend/add', methods=['POST'])
+@login_required
+def player_add_friend(user_id: int):
+    target = request.form.get('target', '').strip()
+    mutual = request.form.get('mutual') == '1'
+    if not target:
+        flash('请输入目标好友码或用户名。')
+        return redirect(url_for('index.player_detail', user_id=user_id))
+    with Connect() as c:
+        tid = _find_user_id(c, target, target if len(target) == 9 and target.isdigit() else '')
+        if not tid:
+            flash('目标玩家不存在')
+            return redirect(url_for('index.player_detail', user_id=user_id))
+        try:
+            admin_ops.add_friend_pair(c, user_id, tid, mutual=mutual)
+            flash('添加好友成功')
+        except ValueError as exc:
+            flash(str(exc))
+    return redirect(url_for('index.player_detail', user_id=user_id))
+
+
+@bp.route('/player/<int:user_id>/friend/remove', methods=['POST'])
+@login_required
+def player_remove_friend(user_id: int):
+    try:
+        tid = int(request.form.get('target_user_id', ''))
+    except (TypeError, ValueError):
+        flash('无效的好友编号。')
+        return redirect(url_for('index.player_detail', user_id=user_id))
+    with Connect() as c:
+        admin_ops.remove_friend_link(c, user_id, tid)
+    flash('已移除好友。')
+    return redirect(url_for('index.player_detail', user_id=user_id))
+
+
+@bp.route('/player/<int:user_id>/present/revoke', methods=['POST'])
+@login_required
+def player_revoke_present(user_id: int):
+    present_id = request.form.get('present_id', '').strip()
+    with Connect() as c:
+        ok = admin_ops.revoke_user_present(c, user_id, present_id)
+    flash('已撤回邮箱礼物。' if ok else '未找到对应的邮箱礼物。')
+    return redirect(url_for('index.player_detail', user_id=user_id))
+
+
+@bp.route('/playlog', methods=['GET'])
+@login_required
+def play_log():
+    name = request.args.get('name', '').strip()
+    user_code = request.args.get('user_code', '').strip()
+    sid = request.args.get('sid', '').strip()
+    try:
+        page = max(1, int(request.args.get('page', '1')))
+    except (TypeError, ValueError):
+        page = 1
+    limit = 50
+    offset = (page - 1) * limit
+    user_id = None
+    rating_history = []
+    with Connect() as c:
+        if name or user_code:
+            user_id = _find_user_id(c, name, user_code)
+            if not user_id:
+                flash('玩家不存在')
+                return render_template('web/playlog.html', logs=[], rating_history=[], name=name, user_code=user_code, sid=sid, page=1, has_more=False)
+            rating_history = admin_ops.query_rating_history(user_id)
+        logs, has_more = admin_ops.query_play_log(c, limit=limit, offset=offset, user_id=user_id, song_id=sid)
+    return render_template('web/playlog.html', logs=logs, rating_history=rating_history, name=name, user_code=user_code, sid=sid, page=page, has_more=has_more)
+
+
+@bp.route('/linkplay', methods=['GET'])
+@login_required
+def linkplay_monitor():
+    host = str(getattr(Config, 'LINKPLAY_HOST', '') or '').strip()
+    port = int(getattr(Config, 'LINKPLAY_TCP_PORT', 0) or 0)
+    rooms = []
+    lp_status = 'disabled'
+    if host and port > 0:
+        try:
+            from core.linkplay import RemoteMultiPlayer
+            data = RemoteMultiPlayer().get_rooms(offset=0, limit=50)
+            rooms = data.get('rooms', []) if isinstance(data, dict) else []
+            lp_status = 'online'
+        except Exception:
+            lp_status = 'offline'
+    return render_template('web/linkplay.html', lp_status=lp_status, rooms=rooms)
+
+
+@bp.route('/linkplay/close', methods=['POST'])
+@login_required
+def linkplay_close_room():
+    room_code = request.form.get('room_code', '').strip().upper()
+    if room_code:
+        try:
+            from core.linkplay import RemoteMultiPlayer
+            RemoteMultiPlayer().close_room(room_code)
+            flash(f'已强制关闭房间 {room_code}。')
+        except Exception as exc:
+            flash(f'关闭房间失败：{exc}')
+    return redirect(url_for('index.linkplay_monitor'))
+
+
+@bp.route('/linkplay/kick', methods=['POST'])
+@login_required
+def linkplay_kick_player():
+    room_code = request.form.get('room_code', '').strip().upper()
+    try:
+        player_id = int(request.form.get('player_id', ''))
+    except (TypeError, ValueError):
+        flash('无效的玩家编号。')
+        return redirect(url_for('index.linkplay_monitor'))
+    if room_code and player_id > 0:
+        try:
+            from core.linkplay import RemoteMultiPlayer
+            RemoteMultiPlayer().kick_player(room_code, player_id)
+            flash(f'已从房间 {room_code} 踢出玩家 #{player_id}。')
+        except Exception as exc:
+            flash(f'踢出玩家失败：{exc}')
+    return redirect(url_for('index.linkplay_monitor'))
+
+
+@bp.route('/status/kick-session', methods=['POST'])
+@login_required
+def status_kick_session():
+    try:
+        uid = int(request.form.get('user_id', ''))
+    except (TypeError, ValueError):
+        flash('无效的玩家编号。')
+        return redirect(url_for('index.system_status'))
+    with Connect() as c:
+        removed = admin_ops.kick_user_sessions(c, uid)
+    flash(f'已踢出该玩家的 {removed} 个在线会话。')
+    return redirect(url_for('index.system_status'))
+
+
+@bp.route('/status/kick-all-sessions', methods=['POST'])
+@login_required
+def status_kick_all_sessions():
+    with Connect() as c:
+        tables = admin_ops._existing_tables(c)
+        for tbl in ('login', 'api_login', 'songplay_token'):
+            if tbl in tables:
+                c.execute(f'DELETE FROM {tbl}')
+    flash('已强制踢出全服所有在线会话。')
+    return redirect(url_for('index.system_status'))

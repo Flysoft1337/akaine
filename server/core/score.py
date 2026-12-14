@@ -18,6 +18,8 @@ from .world import BeyondWorldPlay, BreachedWorldPlay, WorldPlay
 
 
 def rating_ptt_for_app_version(rating_ptt: float, app_version: str = None) -> int:
+    if rating_ptt is None:
+        return 0
     if uses_current_contract(app_version) and rating_ptt >= 0:
         return round(rating_ptt * 10)
     return int(rating_ptt)
@@ -421,9 +423,6 @@ class UserPlay(UserScore):
         self.user.current_map.select_map_info()
 
         self.user.select_user_about_stamina()
-        if self.user.stamina.stamina < self.user.current_map.stamina_cost * self.stamina_multiply:
-            raise StaminaNotEnough('Stamina is not enough.')
-
         fatalis_stamina_multiply = 1
         self.user.select_user_about_character()
         if not self.user.is_skill_sealed:
@@ -437,6 +436,9 @@ class UserPlay(UserScore):
             elif self.user.character.skill_id_displayed == 'skill_fatalis':
                 # 特殊判断hikari fatalis的双倍体力消耗
                 fatalis_stamina_multiply = 2
+
+        if self.user.stamina.stamina < self.user.current_map.stamina_cost * self.stamina_multiply * fatalis_stamina_multiply:
+            raise StaminaNotEnough('Stamina is not enough.')
 
         self.clear_play_state()
         self.c.execute('''insert into songplay_token values(:t,:a,:b,:c,'',-1,0,0,:d,:e,:f,:g,:h,:i,:j)''', {
@@ -456,8 +458,6 @@ class UserPlay(UserScore):
         self.course_play.score = 0
         self.course_play.clear_type = 3  # 设置为PM，即最大值
 
-        self.c.execute('''insert into songplay_token values(?,?,?,?,?,?,?,?,1,100,0,0,"","",0)''', (self.song_token, self.user.user_id, self.song.song_id,
-                                                                                                    self.song.difficulty, self.course_play.course_id, self.course_play_state, self.course_play.score, self.course_play.clear_type))
         self.user.select_user_about_stamina()
         if use_course_skip_purchase:
             x = ItemCore(self.c)
@@ -469,6 +469,9 @@ class UserPlay(UserScore):
                 raise StaminaNotEnough('Stamina is not enough.')
             self.user.stamina.stamina -= Constant.COURSE_STAMINA_COST
             self.user.stamina.update()
+
+        self.c.execute('''insert into songplay_token values(?,?,?,?,?,?,?,?,1,100,0,0,"","",0)''', (self.song_token, self.user.user_id, self.song.song_id,
+                                                                                                    self.song.difficulty, self.course_play.course_id, self.course_play_state, self.course_play.score, self.course_play.clear_type))
 
     def update_token_for_course(self) -> None:
         '''课题模式更新token，并查用户体力'''

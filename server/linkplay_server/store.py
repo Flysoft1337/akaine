@@ -154,12 +154,14 @@ def memory_clean(now_us: int = None) -> None:
                 continue
 
             player = room.players[entry['player_index']]
-            if player.player_id == 0:
+            if player.player_id == 0 or player.player_id != entry.get('player_id'):
                 clean_tokens.add(token)
             elif player.last_timestamp > 0 and now_us - player.last_timestamp >= limit_us:
                 clean_tokens.add(token)
-            elif player.last_timestamp == 0 and now_us - room.timestamp >= limit_us:
-                clean_tokens.add(token)
+            elif player.last_timestamp == 0:
+                join_ts = getattr(player, 'join_timestamp', 0)
+                if (join_ts > 0 and now_us - join_ts >= Config.PLAYER_TIMEOUT) or (now_us - room.timestamp >= limit_us):
+                    clean_tokens.add(token)
 
         for room_id in clean_room_ids:
             room = Store.room_id_dict.get(room_id)
@@ -181,6 +183,8 @@ class TCPRouter:
         'get_match_rooms',
         'chat_send',
         'chat_poll',
+        'close_room',
+        'kick_player',
     }
 
     def __init__(self, raw_data: 'dict | list'):
@@ -268,6 +272,7 @@ class TCPRouter:
             player.rating_ptt = rating_ptt
             player.is_hide_rating = is_hide_rating
             player.player_index = 0
+            player.join_timestamp = round(time() * 1000000)
             room.song_unlock = song_unlock
             room.host_id = player.player_id
             room.players[0] = player
@@ -329,6 +334,7 @@ class TCPRouter:
             player.song_unlock = song_unlock
             player.rating_ptt = rating_ptt
             player.is_hide_rating = is_hide_rating
+            player.join_timestamp = round(time() * 1000000)
             for i in range(4):
                 if room.players[i].player_id == 0:
                     room.players[i] = player
@@ -363,9 +369,15 @@ class TCPRouter:
                 return 108
             r = Store.link_play_data[token]
             room = r['room']
+            if room.room_id not in Store.room_id_dict:
+                clear_player(token)
+                return 108
 
             player_index = r['player_index']
             player = room.players[player_index]
+            if player.player_id != r['player_id']:
+                clear_player(token)
+                return 108
             player.rating_ptt = rating_ptt
             player.is_hide_rating = is_hide_rating
             cs = CommandSender(room)
@@ -416,6 +428,46 @@ class TCPRouter:
             'has_more': f2,
             'rooms': rooms
         }
+
+    def close_room(self) -> 'dict | int':
+        room_code = str(self.data.get('room_code') or '').strip().upper()
+        if not room_code:
+            return 108
+        with Store.lock:
+            room = Store.room_code_dict.get(room_code)
+            if room is None:
+                return 108
+            clear_room(room)
+        logging.info(f'TCP-Admin closed room `{room_code}`')
+        return {'closed': True, 'room_code': room_code}
+
+    def kick_player(self) -> 'dict | int':
+        room_code = str(self.data.get('room_code') or '').strip().upper()
+        try:
+            player_id = int(self.data.get('player_id') or 0)
+        except (TypeError, ValueError):
+            return 108
+        if not room_code or player_id <= 0:
+            return 108
+        with Store.lock:
+            room = Store.room_code_dict.get(room_code)
+            if room is None:
+                return 108
+            for i in range(4):
+                p = room.players[i]
+                if p.player_id == player_id:
+                    kicked_token = p.token
+                    room.delete_player(i)
+                    clear_player(kicked_token)
+                    if room.player_num == 0:
+                        clear_room(room)
+                    else:
+                        cs = CommandSender(room)
+                        room.append_command(cs.command_12(i))
+                        room.append_command(cs.command_14())
+                    logging.info(f'TCP-Admin kicked player `{player_id}` from room `{room_code}`')
+                    return {'kicked': True, 'room_code': room_code, 'player_id': player_id}
+        return 108
 
     def select_room(self) -> 'dict | int':
         room_code = self.data.get('room_code', None)

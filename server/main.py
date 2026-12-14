@@ -54,8 +54,11 @@ if Config.USE_CORS:
 os.chdir(sys.path[0])  # 更改工作路径，以便于愉快使用相对路径
 
 
-app.config.from_mapping(SECRET_KEY=Config.SECRET_KEY)
-app.config['SESSION_TYPE'] = 'filesystem'
+app.config.from_mapping(
+    SECRET_KEY=Config.SECRET_KEY,
+    SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_HTTPONLY=True,
+)
 app.register_blueprint(web.login.bp)
 app.register_blueprint(web.index.bp)
 app.register_blueprint(api.bp)

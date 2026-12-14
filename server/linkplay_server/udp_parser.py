@@ -6,6 +6,7 @@ try:
     from .config import Config
 except ModuleNotFoundError:
     from .defaults import Config
+from .store import clear_player
 from .udp_class import Room, bi
 from .udp_sender import CommandSender
 
@@ -145,7 +146,9 @@ class CommandParser:
             for i in range(4):
                 if self.room.players[i].player_id == player_id:
                     flag = 1
+                    kicked_token = self.room.players[i].token
                     self.room.delete_player(i)
+                    clear_player(kicked_token)
                     self.room.append_command(self.s.command_12(i))
                     self.room.append_command(self.s.command_14())
                     break
@@ -222,10 +225,13 @@ class CommandParser:
             player.online = 1
 
         if self.room.timed_mode and self.room.state in (1, 2) and player.player_state == 8:
+            kicked_token = player.token
             self.room.delete_player(self.player_index)
+            clear_player(kicked_token)
             self.room.append_command(
                 self.s.command_12(self.player_index))
             self.room.append_command(self.s.command_14())
+            return None
 
         if self.room.is_ready(1, 1) and ((self.room.player_num > 1 and not self.room.is_public) or (self.room.is_public and self.room.player_num == 4)):
             flag_13 = True

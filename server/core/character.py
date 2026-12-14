@@ -364,8 +364,8 @@ class UserCharacter(Character):
         if x is None or x[0] == 0:
             raise ArcError('Unknown Error')
 
-        self.c.execute('''update user set is_char_uncapped_override = :a where user_id = :b''', {
-            'a': 1 if x[1] == 0 else 0, 'b': self.user.user_id})
+        self.c.execute('''update user set is_char_uncapped_override = :a where user_id = :b and character_id = :c''', {
+            'a': 1 if x[1] == 0 else 0, 'b': self.user.user_id, 'c': self.character_id})
 
         self.c.execute(f'''update {self.database_table_name} set is_uncapped_override = :a where user_id = :b and character_id = :c''', {
             'a': 1 if x[1] == 0 else 0, 'b': self.user.user_id, 'c': self.character_id})
@@ -404,6 +404,8 @@ class UserCharacter(Character):
             i.user_claim_item(self.user, reverse=True)
 
         self.c.execute('''update user_char set is_uncapped=1, is_uncapped_override=0 where user_id=? and character_id=?''',
+                       (self.user.user_id, self.character_id))
+        self.c.execute('''update user set is_char_uncapped=1, is_char_uncapped_override=0 where user_id=? and character_id=?''',
                        (self.user.user_id, self.character_id))
 
         self.is_uncapped = True
@@ -453,6 +455,9 @@ class UserCharacter(Character):
         if core.amount >= 0:
             raise InputError(
                 'The amount of `core_generic` should be negative.')
+
+        if Config.CHARACTER_FULL_UNLOCK:
+            raise ArcError('All characters are available.')
 
         core.user_claim_item(self.user)
         self.upgrade(self.user, - core.amount * Constant.CORE_EXP)

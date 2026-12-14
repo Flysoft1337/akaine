@@ -237,7 +237,7 @@ def _query_b30n_data(game_db_path: Path, user_id: int) -> dict:
         if row is None:
             raise ValidationError("Account does not exist.")
 
-        raw_ptt = -1 if int(row["is_hide_rating"]) == 1 or row["rating_ptt"] is None else int(row["rating_ptt"])
+        raw_ptt = -1 if int(row["is_hide_rating"]) == 1 or row["rating_ptt"] is None else float(row["rating_ptt"])
         rank_row = conn.execute(
             f"""
             SELECT COUNT(*) FROM user

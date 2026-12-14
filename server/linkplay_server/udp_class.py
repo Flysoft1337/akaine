@@ -110,6 +110,7 @@ class Player:
         self.online = 0
 
         self.last_timestamp = 0
+        self.join_timestamp = 0
         self.extra_command_queue = []
 
         self.song_unlock: bytes = b'\x00' * Config.LINK_PLAY_UNLOCK_LENGTH
@@ -359,7 +360,14 @@ class Room:
         flag = False
         player_index_list = []
         for i, x in enumerate(self.players):
-            if x.player_id == 0 or x.last_timestamp == 0:
+            if x.player_id == 0:
+                continue
+            if x.last_timestamp == 0:
+                join_ts = getattr(x, 'join_timestamp', 0)
+                if join_ts > 0 and now - join_ts >= Config.PLAYER_TIMEOUT:
+                    self.delete_player(i)
+                    flag = True
+                    player_index_list.append(i)
                 continue
             if now - x.last_timestamp >= Config.PLAYER_TIMEOUT:
                 self.delete_player(i)

@@ -1,5 +1,5 @@
 import json
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qsl, urlparse
 
 from flask import Blueprint, current_app, jsonify, request
 from werkzeug.datastructures import ImmutableMultiDict
@@ -239,7 +239,7 @@ def aggregate():
         for i in get_list:
             endpoint = i['endpoint']
             request.args = ImmutableMultiDict(
-                {key: value[0] for key, value in parse_qs(urlparse(endpoint).query).items()})
+                parse_qsl(urlparse(endpoint).query, keep_blank_values=True))
 
             resp_t = map_dict[urlparse(endpoint).path]()
             if isinstance(resp_t, tuple):

@@ -1,5 +1,6 @@
 from base64 import b64decode
 from functools import wraps
+import hmac
 from json import loads
 from traceback import format_exc
 
@@ -31,7 +32,7 @@ def role_required(request, powers=[]):
             user = APIUser()
             with Connect() as c:
                 user.c = c
-                if Config.API_TOKEN == request.headers['Token'] and Config.API_TOKEN != '':
+                if Config.API_TOKEN != '' and hmac.compare_digest(str(Config.API_TOKEN), str(request.headers['Token'])):
                     user.set_role_system()
                 else:
                     try:
@@ -67,15 +68,19 @@ def request_json_handle(request, required_keys: list = [], optional_keys: list =
 
             data = {}
             if request.data:
-                json_data = request.get_json()
+                json_data = request.get_json(silent=True)
+                if not isinstance(json_data, dict):
+                    return error_return(PostError('Payload must be a valid json object', api_error_code=-1), 400)
             else:
                 if request.method == 'GET' and 'query' in request.args:
                     # 处理axios没法GET传data的问题
                     try:
                         json_data = loads(
                             b64decode(request.args['query']).decode())
-                    except:
-                        raise PostError(api_error_code=-105)
+                    except Exception:
+                        return error_return(PostError(api_error_code=-105), 400)
+                    if not isinstance(json_data, dict):
+                        return error_return(PostError('Query must be a valid json object', api_error_code=-105), 400)
                 else:
                     json_data = {}
 

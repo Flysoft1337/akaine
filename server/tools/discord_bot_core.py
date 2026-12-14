@@ -598,10 +598,13 @@ def verify_password(password: str, expected_hash: str) -> bool:
     return valid
 
 
-def format_ptt(rating_ptt: Optional[int]) -> str:
-    if rating_ptt is None or int(rating_ptt) < 0:
+def format_ptt(rating_ptt: Optional[float]) -> str:
+    if rating_ptt is None or float(rating_ptt) < 0:
         return "Hidden"
-    return f"{int(rating_ptt) / 100:.2f}"
+    val = float(rating_ptt)
+    if val.is_integer():
+        return f"{int(val) / 100:.2f}"
+    return f"{val / 100:.3f}"
 
 
 def difficulty_name(difficulty: int) -> str:

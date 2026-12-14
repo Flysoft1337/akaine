@@ -32,7 +32,7 @@ def presents_get(data, user):
 
 
 @bp.route('', methods=['POST'])
-@role_required(request, ['insert'])
+@role_required(request, ['change'])
 @request_json_handle(request, required_keys=['present_id', 'description', 'expire_ts'], optional_keys=['items'])
 @api_try
 def presents_post(data, user):
@@ -58,7 +58,7 @@ def presents_present_get(user, present_id: str):
 
 
 @bp.route('/<string:present_id>', methods=['DELETE'])
-@role_required(request, ['delete'])
+@role_required(request, ['change'])
 @api_try
 def presents_present_delete(user, present_id: str):
     '''删除present，会连带删除present_item'''

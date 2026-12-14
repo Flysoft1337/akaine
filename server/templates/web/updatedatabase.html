@@ -17,5 +17,8 @@
 {% call ui.panel(tr('刷新热更新缓存'), 'updatedatabase/refreshsbundle', tr('刷新缓存'), '') %}
     <p class="hint">{{ tr('修改热更新文件后，重新加载资源清单和分卷信息。') }}</p>
 {% endcall %}
+{% call ui.panel(tr('刷新世界地图缓存'), 'updatedatabase/refreshworldmap', tr('刷新世界地图'), '') %}
+    <p class="hint">{{ tr('修改世界模式地图 JSON 后，重新加载地图缓存。') }}</p>
+{% endcall %}
 </div>
 {% endblock %}

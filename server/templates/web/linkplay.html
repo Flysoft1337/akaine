@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ tr('Link Play 房间监控') }}{% endblock %}
+{% block header %}<h1>{{ tr('Link Play 房间监控') }}</h1>{% endblock %}
+{% block content %}
+<div class="record">
+  <p>{{ tr('服务状态') }}: <strong>{{ lp_status }}</strong> · {{ tr('当前活跃房间') }}: <strong>{{ rooms|length }}</strong></p>
+</div>
+
+<div class="records">
+{% for room in rooms %}
+<article class="record">
+  <h3>{{ room.room_code }} <small>State {{ room.state }}</small>{% if room.is_public %} <small>Public</small>{% endif %}{% if room.timed_mode %} <small>Timed</small>{% endif %}</h3>
+  <p>Room ID: <code>{{ room.room_id }}</code> · Share Token: <code>{{ room.share_token }}</code> · Song Index: {{ room.song_idx }}</p>
+  <table>
+    <thead><tr><th>Slot</th><th>{{ tr('玩家名') }}</th><th>Player ID</th><th>PTT</th><th>{{ tr('在线') }}</th><th>{{ tr('操作') }}</th></tr></thead>
+    <tbody>
+      {% for p in room.players %}
+      {% if p.player_id != 0 %}
+      <tr>
+        <td>#{{ loop.index0 }}</td>
+        <td>{{ p.name }}{% if p.player_id == room.host_id %} <small>Host</small>{% endif %}</td>
+        <td><code>{{ p.player_id }}</code></td>
+        <td>{{ p.rating_ptt }}</td>
+        <td>{{ tr('在线') if p.online else tr('离线') }}</td>
+        <td>
+          <form method="post" action="{{ url_for('index.linkplay_kick_player') }}" data-confirm="{{ tr('确认踢出该玩家？') }}" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+            <input type="hidden" name="room_code" value="{{ room.room_code }}">
+            <input type="hidden" name="player_id" value="{{ p.player_id }}">
+            <button type="submit">{{ tr('踢出') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="{{ url_for('index.linkplay_close_room') }}" data-confirm="{{ tr('确认强制关闭该房间？') }}" style="margin-top:10px">
+    <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+    <input type="hidden" name="room_code" value="{{ room.room_code }}">
+    <button type="submit">{{ tr('强制关闭房间') }}</button>
+  </form>
+</article>
+{% else %}
+<p class="hint">{{ tr('当前没有活跃的 Link Play 房间。') }}</p>
+{% endfor %}
+</div>
+{% endblock %}

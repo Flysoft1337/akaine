@@ -14,6 +14,18 @@
     {{ ui.field('rating_byd') }}
     {{ ui.field('rating_etr') }}
 {% endcall %}
+{% call ui.panel(tr('修改已有歌曲'), 'changesong/editsong', tr('保存歌曲修改'), '') %}
+    {{ ui.field('sid') }}
+    <label>{{ tr('新歌曲英文名（留空保持不变）') }}<input name="name_en"></label>
+    <p class="hint">{{ tr('留空保持不变；填 -1 表示删除该难度定数。') }}</p>
+    <div class="pair">
+      <label>{{ tr('Past定数') }}<input name="rating_pst"></label>
+      <label>{{ tr('Present定数') }}<input name="rating_prs"></label>
+      <label>{{ tr('Future定数') }}<input name="rating_ftr"></label>
+      <label>{{ tr('Beyond定数') }}<input name="rating_byd"></label>
+      <label>{{ tr('Eternal定数') }}<input name="rating_etr"></label>
+    </div>
+{% endcall %}
 {% call ui.panel(tr('删除歌曲'), 'changesong/deletesong', tr('删除歌曲'), tr('删除后无法撤销，确认继续？')) %}
     {{ ui.field('sid') }}
 {% endcall %}

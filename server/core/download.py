@@ -124,7 +124,7 @@ class SonglistParser:
     '''songlist文件解析器'''
 
     FILE_NAMES = ['0.aff', '1.aff', '2.aff', '3.aff', '4.aff',
-                  'base.ogg', '3.ogg', 'video.mp4', 'video_audio.ogg', 'video_720.mp4', 'video_1080.mp4']
+                  'base.ogg', '3.ogg', 'video.mp4', 'video_audio.ogg', 'video_720.mp4', 'video_1080.mp4', '4.ogg']
 
     has_songlist = False
     songs: dict = {}  # {song_id: value, ...}
@@ -175,8 +175,13 @@ class SonglistParser:
         if Constant.SINGLE_PACK_NAME in x.pack_info:
             r.update(x.pack_info[Constant.SINGLE_PACK_NAME]
                      & set(user.singles))
-        r.update(set(i if i[-1] != '3' else i[:-1]
-                     for i in (x.world_songs & set(user.world_songs))))
+        for i in (x.world_songs & set(user.world_songs)):
+            if i in x.songs:
+                r.add(i)
+            elif len(i) > 1 and i[-1] in ('3', '4') and i[:-1] in x.songs:
+                r.add(i[:-1])
+            else:
+                r.add(i if i[-1] != '3' else i[:-1])
         r.update(x.free_songs)
 
         return r
@@ -193,6 +198,8 @@ class SonglistParser:
             for i in song.get('difficulties', []):
                 if i['ratingClass'] == 3 and i.get('audioOverride', False):
                     r |= 64
+                elif i['ratingClass'] == 4 and i.get('audioOverride', False):
+                    r |= 2048
                 r |= 1 << i['ratingClass']
         else:
             if any(i['ratingClass'] == 3 for i in song.get('difficulties', [])):

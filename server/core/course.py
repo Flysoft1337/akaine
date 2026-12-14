@@ -46,7 +46,7 @@ class Course:
             self.select_course()
         if not self.items:
             self.select_course_item()
-        if not self.charts:
+        if not any(self.charts):
             self.select_course_chart()
         return {
             'course_id': self.course_id,
@@ -57,7 +57,7 @@ class Course:
             'flag_as_hidden_when_requirements_not_met': self.flag_as_hidden_when_requirements_not_met,
             'can_start': self.can_start,
             'requirements': [{'value': x, 'type': 'course'} for x in self.requirements],
-            'songs': [x.to_dict() for x in self.charts],
+            'songs': [x.to_dict() for x in self.charts if x is not None],
             'rewards': [str(x) for x in self.items]
         }
 

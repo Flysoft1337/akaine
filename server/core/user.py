@@ -904,9 +904,9 @@ class UserInfo(User):
             )
             select sum(a) from(
             select sum(score_v2) as a from user_scores where difficulty = 2 and song_id in (select song_id from chart where rating_ftr > 0)
-            union
+            union all
             select sum(score_v2) as a from user_scores where difficulty = 3 and song_id in (select song_id from chart where rating_byn > 0)
-            union
+            union all
             select sum(score_v2) as a from user_scores where difficulty = 4 and song_id in (select song_id from chart where rating_etr > 0)
             )
             ''',

@@ -734,7 +734,7 @@ class WorldSkillMixin:
 
         chapter_id = self.user.current_map.chapter
         count = kvd['chapter_complete_count', chapter_id] or 0
-        total = len(MapParser.chapter_info_without_repeatable[chapter_id])
+        total = len(MapParser.chapter_info_without_repeatable.get(chapter_id, ()))
         if count > total:
             count = total
 
@@ -803,6 +803,8 @@ class BaseWorldPlay(WorldSkillMixin):
         self.character_used = None
 
         self.character_bonus_progress_normalized: float = None
+        self.linkplay_boost = None
+        self.progress_before_linkplay_boost = None
 
         # wpaid: str
 
@@ -855,7 +857,7 @@ class BaseWorldPlay(WorldSkillMixin):
         if self.user_play.prog_boost_multiply != 0:  # 源韵强化
             r['prog_boost_multiply'] = self.user_play.prog_boost_multiply
 
-        if arcmap.is_linkplay_allowed:
+        if arcmap.is_linkplay_allowed and self.linkplay_boost is not None and self.progress_before_linkplay_boost is not None:
             r['linkplay_boost'] = self.linkplay_boost
             r['progress_before_linkplay_boost'] = self.progress_before_linkplay_boost
             r['progress_linkplay_boost_amount'] = self.progress_before_linkplay_boost * (self.linkplay_boost - 1) * self.step_times
@@ -1159,8 +1161,10 @@ class WorldLawMixin:
 
     def _over100_step50(self) -> None:
         '''PROG = OVER + STEP / 2'''
-        over = self.character_used.overdrive_value + self.over_skill_increase
-        prog = self.character_used.prog_value + self.prog_skill_increase
+        over_inc = getattr(self, 'over_skill_increase', None) or 0
+        prog_inc = getattr(self, 'prog_skill_increase', None) or 0
+        over = self.character_used.overdrive_value + over_inc
+        prog = self.character_used.prog_value + prog_inc
         self.new_law_prog = over + prog / 2
 
     def _frag50(self) -> None:
@@ -1174,8 +1178,10 @@ class WorldLawMixin:
 
     def _antiheroism(self) -> None:
         '''PROG = OVER - ||OVER-FRAG|-|OVER-STEP||'''
-        over = self.character_used.overdrive_value + self.over_skill_increase
-        prog = self.character_used.prog_value + self.prog_skill_increase
+        over_inc = getattr(self, 'over_skill_increase', None) or 0
+        prog_inc = getattr(self, 'prog_skill_increase', None) or 0
+        over = self.character_used.overdrive_value + over_inc
+        prog = self.character_used.prog_value + prog_inc
         x = abs(over - self.character_used.frag_value)
         y = abs(over - prog)
         self.new_law_prog = over - abs(x - y)

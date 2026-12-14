@@ -1,6 +1,7 @@
 import functools
 import hmac
 import secrets
+import threading
 import time
 
 from web.i18n import LANGUAGES, admin_language, tr
@@ -21,6 +22,7 @@ web_login_limiter = ArcLimiter(Config.WEB_LOGIN_RATE_LIMIT, 'web_login')
 _WEB_SESSION_TTL_SECONDS = 8 * 3600
 _MAX_WEB_SESSIONS = 64
 _ACTIVE_WEB_SESSIONS: dict[str, float] = {}
+_WEB_SESSION_LOCK = threading.Lock()
 
 
 def _prune_sessions(now: float) -> None:
@@ -43,6 +45,13 @@ def enforce_web_guard():
     if not Config.USERNAME or not Config.PASSWORD or not Config.SECRET_KEY:
         abort(503)
     if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.endpoint != 'login.login':
+        sid = session.get('web_sid')
+        now = time.time()
+        with _WEB_SESSION_LOCK:
+            _prune_sessions(now)
+            has_session = isinstance(sid, str) and sid in _ACTIVE_WEB_SESSIONS
+        if not has_session:
+            return redirect(url_for('login.login'))
         expected = session.get('_csrf_token', '')
         provided = request.form.get('csrf_token') or request.headers.get('X-CSRF-Token', '')
         if not expected or not provided or not hmac.compare_digest(str(expected), str(provided)):
@@ -73,11 +82,12 @@ def login():
 
         if error is None:
             now = time.time()
-            _prune_sessions(now)
-            while len(_ACTIVE_WEB_SESSIONS) >= _MAX_WEB_SESSIONS:
-                _ACTIVE_WEB_SESSIONS.pop(next(iter(_ACTIVE_WEB_SESSIONS)), None)
             sid = secrets.token_urlsafe(32)
-            _ACTIVE_WEB_SESSIONS[sid] = now + _WEB_SESSION_TTL_SECONDS
+            with _WEB_SESSION_LOCK:
+                _prune_sessions(now)
+                while len(_ACTIVE_WEB_SESSIONS) >= _MAX_WEB_SESSIONS:
+                    _ACTIVE_WEB_SESSIONS.pop(next(iter(_ACTIVE_WEB_SESSIONS)), None)
+                _ACTIVE_WEB_SESSIONS[sid] = now + _WEB_SESSION_TTL_SECONDS
             session.clear()
             session.permanent = True
             session['web_sid'] = sid
@@ -94,7 +104,8 @@ def logout():
     # 登出
     sid = session.pop('web_sid', None)
     if isinstance(sid, str):
-        _ACTIVE_WEB_SESSIONS.pop(sid, None)
+        with _WEB_SESSION_LOCK:
+            _ACTIVE_WEB_SESSIONS.pop(sid, None)
     session.clear()
     flash('已退出登录。')
     return redirect(url_for('index.index'))
@@ -105,9 +116,11 @@ def login_required(view):
     @functools.wraps(view)
     def wrapped_view(**kwargs):
         now = time.time()
-        _prune_sessions(now)
         sid = session.get('web_sid')
-        if not isinstance(sid, str) or sid not in _ACTIVE_WEB_SESSIONS:
+        with _WEB_SESSION_LOCK:
+            _prune_sessions(now)
+            valid = isinstance(sid, str) and sid in _ACTIVE_WEB_SESSIONS
+        if not valid:
             return redirect(url_for('login.login'))
 
         g.user = {'user_id': sid, 'username': Config.USERNAME}

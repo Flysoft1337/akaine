@@ -1,5 +1,6 @@
 from flask import Blueprint, request
 
+from core.error import MapLocked
 from core.sql import Connect
 from core.user import UserOnline
 from core.world import MapParser, UserMap
@@ -32,6 +33,7 @@ def world_in(user_id):
         arcmap = UserMap(c, request.form['map_id'], UserOnline(c, user_id))
         if arcmap.unlock():
             return success_return(arcmap.to_dict())
+        raise MapLocked('This map is locked.')
 
 
 @bp.route('/map/me/<map_id>', methods=['GET'])  # 获得单个地图完整信息

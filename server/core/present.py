@@ -110,6 +110,8 @@ class Present(CollectionItemMixin):
             '''delete from present_item where present_id=?''', (self.present_id,))
 
     def delete_all(self) -> None:
+        self.c.execute(
+            '''delete from user_present where present_id=?''', (self.present_id,))
         self.delete_present_item()
         self.delete()
 

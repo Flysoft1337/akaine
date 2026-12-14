@@ -7,6 +7,7 @@ from core.user import UserOnline
 
 from .auth import auth_required
 from .func import arc_try, success_return
+from .user import apply_client_world_song_projection
 
 bp = Blueprint('mission', __name__, url_prefix='/mission')
 
@@ -31,7 +32,7 @@ def mission_clear(user_id):
     r = []
     for i, mission_id in enumerate(m):
         if mission_id not in MISSION_DICT:
-            return NoData(f'Mission `{mission_id}` not found')
+            raise NoData(f'Mission `{mission_id}` not found')
         with Connect() as c:
             x = MISSION_DICT[mission_id](c)
             x.user_clear_mission(UserOnline(c, user_id))
@@ -54,7 +55,7 @@ def mission_claim(user_id):
 
         for i, mission_id in enumerate(m):
             if mission_id not in MISSION_DICT:
-                return NoData(f'Mission `{mission_id}` not found')
+                raise NoData(f'Mission `{mission_id}` not found')
 
             x = MISSION_DICT[mission_id](c)
             x.user_claim_mission(user)
@@ -62,7 +63,10 @@ def mission_claim(user_id):
             d['request_id'] = i + 1
             r.append(d)
 
+        app_version = request.headers.get('AppVersion')
+        user_dict = user.to_dict(app_version=app_version)
+        apply_client_world_song_projection(user_dict, app_version)
         return success_return({
             'missions': r,
-            'user': user.to_dict(app_version=request.headers.get('AppVersion'))
+            'user': user_dict
         })

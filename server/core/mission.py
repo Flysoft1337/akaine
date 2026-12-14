@@ -1,3 +1,5 @@
+import copy
+
 from .item import Fragment, ItemCore, ItemStamina, PickTicket, WorldSong
 
 
@@ -9,6 +11,7 @@ class Mission:
         self.c = c
         self.user = None
         self._status: int = None
+        self.items = [copy.copy(i) for i in type(self).items]
 
         if self.c is not None:
             for i in self.items:
@@ -40,6 +43,13 @@ class Mission:
         # param: user - User 类或子类的实例
         if user is not None:
             self.user = user
+
+        self.c.execute('''select status from user_mission where user_id=? and mission_id=?''',
+                       (self.user.user_id, self.mission_id))
+        row = self.c.fetchone()
+        if row and row[0] == 4:
+            self._status = 4
+            return
 
         self.c.execute('''insert or replace into user_mission (user_id, mission_id, status) values (?, ?, 4)''',
                        (self.user.user_id, self.mission_id))

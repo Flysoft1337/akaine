@@ -312,6 +312,23 @@ class RemoteMultiPlayer:
 
         return self.data_recv['data']
 
+    def close_room(self, room_code: str) -> dict:
+        self.data_swap({
+            'endpoint': 'close_room',
+            'data': {'room_code': str(room_code).strip().upper()}
+        })
+        return self.data_recv['data']
+
+    def kick_player(self, room_code: str, player_id: int) -> dict:
+        self.data_swap({
+            'endpoint': 'kick_player',
+            'data': {
+                'room_code': str(room_code).strip().upper(),
+                'player_id': int(player_id)
+            }
+        })
+        return self.data_recv['data']
+
     def chat_send(self, token: int, text: str, since: int = 0) -> dict:
         self.data_swap({
             'endpoint': 'chat_send',
@@ -402,7 +419,13 @@ class MatchStore:
 
         if assigned_room is not None:
             user.c = self.c
-            self.remote.join_room(assigned_room, user)
+            try:
+                self.remote.join_room(assigned_room, user)
+            except Exception:
+                with MatchStore.lock:
+                    user.match_room = None
+                self.clear_player(user_id)
+                raise
             self.clear_player(user_id)
             return self.remote.to_dict()
 
@@ -441,7 +464,7 @@ class MatchStore:
             candidates = list(MatchStore.player_queue.values())
 
         for p in candidates:
-            if p.user_id == user_id or now - p.last_match_timestamp > Constant.LINKPLAY_MATCH_TIMEOUT:
+            if p.user_id == user_id or p.match_room is not None or now - p.last_match_timestamp > Constant.LINKPLAY_MATCH_TIMEOUT:
                 continue
             new_rule = min(rule, p.match_times)
             if abs(user.rating_ptt - p.rating_ptt) < Constant.LINKPLAY_MATCH_PTT_ABS[new_rule] and user.calc_available_chart_num(p.song_unlock) >= Constant.LINKPLAY_MATCH_UNLOCK_MIN[new_rule]:

@@ -67,7 +67,7 @@ def get_all_purchase():
 
                 discount_from = None
                 discount_to = None
-                discount_reason = 'Yes' if i[5] == 'anni5tix' else 'No'
+                discount_reason = 'Yes' if i[5] in ('anni5tix', 'pick_ticket') else 'No'
 
                 if i[3] and i[3] >= 0:
                     discount_from = time.strftime(
@@ -248,17 +248,19 @@ def delete_one_redeem(code):
 
 
 def change_userpwd(c, user_id, password):
-    # 修改用户密码并撤销现有登录会话
+    # 修改用户密码并撤销现有登录会话，同时清除临时封禁标记
     hash_pwd = hash_user_password(password)
-    c.execute('''update user set password =:a where user_id=:b''',
+    c.execute('''update user set password =:a, ban_flag = NULL where user_id=:b''',
               {'a': hash_pwd, 'b': user_id})
-    c.execute('''delete from login where user_id=:a''', {'a': user_id})
+    for tbl in ('login', 'api_login', 'songplay_token'):
+        c.execute(f'''delete from {tbl} where user_id=:a''', {'a': user_id})
     return
 
 
 def ban_one_user(c, user_id):
-    # 封禁用户
+    # 封禁用户并撤销所有会话
     c.execute('''update user set password = '' where user_id=:a''',
               {'a': user_id})
-    c.execute('''delete from login where user_id=:a''', {'a': user_id})
+    for tbl in ('login', 'api_login', 'songplay_token'):
+        c.execute(f'''delete from {tbl} where user_id=:a''', {'a': user_id})
     return

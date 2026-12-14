@@ -93,15 +93,16 @@
 {% macro player(p) %}
 <article class="record">
 <h3>{{ p.name }}
-  {% if p.ban_flag %}<small>{{ tr('已封禁') }}</small>{% endif %}
+  {% if p.ban_flag %}<small>{{ tr('临时封禁') if p.temp_ban_active else tr('已封禁') }}</small>{% endif %}
   {% if p.is_hide_rating %}<small>{{ tr('隐藏PTT') }}</small>{% endif %}
   {% if p.is_profile_public is defined and not p.is_profile_public %}<small>{{ tr('私密档案') }}</small>{% endif %}
 </h3>
 <p>{{ tr('玩家编号') }} {{ p.user_id }}　{{ tr('好友码') }} {{ p.user_code }}</p>
-{% if p.rating_ptt is defined %}
+{% if p.rating_ptt is defined and p.rating_ptt is not none %}
 <p>Potential <strong>{{ '%.3f'|format(p.rating_ptt/100) }}</strong>　{{ tr('体力') }} {{ p.stamina|default(12) }}　Memories {{ p.ticket }}</p>
 <small>{{ tr('注册于') }} {{ p.join_date }}</small>
 <div class="card-actions">
+  <a href="{{ url_for('index.player_detail', user_id=p.user_id) }}">{{ tr('详情') }}</a>
   <a href="{{ url_for('index.change_user', user_code=p.user_code, name=p.name) }}">{{ tr('编辑') }}</a>
   <a href="{{ url_for('index.user_items', user_code=p.user_code, name=p.name) }}">{{ tr('道具与搭档') }}</a>
   <a href="{{ url_for('index.ban_user', user_code=p.user_code, name=p.name) }}">{{ tr('封禁管理') }}</a>

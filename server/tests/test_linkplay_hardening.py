@@ -497,6 +497,55 @@ class TestLinkPlayHardening(unittest.TestCase):
             for k, v in saved.items():
                 setattr(MainConfig, k, v)
 
+    def test_stale_token_rejected_ghost_evicted_and_admin_close_kick(self) -> None:
+        unlock_b64 = b64encode(b'\xff' * 1024).decode('utf-8')
+        host = TCPRouter({
+            'endpoint': 'create_room',
+            'data': {'name': 'HostA', 'song_unlock': unlock_b64},
+        }).handle()['data']
+        guest = TCPRouter({
+            'endpoint': 'join_room',
+            'data': {'room_code': host['room_code'], 'name': 'GuestA', 'song_unlock': unlock_b64},
+        }).handle()['data']
+        room = Store.room_code_dict[host['room_code']]
+
+        # Admin kick guest
+        kick_res = TCPRouter({
+            'endpoint': 'kick_player',
+            'data': {'room_code': host['room_code'], 'player_id': guest['player_id']},
+        }).handle()
+        self.assertEqual(kick_res['code'], 0)
+        self.assertTrue(kick_res['data']['kicked'])
+        self.assertNotIn(guest['token'], Store.link_play_data)
+
+        # New guest takes slot 1; old guest token cannot update_room even if re-tested
+        guest2 = TCPRouter({
+            'endpoint': 'join_room',
+            'data': {'room_code': host['room_code'], 'name': 'GuestB', 'song_unlock': unlock_b64},
+        }).handle()['data']
+        self.assertEqual(room.players[1].player_id, guest2['player_id'])
+
+        upd_old = TCPRouter({
+            'endpoint': 'update_room',
+            'data': {'token': guest['token'], 'rating_ptt': 999},
+        }).handle()
+        self.assertEqual(upd_old['code'], 108)
+
+        # Ghost TCP-only player (last_timestamp == 0) is evicted after PLAYER_TIMEOUT
+        room.timestamp = round(time.time() * 1000000) - 2000000
+        room.players[1].join_timestamp = round(time.time() * 1000000) - (LPConfig.PLAYER_TIMEOUT + 5000)
+        self.assertEqual(room.player_num, 1)
+        self.assertEqual(room.players[1].player_id, 0)
+
+        # Admin close_room clears room and remaining tokens
+        close_res = TCPRouter({
+            'endpoint': 'close_room',
+            'data': {'room_code': host['room_code']},
+        }).handle()
+        self.assertEqual(close_res['code'], 0)
+        self.assertNotIn(host['room_code'], Store.room_code_dict)
+        self.assertNotIn(host['token'], Store.link_play_data)
+
 
 if __name__ == '__main__':
     unittest.main()

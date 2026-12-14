@@ -194,17 +194,17 @@ class SaveUpdateScore(BaseOperation):
             for i in save.scores_data:
                 rating = 0
                 score_v2 = 0
-                if i['song_id'] in song_chart_const:
-                    defnum = song_chart_const[i['song_id']
-                                              ][i['difficulty']] / 10
-                    rating = Score.calculate_rating(defnum, i['score'], i.get('clear_type', 0))
-                    rating = max(rating, 0)
-
-                    score_v2 = Score.calculate_score_v2(
-                        defnum, i['shiny_perfect_count'], i['perfect_count'], i['near_count'], i['miss_count'])
-
                 clear_type = i.get('clear_type', 0)
                 lamp = clear_state.get(f'{i["song_id"]}{i["difficulty"]}', clear_type)
+                if i['song_id'] in song_chart_const:
+                    raw_const = song_chart_const[i['song_id']][i['difficulty']]
+                    if raw_const is not None and raw_const >= 0:
+                        defnum = raw_const / 10
+                        rating = Score.calculate_rating(defnum, i['score'], lamp)
+                        rating = max(rating, 0)
+
+                        score_v2 = Score.calculate_score_v2(
+                            defnum, i['shiny_perfect_count'], i['perfect_count'], i['near_count'], i['miss_count'])
 
                 new_scores.append((self.user.user_id, i['song_id'], i['difficulty'], i['score'], i['shiny_perfect_count'], i['perfect_count'],
                                    i['near_count'], i['miss_count'], i['health'], i['modifier'], i['time_played'], lamp, clear_type, rating, score_v2))
@@ -234,17 +234,17 @@ class SaveUpdateScore(BaseOperation):
                 for i in save.scores_data:
                     rating = 0
                     score_v2 = 0
-                    if i['song_id'] in song_chart_const:
-                        defnum = song_chart_const[i['song_id']
-                                                  ][i['difficulty']] / 10
-                        rating = Score.calculate_rating(defnum, i['score'], i.get('clear_type', 0))
-                        rating = max(rating, 0)
-
-                        score_v2 = Score.calculate_score_v2(
-                            defnum, i['shiny_perfect_count'], i['perfect_count'], i['near_count'], i['miss_count'])
-
                     clear_type = i.get('clear_type', 0)
                     lamp = clear_state.get(f'{i["song_id"]}{i["difficulty"]}', clear_type)
+                    if i['song_id'] in song_chart_const:
+                        raw_const = song_chart_const[i['song_id']][i['difficulty']]
+                        if raw_const is not None and raw_const >= 0:
+                            defnum = raw_const / 10
+                            rating = Score.calculate_rating(defnum, i['score'], lamp)
+                            rating = max(rating, 0)
+
+                            score_v2 = Score.calculate_score_v2(
+                                defnum, i['shiny_perfect_count'], i['perfect_count'], i['near_count'], i['miss_count'])
 
                     new_scores.append((user.user_id, i['song_id'], i['difficulty'], i['score'], i['shiny_perfect_count'], i['perfect_count'],
                                        i['near_count'], i['miss_count'], i['health'], i['modifier'], i['time_played'], lamp, clear_type, rating, score_v2))
@@ -327,9 +327,10 @@ class UnlockUserItem(BaseOperation):
                 f'''delete from user_item where type in ({','.join(['?'] * len(self.item_types))})''', self.item_types)
 
 
-def _delete_one_table(c, table_name, user_id):
-    c.execute(
-        f'''insert into db_deleted.{table_name} select * from {table_name} where user_id = ?''', (user_id,))
+def _delete_one_table(c, table_name, user_id, deleted_tables=None):
+    if deleted_tables is None or table_name in deleted_tables:
+        c.execute(
+            f'''insert or replace into db_deleted.{table_name} select * from {table_name} where user_id = ?''', (user_id,))
     c.execute(f'''delete from {table_name} where user_id = ?''', (user_id,))
 
 
@@ -353,8 +354,15 @@ class DeleteUserScore(BaseOperation):
         with Connect() as c:
             c.execute('''attach database ? as db_deleted''',
                       (Constant.SQLITE_DATABASE_DELETED_PATH,))
-            _delete_one_table(c, 'best_score', self.user.user_id)
-            _delete_one_table(c, 'recent30', self.user.user_id)
+            deleted_tables = {
+                r[0] for r in c.execute("select name from db_deleted.sqlite_master where type='table'").fetchall()
+            }
+            _delete_one_table(c, 'best_score', self.user.user_id, deleted_tables)
+            _delete_one_table(c, 'recent30', self.user.user_id, deleted_tables)
+            c.execute(
+                '''update user set rating_ptt=0, song_id='', difficulty=0, score=0, shiny_perfect_count=0, perfect_count=0, near_count=0, miss_count=0, health=0, clear_type=0, time_played=0, rating=0, world_rank_score=0 where user_id=?''',
+                (self.user.user_id,),
+            )
 
 
 class DeleteOneUser(BaseOperation):
@@ -363,7 +371,8 @@ class DeleteOneUser(BaseOperation):
     '''
     _name = 'delete_one_user'
 
-    TABLES = ['best_score', 'recent30', 'user_char', 'user_course', 'user_item',
+    TABLES = ['songplay_token', 'best_pass_score', 'best_score', 'recent30', 'user_char',
+              'user_char_full', 'user_course', 'user_item', 'user_mission', 'user_kvdata',
               'user_present', 'user_redeem', 'user_role', 'user_save', 'user_world', 'user']
 
     def __init__(self, user=None):
@@ -385,15 +394,27 @@ class DeleteOneUser(BaseOperation):
             self._data_save(c)
 
     def _data_save(self, c):
-        c.execute(
-            f'''insert into db_deleted.friend select * from friend where user_id_me = ? or user_id_other = ?''', (self.user.user_id, self.user.user_id))
-        c.execute(f'''delete from friend where user_id_me = ? or user_id_other = ?''',
+        deleted_tables = {
+            r[0] for r in c.execute("select name from db_deleted.sqlite_master where type='table'").fetchall()
+        }
+        main_tables = {
+            r[0] for r in c.execute("select name from sqlite_master where type='table'").fetchall()
+        }
+        if 'friend' in deleted_tables:
+            c.execute(
+                '''insert or replace into db_deleted.friend select * from friend where user_id_me = ? or user_id_other = ?''',
+                (self.user.user_id, self.user.user_id))
+        c.execute('''delete from friend where user_id_me = ? or user_id_other = ?''',
                   (self.user.user_id, self.user.user_id))
 
-        [_delete_one_table(c, x, self.user.user_id) for x in self.TABLES]
+        for x in self.TABLES:
+            if x in main_tables:
+                _delete_one_table(c, x, self.user.user_id, deleted_tables)
 
     def _clear_login(self, c):
         c.execute('''delete from login where user_id = ?''',
                   (self.user.user_id,))
         c.execute('''delete from api_login where user_id = ?''',
+                  (self.user.user_id,))
+        c.execute('''delete from songplay_token where user_id = ?''',
                   (self.user.user_id,))

@@ -88,6 +88,8 @@ class Redeem(CollectionItemMixin):
             '''delete from redeem_item where code=?''', (self.code,))
 
     def delete_all(self) -> None:
+        self.c.execute(
+            '''delete from user_redeem where code=?''', (self.code,))
         self.delete_redeem_item()
         self.delete()
 

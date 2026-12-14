@@ -1,0 +1,158 @@
+{% extends 'base.html' %}
+{% import 'web/_ui.html' as ui with context %}
+{% block title %}{{ player.name }} · {{ tr('玩家详情') }}{% endblock %}
+{% block header %}
+<h1>{{ player.name }} <small>#{{ player.user_id }}</small></h1>
+<a class="primary" href="{{ url_for('index.change_user', user_code=player.user_code, name=player.name) }}">{{ tr('编辑玩家信息') }}</a>
+{% endblock %}
+{% block content %}
+<div class="stat-grid">
+  <div class="record"><h3>Potential</h3><strong>{{ '%.3f'|format((player.rating_ptt or 0)/100) }}</strong><p class="hint">{{ tr('好友码') }}: {{ player.user_code }}</p></div>
+  <div class="record"><h3>{{ tr('体力') }} / Memories</h3><strong>{{ player.stamina }} / {{ player.ticket }}</strong><p class="hint">Beyond Boost: {{ player.beyond_boost_gauge }}</p></div>
+  <div class="record"><h3>{{ tr('账号状态') }}</h3>
+    <strong>
+      {% if player.ban_info.permanent %}{{ tr('永久封禁') }}
+      {% elif player.ban_info.temp_active %}{{ tr('临时封禁') }}
+      {% else %}{{ tr('正常') }}{% endif %}
+    </strong>
+    <p class="hint">
+      {% if player.ban_info.temp_active %}{{ tr('到期时间') }}: {{ player.ban_info.temp_expire_str }}{% endif %}
+      {% if player.is_hide_rating %}{{ tr('隐藏PTT') }} · {% endif %}
+      {% if not player.is_profile_public %}{{ tr('私密档案') }} · {% endif %}
+      {% if player.hide_global_rank %}{{ tr('隐藏世界排名') }}{% endif %}
+    </p>
+  </div>
+  <div class="record"><h3>{{ tr('任务 / 段位') }}</h3><strong>{{ player.mission_stats.claimed }}/{{ player.mission_stats.total }}</strong><p class="hint">{{ tr('段位记录') }}: {{ player.courses|length }}</p></div>
+</div>
+
+<div class="record">
+  <h3>{{ tr('快捷操作') }}</h3>
+  <p>{{ tr('注册于') }}: {{ player.join_date }} · {{ tr('最近游玩') }}: {{ player.time_played }}
+  {% if player.save_info %} · {{ tr('云存档') }}: {{ player.save_info.created_at }} ({{ player.save_info.device_name }}){% endif %}</p>
+  <div class="card-actions">
+    <a href="{{ url_for('index.user_items', user_code=player.user_code, name=player.name) }}">{{ tr('道具与搭档') }}</a>
+    <a href="{{ url_for('index.play_log', user_code=player.user_code) }}">{{ tr('游玩记录') }}</a>
+    <a href="{{ url_for('index.edit_userpwd', user_code=player.user_code, name=player.name) }}">{{ tr('修改密码') }}</a>
+    <a href="{{ url_for('index.ban_user', user_code=player.user_code, name=player.name) }}">{{ tr('封禁管理') }}</a>
+  </div>
+  <div class="panels" style="margin-top:12px">
+    <form method="post" action="{{ url_for('index.player_kick_sessions', user_id=player.user_id) }}">
+      <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+      <button type="submit">{{ tr('踢出全部会话') }} ({{ player.sessions|length }})</button>
+    </form>
+    {% if player.ban_info.temp_active %}
+    <form method="post" action="{{ url_for('index.player_unban_temp', user_id=player.user_id) }}">
+      <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+      <button type="submit">{{ tr('解除临时封禁') }}</button>
+    </form>
+    {% endif %}
+    {% if player.world_locked %}
+    <form method="post" action="{{ url_for('index.player_unlock_world', user_id=player.user_id) }}">
+      <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+      <button type="submit">{{ tr('解除世界模式锁定') }} ({{ player.world_locked_until }})</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<h2>{{ tr('活跃会话') }} ({{ player.sessions|length }})</h2>
+<div class="record">
+  {% if player.sessions %}
+  <table>
+    <thead><tr><th>IP</th><th>{{ tr('设备') }}</th><th>{{ tr('登录时间') }}</th></tr></thead>
+    <tbody>
+      {% for s in player.sessions %}
+      <tr><td><code>{{ s.ip }}</code></td><td><code>{{ s.device }}</code></td><td>{{ s.time }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">{{ tr('暂无活跃会话。') }}</p>{% endif %}
+</div>
+
+<h2>{{ tr('好友列表') }} ({{ player.friends|length }})</h2>
+<div class="record">
+  {% if player.friends %}
+  <table>
+    <thead><tr><th>{{ tr('玩家名') }}</th><th>{{ tr('好友码') }}</th><th>Potential</th><th>{{ tr('互关') }}</th><th>{{ tr('操作') }}</th></tr></thead>
+    <tbody>
+      {% for f in player.friends %}
+      <tr>
+        <td><a href="{{ url_for('index.player_detail', user_id=f.user_id) }}">{{ f.name }}</a></td>
+        <td><code>{{ f.user_code }}</code></td>
+        <td>{{ '%.3f'|format((f.rating_ptt or 0)/100) }}</td>
+        <td>{{ tr('是') if f.is_mutual else tr('否') }}</td>
+        <td>
+          <form method="post" action="{{ url_for('index.player_remove_friend', user_id=player.user_id) }}" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+            <input type="hidden" name="target_user_id" value="{{ f.user_id }}">
+            <button type="submit">{{ tr('移除') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">{{ tr('暂无好友。') }}</p>{% endif %}
+  <form method="post" action="{{ url_for('index.player_add_friend', user_id=player.user_id) }}" class="panel" style="margin-top:12px">
+    <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+    <div class="pair">
+      <label>{{ tr('目标好友码或用户名') }}<input name="target" required></label>
+      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="mutual" value="1" checked> {{ tr('双向加好友（Link Play 邀请需互关）') }}</label>
+    </div>
+    <button type="submit">{{ tr('添加好友') }}</button>
+  </form>
+</div>
+
+<h2>{{ tr('待领取邮箱礼物') }} ({{ player.presents|length }})</h2>
+<div class="record">
+  {% if player.presents %}
+  <table>
+    <thead><tr><th>{{ tr('奖励编号') }}</th><th>{{ tr('奖励说明') }}</th><th>{{ tr('过期时间') }}</th><th>{{ tr('操作') }}</th></tr></thead>
+    <tbody>
+      {% for pr in player.presents %}
+      <tr>
+        <td><code>{{ pr.present_id }}</code></td>
+        <td>{{ pr.description }}</td>
+        <td>{{ pr.expire }}</td>
+        <td>
+          <form method="post" action="{{ url_for('index.player_revoke_present', user_id=player.user_id) }}" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+            <input type="hidden" name="present_id" value="{{ pr.present_id }}">
+            <button type="submit">{{ tr('撤回') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">{{ tr('邮箱暂无待领取礼物。') }}</p>{% endif %}
+</div>
+
+<h2>{{ tr('世界模式进度') }} ({{ player.worlds|length }})</h2>
+<div class="record">
+  {% if player.worlds %}
+  <table>
+    <thead><tr><th>Map ID</th><th>Step</th><th>Capture</th><th>{{ tr('锁定') }}</th></tr></thead>
+    <tbody>
+      {% for w in player.worlds %}
+      <tr><td><code>{{ w.map_id }}</code></td><td>{{ w.curr_position }}</td><td>{{ w.curr_capture }}</td><td>{{ tr('是') if w.is_locked else tr('否') }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">{{ tr('暂无世界模式进度。') }}</p>{% endif %}
+</div>
+
+<h2>{{ tr('拥有搭档') }} ({{ player['chars']|length }}) / {{ tr('拥有道具') }} ({{ player['items']|length }})</h2>
+<div class="record">
+  {% if player.chars %}
+  <table>
+    <thead><tr><th>{{ tr('角色编号') }}</th><th>{{ tr('名称') }}</th><th>Lv</th><th>{{ tr('觉醒状态') }}</th></tr></thead>
+    <tbody>
+      {% for ch in player.chars[:30] %}
+      <tr><td>{{ ch.character_id }}</td><td>{{ ch.name }}</td><td>{{ ch.level }}</td><td>{{ tr('已觉醒') if ch.is_uncapped else tr('未觉醒') }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

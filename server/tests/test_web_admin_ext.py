@@ -297,6 +297,106 @@ class WebAdminExtTests(unittest.TestCase):
         )
         self.assertIn("已重算全部", r_all_ptt.get_data(as_text=True))
 
+    def test_player_detail_playlog_linkplay_unban_editsong_and_char_clamp(self) -> None:
+        csrf = self._get_csrf()
+
+        # 1. Player detail + friend add/remove + clear world lock
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute(
+                "UPDATE user SET ban_flag = '1:9999999999999', world_mode_locked_end_ts = 9999999999999 WHERE user_id = ?",
+                (self.p1["user_id"],),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO character (character_id, name, max_level, is_uncapped) VALUES (99, 'NoAwaken', 20, 0)"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO chart (song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr) "
+                "VALUES ('test_song', 'Old Name', 10, 40, 80, -1, -1)"
+            )
+            conn.commit()
+
+        r_detail = self.client.get(f"/web/player/{self.p1['user_id']}")
+        self.assertEqual(r_detail.status_code, 200)
+        self.assertIn("AdminTestOne", r_detail.get_data(as_text=True))
+
+        r_fadd = self.client.post(
+            f"/web/player/{self.p1['user_id']}/friend/add",
+            data={"csrf_token": csrf, "target": self.p2["user_code"], "mutual": "1"},
+            follow_redirects=True,
+        )
+        self.assertIn("添加好友成功", r_fadd.get_data(as_text=True))
+
+        r_frem = self.client.post(
+            f"/web/player/{self.p1['user_id']}/friend/remove",
+            data={"csrf_token": csrf, "target_user_id": str(self.p2["user_id"])},
+            follow_redirects=True,
+        )
+        self.assertIn("已移除好友", r_frem.get_data(as_text=True))
+
+        r_wunlock = self.client.post(
+            f"/web/player/{self.p1['user_id']}/unlock-world",
+            data={"csrf_token": csrf},
+            follow_redirects=True,
+        )
+        self.assertIn("已解除世界模式锁定", r_wunlock.get_data(as_text=True))
+
+        # 2. Unban temp ban_flag
+        r_unban = self.client.post(
+            "/web/banuser/unban",
+            data={"csrf_token": csrf, "name": "AdminTestOne", "user_code": ""},
+            follow_redirects=True,
+        )
+        self.assertIn("已清除临时封禁标记", r_unban.get_data(as_text=True))
+
+        # 3. Play log & Link Play monitor & updateusersave without save (no 500)
+        r_log = self.client.get(f"/web/playlog?user_code={self.p1['user_code']}")
+        self.assertEqual(r_log.status_code, 200)
+
+        r_lp = self.client.get("/web/linkplay")
+        self.assertEqual(r_lp.status_code, 200)
+
+        with patch("core.operation.Connect", side_effect=lambda: Connect(str(self.game_db))):
+            r_save = self.client.post(
+                "/web/updateusersave",
+                data={"csrf_token": csrf, "name": "AdminTestOne", "user_code": ""},
+                follow_redirects=True,
+            )
+        self.assertEqual(r_save.status_code, 200)
+        self.assertIn("暂无云存档", r_save.get_data(as_text=True))
+
+        # 4. Edit existing song in place
+        r_esong = self.client.post(
+            "/web/changesong/editsong",
+            data={"csrf_token": csrf, "sid": "test_song", "name_en": "New Name", "rating_ftr": "9.5"},
+            follow_redirects=True,
+        )
+        self.assertIn("歌曲修改成功", r_esong.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            row = conn.execute("SELECT name, rating_ftr FROM chart WHERE song_id = 'test_song'").fetchone()
+            self.assertEqual(row, ("New Name", 95))
+
+        # 5. Partner level clamping for non-awakening partner (max_level=20)
+        r_char = self.client.post(
+            "/web/useritems/chars",
+            data={
+                "csrf_token": csrf,
+                "action": "single",
+                "name": "AdminTestOne",
+                "user_code": "",
+                "character_id": "99",
+                "char_level": "30",
+                "is_uncapped": "1",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("已更新搭档", r_char.get_data(as_text=True))
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            row = conn.execute(
+                "SELECT level, is_uncapped FROM user_char WHERE user_id = ? AND character_id = 99",
+                (self.p1["user_id"],),
+            ).fetchone()
+            self.assertEqual(row, (20, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

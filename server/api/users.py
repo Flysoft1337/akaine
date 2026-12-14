@@ -77,7 +77,8 @@ def users_user_get(user, user_id):
 
     with Connect() as c:
         u = UserInfo(c, user_id)
-        return success_return(u.to_dict())
+        app_ver = request.headers.get('AppVersion') or ('7.3.1' if Config.CLIENT_7_3_ENABLED else None)
+        return success_return(u.to_dict(app_version=app_ver))
 
 
 @bp.route('/<int:user_id>', methods=['PUT'])
@@ -87,6 +88,8 @@ def users_user_get(user, user_id):
 def users_user_put(data, user, user_id):
     '''修改一个用户'''
     with Connect() as c:
+        if c.execute('''select 1 from user where user_id = ?''', (user_id,)).fetchone() is None:
+            raise NoData(f'The user `{user_id}` does not exist.', api_error_code=-110)
         u = UserChanger(c, user_id)
         r = {}
         r['user_id'] = user_id
@@ -112,6 +115,11 @@ def users_user_put(data, user, user_id):
             u.ticket = data['ticket']
             r['ticket'] = u.ticket
         u.update_columns(d=r)
+        if 'password' in data:
+            c.execute('''delete from login where user_id = ?''', (user_id,))
+            c.execute('''delete from api_login where user_id = ?''', (user_id,))
+            c.execute('''delete from songplay_token where user_id = ?''', (user_id,))
+        r.pop('password', None)
         return success_return(r)
 
 
@@ -227,6 +235,8 @@ def users_user_role_get(user, user_id):
 def users_user_rating_get(data, user, user_id):
     '''查询用户历史rating，`duration`是相对于今天的天数'''
     # 查别人需要select权限
+    if user_id <= 0:
+        return error_return(InputError(api_error_code=-110))
     if user_id != user.user_id and not user.role.has_power('select'):
         return error_return(NoAccess('No permission', api_error_code=-1), 403)
 
@@ -239,9 +249,15 @@ def users_user_rating_get(data, user, user_id):
         sql += ''' and time between ? and ?'''
         sql_data += [start_timestamp, end_timestamp]
     elif duration is not None:
+        try:
+            duration_days = int(duration)
+        except (TypeError, ValueError):
+            raise InputError('Duration must be int', api_error_code=-100)
+        if duration_days <= 0:
+            raise InputError('Duration must be positive', api_error_code=-100)
         sql += ''' and time between ? and ?'''
         t = get_today_timestamp()
-        sql_data += [t - duration * 24 * 3600, t]
+        sql_data += [t - duration_days * 24 * 3600, t]
 
     with Connect(Config.SQLITE_LOG_DATABASE_PATH) as c:
         c.execute(sql, sql_data)

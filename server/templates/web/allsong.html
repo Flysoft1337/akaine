@@ -8,7 +8,7 @@
 <article class="record">
 <h3>{{ p.name_en or p.song_id }}</h3><small>{{ tr('歌曲编号') }} {{ p.song_id }}</small>
 <div class="ratings">{% for key in ['pst','prs','ftr','byn','etr'] %}
-{% set rating = p['rating_' ~ key] %}{% if rating %}<span>{{ ui.levels[loop.index0] }} {{ rating }}</span>{% endif %}
+{% set rating = p['rating_' ~ key] %}{% if rating %}<span class="diff-{{ loop.index0 }}">{{ ui.levels[loop.index0] }} {{ rating }}</span>{% endif %}
 {% endfor %}</div></article>
 {% else %}{% if not get_flashed_messages() %}<p class="hint">{{ tr('暂无记录。') }}</p>{% endif %}{% endfor %}
 </div>

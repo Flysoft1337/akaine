@@ -7,7 +7,7 @@
   <div class="record"><h3>{{ tr('玩家总数') }}</h3><strong>{{ status.counts.users }}</strong><p class="hint">{{ tr('已封禁') }}: {{ status.counts.banned }}</p></div>
   <div class="record"><h3>{{ tr('最佳成绩') }}</h3><strong>{{ status.counts.best_scores }}</strong><p class="hint">Recent30: {{ status.counts.recent_scores }}</p></div>
   <div class="record"><h3>{{ tr('曲库 / 搭档') }}</h3><strong>{{ status.counts.charts }} / {{ status.counts.characters }}</strong><p class="hint">API Keys: {{ status.counts.api_keys }}</p></div>
-  <div class="record"><h3>{{ tr('在线会话 / Link Play') }}</h3><strong>{{ status.counts.sessions }}</strong><p class="hint">Link Play: {{ status.linkplay_status }}</p></div>
+  <div class="record"><h3>{{ tr('在线会话 / Link Play') }}</h3><strong>{{ status.counts.sessions }}</strong><p class="hint">Link Play: {{ status.linkplay_status }} ({{ status.linkplay_rooms }} rooms) · <a href="{{ url_for('index.linkplay_monitor') }}">{{ tr('房间监控') }}</a></p></div>
   <div class="record"><h3>{{ tr('磁盘可用空间') }}</h3><strong>{{ status.disk.free_gb }} GB</strong><p class="hint">{{ tr('总计') }} {{ status.disk.total_gb }} GB ({{ status.disk.used_pct }}%)</p></div>
 </div>
 
@@ -63,6 +63,51 @@
     <tbody>
       {% for b in status.backups %}
       <tr><td><code>{{ b.name }}</code></td><td><code>{{ b.dir }}</code></td><td>{{ b.size_kb }} KB</td><td>{{ b.mtime }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<h2>{{ tr('当前活跃登录会话') }} ({{ status.sessions|length }})</h2>
+<div class="record">
+  {% if status.sessions %}
+  <table>
+    <thead><tr><th>{{ tr('玩家名') }}</th><th>{{ tr('好友码') }}</th><th>IP</th><th>{{ tr('设备') }}</th><th>{{ tr('登录时间') }}</th><th>{{ tr('操作') }}</th></tr></thead>
+    <tbody>
+      {% for s in status.sessions %}
+      <tr>
+        <td><a href="{{ url_for('index.player_detail', user_id=s.user_id) }}">{{ s.name }}</a></td>
+        <td><code>{{ s.user_code }}</code></td>
+        <td><code>{{ s.login_ip }}</code></td>
+        <td><code>{{ s.login_device }}</code></td>
+        <td>{{ s.login_time }}</td>
+        <td>
+          <form method="post" action="{{ url_for('index.status_kick_session') }}" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+            <input type="hidden" name="user_id" value="{{ s.user_id }}">
+            <button type="submit">{{ tr('踢下线') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="{{ url_for('index.status_kick_all_sessions') }}" data-confirm="{{ tr('确认强制踢出全服所有在线会话？') }}" style="margin-top:12px">
+    <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+    <button type="submit">{{ tr('强制全部下线') }}</button>
+  </form>
+  {% else %}<p class="hint">{{ tr('暂无活跃会话。') }}</p>{% endif %}
+</div>
+
+{% if status.runtime_config %}
+<h2>{{ tr('当前运行配置（只读摘要）') }}</h2>
+<div class="record">
+  <table>
+    <thead><tr><th>Key</th><th>Value</th></tr></thead>
+    <tbody>
+      {% for k, v in status.runtime_config %}
+      <tr><td><code>{{ k }}</code></td><td><code>{{ v }}</code></td></tr>
       {% endfor %}
     </tbody>
   </table>

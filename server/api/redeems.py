@@ -31,7 +31,7 @@ def redeems_get(data, user):
 
 
 @bp.route('', methods=['POST'])
-@role_required(request, ['insert'])
+@role_required(request, ['change'])
 @request_json_handle(request, required_keys=['code', 'type'], optional_keys=['items'])
 @api_try
 def redeems_post(data, user):
@@ -57,7 +57,7 @@ def redeems_redeem_get(user, code: str):
 
 
 @bp.route('/<string:code>', methods=['DELETE'])
-@role_required(request, ['delete'])
+@role_required(request, ['change'])
 @api_try
 def redeems_redeem_delete(user, code: str):
     '''删除redeem，会连带删除redeem_item'''

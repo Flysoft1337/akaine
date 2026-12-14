@@ -15,6 +15,7 @@ from typing import Optional
 
 from core.config_manager import Config
 from core.constant import Constant
+from core.password_hash import hash_password as hash_user_password
 
 GRANTABLE_ITEM_TYPES = frozenset({
     "core",
@@ -56,6 +57,67 @@ def _existing_tables(c) -> set[str]:
         str(row[0])
         for row in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     }
+
+
+def _format_ts(raw_ts, ms: bool = True) -> str:
+    if raw_ts is None:
+        return "—"
+    try:
+        ts = int(raw_ts)
+    except (TypeError, ValueError):
+        return "—"
+    if ts <= 0:
+        return "—"
+    if ms and ts > 10**11:
+        ts //= 1000
+    try:
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+    except (OSError, ValueError):
+        return "—"
+
+
+def parse_ban_status(password: Optional[str], ban_flag: Optional[str]) -> dict:
+    permanent = password == ""
+    temp_active = False
+    temp_expire_ts = 0
+    temp_days = 0
+    if isinstance(ban_flag, str) and ":" in ban_flag:
+        parts = ban_flag.split(":", 1)
+        try:
+            temp_days = int(parts[0])
+            temp_expire_ts = int(parts[1])
+            now_ms = int(time.time() * 1000)
+            if temp_expire_ts > now_ms:
+                temp_active = True
+        except (TypeError, ValueError):
+            pass
+    return {
+        "is_banned": permanent or temp_active,
+        "permanent": permanent,
+        "temp_active": temp_active,
+        "temp_expire_ts": temp_expire_ts,
+        "temp_expire_str": _format_ts(temp_expire_ts, ms=True) if temp_active else "",
+        "temp_days": temp_days,
+    }
+
+
+def unban_user(c, user_id: int, new_password: Optional[str] = None) -> str:
+    uid = int(user_id)
+    row = c.execute("SELECT password, ban_flag FROM user WHERE user_id = ?", (uid,)).fetchone()
+    if not row:
+        raise ValueError("玩家不存在")
+    status = parse_ban_status(row[0], row[1])
+    if status["permanent"] and not new_password:
+        raise ValueError("该玩家为清空密码的永久封禁，解除需填写新密码。")
+    if new_password:
+        c.execute(
+            "UPDATE user SET password = ?, ban_flag = NULL WHERE user_id = ?",
+            (hash_user_password(new_password), uid),
+        )
+        kick_user_sessions(c, uid)
+        return "已重置密码并解除封禁。"
+    c.execute("UPDATE user SET ban_flag = NULL WHERE user_id = ?", (uid,))
+    return "已清除临时封禁标记。"
 
 
 def compute_current_stamina(max_stamina_ts: Optional[int], raw_stamina: Optional[int]) -> int:
@@ -110,6 +172,13 @@ def grant_user_item(c, user_id: int, item_type: str, item_id: str, amount: int, 
     clean_id = item_id.strip()
     if not clean_id:
         raise ValueError("物品编号不能为空。")
+    if item_type != "fragment":
+        exists = c.execute(
+            "SELECT 1 FROM item WHERE item_id = ? AND type = ?",
+            (clean_id, item_type),
+        ).fetchone()
+        if not exists:
+            raise ValueError("物品编号不存在。")
 
     row = c.execute(
         "SELECT amount FROM user_item WHERE user_id = ? AND item_id = ? AND type = ?",
@@ -229,17 +298,31 @@ def set_single_user_character(
         cur_ov = int(existing[3]) if existing else 0
         cur_flag = int(existing[4]) if existing else 0
 
-        new_lvl = max(1, min(30, int(level))) if level is not None else cur_lvl
+        new_lvl = max(1, min(default_max, int(level))) if level is not None else min(cur_lvl, default_max)
         new_exp = float(Constant.LEVEL_STEPS.get(new_lvl, cur_exp)) if level is not None else cur_exp
-        new_uncap = int(is_uncapped) if is_uncapped is not None else cur_uncap
-        if new_lvl > 20 and new_uncap == 0 and is_uncapped is None:
-            new_uncap = 1
+        if default_uncap == 0:
+            new_uncap = 0
+        else:
+            new_uncap = int(is_uncapped) if is_uncapped is not None else cur_uncap
+            if new_lvl > 20 and new_uncap == 0 and is_uncapped is None:
+                new_uncap = 1
+        new_ov = cur_ov if new_uncap else 0
 
         c.execute(
             f"INSERT OR REPLACE INTO {tbl}(user_id, character_id, level, exp, is_uncapped, is_uncapped_override, skill_flag) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (uid, cid, new_lvl, new_exp, new_uncap, cur_ov, cur_flag),
+            (uid, cid, new_lvl, new_exp, new_uncap, new_ov, cur_flag),
         )
+
+    equipped = c.execute("SELECT character_id FROM user WHERE user_id = ?", (uid,)).fetchone()
+    if equipped and int(equipped[0] or -1) == cid:
+        if default_uncap == 0 or (is_uncapped == 0):
+            c.execute(
+                "UPDATE user SET is_char_uncapped = 0, is_char_uncapped_override = 0 WHERE user_id = ?",
+                (uid,),
+            )
+        elif is_uncapped == 1 or (level is not None and int(level) > 20 and default_uncap):
+            c.execute("UPDATE user SET is_char_uncapped = 1 WHERE user_id = ?", (uid,))
     return True
 
 
@@ -416,30 +499,74 @@ def export_db_gzip_bytes(db_path: Path) -> tuple[bytes, str]:
     return data, filename
 
 
-def _check_linkplay_status() -> str:
-    port = int(getattr(Config, "LINKPLAY_TCP_PORT", 10901) or 0)
-    if port <= 0:
-        return "disabled"
+def _check_linkplay_status() -> tuple[str, int]:
+    host = str(getattr(Config, "LINKPLAY_HOST", "") or "").strip()
+    port = int(getattr(Config, "LINKPLAY_TCP_PORT", 0) or 0)
+    if not host or port <= 0:
+        return "disabled", 0
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.4):
-            return "online"
-    except OSError:
-        return "offline"
+        from core.linkplay import RemoteMultiPlayer
+        data = RemoteMultiPlayer().get_rooms(offset=0, limit=50)
+        rooms = data.get("rooms", []) if isinstance(data, dict) else []
+        return "online", len(rooms)
+    except Exception:
+        return "offline", 0
+
+
+def _collect_safe_runtime_config() -> list[tuple[str, str]]:
+    keys = (
+        "ALLOW_APPVERSION",
+        "CLIENT_7_3_ENABLED",
+        "CHARACTER_FULL_UNLOCK",
+        "SAVE_FULL_UNLOCK",
+        "WORLD_SONG_FULL_UNLOCK",
+        "WORLD_SCENERY_FULL_UNLOCK",
+        "DYNAMIC_PACKS_ENABLED",
+        "DYNAMIC_PACKS_FULL_CATALOG",
+        "LOGIN_DEVICE_NUMBER_LIMIT",
+        "DOWNLOAD_TIMES_LIMIT",
+        "IS_APRILFOOLS",
+        "BUNDLE_DOWNLOAD_LINK_PREFIX_APP_OVERRIDES",
+        "DOWNLOAD_LINK_PREFIX_7_3_1",
+        "LINKPLAY_DISPLAY_HOST",
+    )
+    items = []
+    for k in keys:
+        if hasattr(Config, k):
+            items.append((k, repr(getattr(Config, k))))
+    return items
 
 
 def collect_system_status(c) -> dict:
     tables = _existing_tables(c)
     user_count = int(c.execute("SELECT COUNT(*) FROM user").fetchone()[0]) if "user" in tables else 0
-    banned_count = (
-        int(c.execute("SELECT COUNT(*) FROM user WHERE COALESCE(password, '') = ''").fetchone()[0])
-        if "user" in tables
-        else 0
-    )
+    banned_count = 0
+    if "user" in tables:
+        for pwd, bflag in c.execute("SELECT password, ban_flag FROM user").fetchall():
+            if parse_ban_status(pwd, bflag)["is_banned"]:
+                banned_count += 1
     score_count = int(c.execute("SELECT COUNT(*) FROM best_score").fetchone()[0]) if "best_score" in tables else 0
     recent_count = int(c.execute("SELECT COUNT(*) FROM recent30").fetchone()[0]) if "recent30" in tables else 0
     chart_count = int(c.execute("SELECT COUNT(*) FROM chart").fetchone()[0]) if "chart" in tables else 0
     char_count = int(c.execute("SELECT COUNT(*) FROM character").fetchone()[0]) if "character" in tables else 0
     session_count = int(c.execute("SELECT COUNT(*) FROM login").fetchone()[0]) if "login" in tables else 0
+
+    sessions = []
+    if "login" in tables and "user" in tables:
+        srows = c.execute(
+            "SELECT l.user_id, u.name, u.user_code, l.login_ip, l.login_device, l.login_time "
+            "FROM login l LEFT JOIN user u ON u.user_id = l.user_id "
+            "ORDER BY l.login_time DESC LIMIT 50"
+        ).fetchall()
+        for r in srows:
+            sessions.append({
+                "user_id": r[0],
+                "name": r[1] or f"#{r[0]}",
+                "user_code": r[2] or "",
+                "login_ip": r[3] or "—",
+                "login_device": r[4] or "—",
+                "login_time": _format_ts(r[5], ms=True),
+            })
 
     game_db = Path(Constant.SQLITE_DATABASE_PATH).resolve()
     log_db = Path(Constant.SQLITE_LOG_DATABASE_PATH).resolve()
@@ -470,6 +597,7 @@ def collect_system_status(c) -> dict:
                     "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
                 })
 
+    linkplay_status, linkplay_rooms = _check_linkplay_status()
     return {
         "counts": {
             "users": user_count,
@@ -487,7 +615,291 @@ def collect_system_status(c) -> dict:
             "free_gb": round(disk.free / (1024 ** 3), 2),
             "used_pct": round((disk.used / disk.total) * 100, 1) if disk.total else 0.0,
         },
-        "linkplay_status": _check_linkplay_status(),
+        "linkplay_status": linkplay_status,
+        "linkplay_rooms": linkplay_rooms,
+        "sessions": sessions,
+        "runtime_config": _collect_safe_runtime_config(),
         "backups": backups[:15],
         "bot_db_exists": bot_db.is_file(),
     }
+
+
+def get_player_detail(c, user_id: int) -> Optional[dict]:
+    uid = int(user_id)
+    row = c.execute("SELECT * FROM user WHERE user_id = ?", (uid,)).fetchone()
+    if not row:
+        return None
+    cols = {r[1]: idx for idx, r in enumerate(c.execute("PRAGMA table_info(user)").fetchall())}
+
+    def col(name, default=None):
+        idx = cols.get(name)
+        return row[idx] if idx is not None else default
+
+    tables = _existing_tables(c)
+    ban_info = parse_ban_status(col("password"), col("ban_flag"))
+    hide_global_rank = False
+    if "user_kvdata" in tables:
+        kv = c.execute(
+            "SELECT value FROM user_kvdata WHERE user_id = ? AND class = 'user' AND key = 'hide_global_rank' LIMIT 1",
+            (uid,),
+        ).fetchone()
+        if kv and str(kv[0]).strip().lower() in ("1", "true", "yes"):
+            hide_global_rank = True
+
+    sessions = []
+    if "login" in tables:
+        for r in c.execute(
+            "SELECT login_ip, login_device, login_time FROM login WHERE user_id = ? ORDER BY login_time DESC",
+            (uid,),
+        ).fetchall():
+            sessions.append({"ip": r[0] or "—", "device": r[1] or "—", "time": _format_ts(r[2], ms=True)})
+
+    friends = []
+    if "friend" in tables:
+        frows = c.execute(
+            "SELECT f.user_id_other, u.name, u.user_code, u.rating_ptt, "
+            "EXISTS(SELECT 1 FROM friend f2 WHERE f2.user_id_me = f.user_id_other AND f2.user_id_other = f.user_id_me) AS is_mutual "
+            "FROM friend f LEFT JOIN user u ON u.user_id = f.user_id_other WHERE f.user_id_me = ? ORDER BY f.user_id_other",
+            (uid,),
+        ).fetchall()
+        for r in frows:
+            friends.append({
+                "user_id": r[0],
+                "name": r[1] or f"#{r[0]}",
+                "user_code": r[2] or "",
+                "rating_ptt": r[3],
+                "is_mutual": bool(r[4]),
+            })
+
+    presents = []
+    if "user_present" in tables and "present" in tables:
+        for r in c.execute(
+            "SELECT up.present_id, p.description, p.expire_ts FROM user_present up "
+            "LEFT JOIN present p ON p.present_id = up.present_id WHERE up.user_id = ? ORDER BY up.present_id",
+            (uid,),
+        ).fetchall():
+            presents.append({
+                "present_id": r[0],
+                "description": r[1] or "",
+                "expire": _format_ts(r[2], ms=True),
+            })
+
+    worlds = []
+    if "user_world" in tables:
+        for r in c.execute(
+            "SELECT map_id, curr_position, curr_capture, is_locked FROM user_world WHERE user_id = ? ORDER BY map_id",
+            (uid,),
+        ).fetchall():
+            worlds.append({
+                "map_id": r[0],
+                "curr_position": r[1] or 0,
+                "curr_capture": round(float(r[2] or 0), 2),
+                "is_locked": bool(r[3]),
+            })
+
+    courses = []
+    if "user_course" in tables:
+        for r in c.execute(
+            "SELECT course_id, high_score, best_clear_type FROM user_course WHERE user_id = ? ORDER BY course_id",
+            (uid,),
+        ).fetchall():
+            courses.append({"course_id": r[0], "high_score": r[1] or 0, "clear_type": r[2] or 0})
+
+    mission_stats = {"cleared": 0, "claimed": 0, "total": 0}
+    if "user_mission" in tables:
+        for st, cnt in c.execute(
+            "SELECT status, COUNT(*) FROM user_mission WHERE user_id = ? GROUP BY status",
+            (uid,),
+        ).fetchall():
+            mission_stats["total"] += int(cnt)
+            if st == 2:
+                mission_stats["cleared"] = int(cnt)
+            elif st == 4:
+                mission_stats["claimed"] = int(cnt)
+
+    save_info = None
+    if "user_save" in tables:
+        sr = c.execute(
+            "SELECT createdAt, installid_data, devicemodelname_data FROM user_save WHERE user_id = ?",
+            (uid,),
+        ).fetchone()
+        if sr:
+            save_info = {
+                "created_at": _format_ts(sr[0], ms=True),
+                "device_id": sr[1] or "—",
+                "device_name": sr[2] or "—",
+            }
+
+    items = []
+    if "user_item" in tables:
+        for r in c.execute(
+            "SELECT type, item_id, amount FROM user_item WHERE user_id = ? ORDER BY type, item_id",
+            (uid,),
+        ).fetchall():
+            items.append({"type": r[0], "item_id": r[1], "amount": r[2]})
+
+    chars = []
+    char_tbl = "user_char_full" if Config.CHARACTER_FULL_UNLOCK and "user_char_full" in tables else "user_char"
+    if char_tbl in tables and "character" in tables:
+        for r in c.execute(
+            f"SELECT uc.character_id, ch.name, uc.level, uc.is_uncapped, uc.is_uncapped_override "
+            f"FROM {char_tbl} uc LEFT JOIN character ch ON ch.character_id = uc.character_id "
+            "WHERE uc.user_id = ? ORDER BY uc.character_id",
+            (uid,),
+        ).fetchall():
+            chars.append({
+                "character_id": r[0],
+                "name": r[1] or f"#{r[0]}",
+                "level": r[2],
+                "is_uncapped": bool(r[3]),
+                "is_uncapped_override": bool(r[4]),
+            })
+
+    world_lock_ts = int(col("world_mode_locked_end_ts", 0) or 0)
+    now_ms = int(time.time() * 1000)
+    return {
+        "user_id": uid,
+        "name": col("name"),
+        "user_code": col("user_code"),
+        "rating_ptt": col("rating_ptt"),
+        "ticket": col("ticket"),
+        "character_id": col("character_id"),
+        "stamina": compute_current_stamina(col("max_stamina_ts", 0), col("stamina", 12)),
+        "join_date": _format_ts(col("join_date"), ms=True),
+        "time_played": _format_ts(col("time_played"), ms=True),
+        "is_hide_rating": bool(col("is_hide_rating", 0)),
+        "is_profile_public": bool(col("is_profile_public", 1)) if col("is_profile_public", 1) is not None else True,
+        "hide_global_rank": hide_global_rank,
+        "ban_info": ban_info,
+        "world_locked": world_lock_ts > now_ms,
+        "world_locked_until": _format_ts(world_lock_ts, ms=True) if world_lock_ts > now_ms else "",
+        "beyond_boost_gauge": col("beyond_boost_gauge", 0),
+        "save_info": save_info,
+        "sessions": sessions,
+        "friends": friends,
+        "presents": presents,
+        "worlds": worlds,
+        "courses": courses,
+        "mission_stats": mission_stats,
+        "items": items,
+        "chars": chars,
+    }
+
+
+def add_friend_pair(c, user_id: int, target_user_id: int, mutual: bool = False) -> None:
+    uid = int(user_id)
+    tid = int(target_user_id)
+    if uid == tid:
+        raise ValueError("不能将自己添加为好友。")
+    if not c.execute("SELECT 1 FROM user WHERE user_id = ?", (tid,)).fetchone():
+        raise ValueError("目标玩家不存在。")
+    c.execute("INSERT OR IGNORE INTO friend(user_id_me, user_id_other) VALUES (?, ?)", (uid, tid))
+    if mutual:
+        c.execute("INSERT OR IGNORE INTO friend(user_id_me, user_id_other) VALUES (?, ?)", (tid, uid))
+
+
+def remove_friend_link(c, user_id: int, target_user_id: int, mutual: bool = False) -> None:
+    uid = int(user_id)
+    tid = int(target_user_id)
+    c.execute("DELETE FROM friend WHERE user_id_me = ? AND user_id_other = ?", (uid, tid))
+    if mutual:
+        c.execute("DELETE FROM friend WHERE user_id_me = ? AND user_id_other = ?", (tid, uid))
+
+
+def revoke_user_present(c, user_id: int, present_id: str) -> bool:
+    cur = c.execute(
+        "DELETE FROM user_present WHERE user_id = ? AND present_id = ?",
+        (int(user_id), str(present_id).strip()),
+    )
+    return int(cur.rowcount or 0) > 0
+
+
+def clear_world_lock(c, user_id: int) -> None:
+    cols = {r[1] for r in c.execute("PRAGMA table_info(user)").fetchall()}
+    if "world_mode_locked_end_ts" in cols:
+        c.execute("UPDATE user SET world_mode_locked_end_ts = 0 WHERE user_id = ?", (int(user_id),))
+
+
+def query_play_log(c_main, limit: int = 50, offset: int = 0, user_id: Optional[int] = None, song_id: str = "") -> tuple[list[dict], bool]:
+    log_db = Path(Constant.SQLITE_LOG_DATABASE_PATH).resolve()
+    if not log_db.is_file():
+        return [], False
+    names = {r[0]: r[1] for r in c_main.execute("SELECT user_id, name FROM user").fetchall()}
+    conn = sqlite3.connect(f"file:{log_db}?mode=ro", uri=True, timeout=10)
+    try:
+        tbl = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_score'").fetchone()
+        if not tbl:
+            return [], False
+        where = []
+        params: list = []
+        if user_id is not None:
+            where.append("user_id = ?")
+            params.append(int(user_id))
+        if song_id:
+            where.append("song_id LIKE ?")
+            params.append(f"%{song_id}%")
+        clause = f"WHERE {' AND '.join(where)}" if where else ""
+        rows = conn.execute(
+            f"SELECT user_id, song_id, difficulty, time_played, score, shiny_perfect_count, perfect_count, "
+            f"near_count, miss_count, clear_type, rating FROM user_score {clause} "
+            "ORDER BY time_played DESC LIMIT ? OFFSET ?",
+            (*params, limit + 1, offset),
+        ).fetchall()
+        has_more = len(rows) > limit
+        records = []
+        for r in rows[:limit]:
+            records.append({
+                "user_id": r[0],
+                "name": names.get(r[0], f"#{r[0]}"),
+                "song_id": r[1],
+                "difficulty": r[2],
+                "time_played": _format_ts(r[3], ms=False),
+                "score": r[4],
+                "shiny_perfect_count": r[5],
+                "perfect_count": r[6],
+                "near_count": r[7],
+                "miss_count": r[8],
+                "clear_type": r[9],
+                "rating": round(float(r[10] or 0), 3),
+            })
+        return records, has_more
+    finally:
+        conn.close()
+
+
+def query_rating_history(user_id: int, limit: int = 30) -> list[dict]:
+    log_db = Path(Constant.SQLITE_LOG_DATABASE_PATH).resolve()
+    if not log_db.is_file():
+        return []
+    conn = sqlite3.connect(f"file:{log_db}?mode=ro", uri=True, timeout=10)
+    try:
+        tbl = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_rating'").fetchone()
+        if not tbl:
+            return []
+        rows = conn.execute(
+            "SELECT time, rating_ptt FROM user_rating WHERE user_id = ? ORDER BY time DESC LIMIT ?",
+            (int(user_id), int(limit)),
+        ).fetchall()
+        return [
+            {"date": _format_ts(r[0], ms=False)[:10], "rating_ptt": r[1]}
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+def edit_song(c, song_id: str, name_en: Optional[str], ratings: dict[str, int]) -> bool:
+    row = c.execute("SELECT name FROM chart WHERE song_id = ?", (song_id,)).fetchone()
+    if not row:
+        return False
+    updates = {}
+    if name_en:
+        updates["name"] = name_en[:200]
+    for col_name in ("rating_pst", "rating_prs", "rating_ftr", "rating_byn", "rating_etr"):
+        if col_name in ratings and ratings[col_name] is not None:
+            updates[col_name] = int(ratings[col_name])
+    if not updates:
+        return True
+    set_clause = ", ".join(f"{k} = ?" for k in updates)
+    c.execute(f"UPDATE chart SET {set_clause} WHERE song_id = ?", (*updates.values(), song_id))
+    return True

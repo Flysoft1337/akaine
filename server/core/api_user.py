@@ -128,7 +128,7 @@ class APIUser(UserOnline):
             self.ip = ip
         if not self.limiter.hit(name):
             raise RateLimit(
-                f'Too many login attempts of username {name}', api_error_code=-205)
+                f'Too many login attempts of username {name}', api_error_code=-203)
 
         self.c.execute('''select user_id, password from user where name = :a''', {
                        'a': self.name})
@@ -138,7 +138,7 @@ class APIUser(UserOnline):
                 f'The user `{self.name}` does not exist.', api_error_code=-201, status=401)
         if x[1] == '':
             raise UserBan(f'The user `{x[0]}` is banned.')
-        if self.hash_pwd != x[1]:
+        if not self.verify_password(x[1]):
             raise NoAccess(f'The password of user `{x[0]}` is incorrect.',
                            api_error_code=-201, status=401)
 
