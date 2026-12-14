@@ -251,10 +251,59 @@ class PurchaseList:
         self.c.execute('''select purchase_name from purchase_item where type = :a''', {
                        'a': item_type})
         x = self.c.fetchall()
+        self.purchases: list = []
         if not x:
             return self
 
-        self.purchases: list = []
-        for i in x:
-            self.purchases.append(Purchase(self.c, self.user).select(i[0]))
+        names = [i[0] for i in x]
+        unique_names = list(dict.fromkeys(names))
+        placeholders = ','.join(['?'] * len(unique_names))
+
+        self.c.execute(
+            f'''select purchase_name, price, orig_price, discount_from, discount_to, discount_reason
+                from purchase where purchase_name in ({placeholders})''',
+            tuple(unique_names),
+        )
+        purchase_rows = {row[0]: row for row in self.c.fetchall()}
+
+        self.c.execute(
+            f'''select pi.purchase_name, pi.item_id, pi.type, pi.amount, coalesce(it.is_available, 1)
+                from purchase_item pi
+                left join item it on it.item_id = pi.item_id and it.type = pi.type
+                where pi.purchase_name in ({placeholders})''',
+            tuple(unique_names),
+        )
+        items_by_name: dict = {}
+        for pname, item_id, itype, amount, is_avail in self.c.fetchall():
+            items_by_name.setdefault(pname, []).append((item_id, itype, amount, is_avail))
+
+        for pname in names:
+            prow = purchase_rows.get(pname)
+            if not prow:
+                raise NoData(f'Purchase `{pname}` does not exist.', 501)
+            p = Purchase(self.c, self.user)
+            p.purchase_name = pname
+            p.price = prow[1]
+            p.orig_price = prow[2]
+            p.discount_from = prow[3] if prow[3] else -1
+            p.discount_to = prow[4] if prow[4] else -1
+            p.discount_reason = prow[5] if prow[5] else ''
+
+            p.items = []
+            t = None
+            for item_id, itype, amount, is_avail in items_by_name.get(pname, ()):
+                item_dict = {
+                    'item_id': item_id,
+                    'type': itype,
+                    'amount': amount if amount else 1,
+                    'is_available': bool(is_avail),
+                }
+                item_obj = ItemFactory.from_dict(item_dict, self.c)
+                if item_id == pname:
+                    t = item_obj
+                else:
+                    p.items.append(item_obj)
+            if t is not None:
+                p.items = [t] + p.items
+            self.purchases.append(p)
         return self

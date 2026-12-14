@@ -6,6 +6,7 @@ import os
 import sqlite3
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -24,6 +25,7 @@ from score_card_renderer import (
     THEME_DIR,
     _get_font,
     _open_rgba,
+    _open_rgba_cached,
     _ptt_badge_filename,
     _text_fit,
     find_jacket_path,
@@ -36,6 +38,17 @@ _B30N_SLOT = threading.BoundedSemaphore(1)
 _FADE_MASK_CACHE: Optional[Image.Image] = None
 _FADE_MASK_LANDSCAPE_CACHE: Optional[Image.Image] = None
 _TILE_MASK_LANDSCAPE_CACHE: Optional[Image.Image] = None
+
+
+@lru_cache(maxsize=16)
+def _open_mask_cached(path_str: str) -> Optional[Image.Image]:
+    path = Path(path_str)
+    if not path.is_file():
+        return None
+    try:
+        return Image.open(path).convert("L")
+    except Exception:
+        return None
 
 DIFF_FILES = {
     0: "PST.png",
@@ -337,8 +350,10 @@ def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = 
     data = _query_b30n_data(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)
 
     bg_path = THEME_DIR / "b30" / "B30.png"
-    base = _open_rgba(bg_path)
-    if base is None:
+    cached_base = _open_rgba_cached(str(bg_path))
+    if cached_base is not None:
+        base = cached_base.copy()
+    else:
         base = Image.new("RGBA", (2000, 4700), (26, 28, 52, 255))
 
     w, _ = base.size
@@ -351,7 +366,7 @@ def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = 
             base.alpha_composite(icon_img.resize((250, 250), Image.Resampling.LANCZOS), (75, 130))
 
     # PTT diamond badge (150x150 at 200, 280)
-    ptt_img = _open_rgba(IMG_DIR / _ptt_badge_filename(data["raw_ptt"]))
+    ptt_img = _open_rgba_cached(str(IMG_DIR / _ptt_badge_filename(data["raw_ptt"])))
     if ptt_img is not None:
         base.alpha_composite(ptt_img.resize((150, 150), Image.Resampling.LANCZOS), (200, 280))
 
@@ -384,14 +399,13 @@ def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = 
     draw.text((760, 540), f"Recent 10: {r10_txt}", fill=(255, 255, 255, 255), font=f_stat, anchor="lb")
     draw.text((1900, 540), f"{rank_line}  ·  Max: {max_txt}", fill=(205, 222, 255, 245), font=f_right_sm, anchor="rb")
 
-    # Load tile mask & overlay once
+    # Load tile mask & overlay once (cached)
     mask_path = THEME_DIR / "b30" / "mask.png"
-    if mask_path.is_file():
-        mask = Image.open(mask_path).convert("L")
-    else:
+    mask = _open_mask_cached(str(mask_path))
+    if mask is None:
         mask = Image.new("L", (560, 270), 255)
-    table_img = _open_rgba(THEME_DIR / "b30" / "table.png")
-    divider_img = _open_rgba(THEME_DIR / "b30" / "Divider.png")
+    table_img = _open_rgba_cached(str(THEME_DIR / "b30" / "table.png"))
+    divider_img = _open_rgba_cached(str(THEME_DIR / "b30" / "Divider.png"))
 
     entries = data["entries"]
     y = 640
@@ -632,12 +646,16 @@ def _make_landscape_backdrop(w: int, h: int, entries: list[dict]) -> Image.Image
         sw, sh = w // 4, h // 4
         mosaic = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
         cell = 135
+        prepared_jackets = []
+        for raw_jk in jackets:
+            jk = raw_jk.resize((cell + 12, cell + 12), Image.Resampling.BILINEAR)
+            jk = ImageEnhance.Brightness(jk).enhance(0.55)
+            jk.putalpha(42)
+            prepared_jackets.append(jk)
         idx = 0
         for yy in range(-20, sh, cell):
             for xx in range(-20, sw, cell):
-                jk = jackets[idx % len(jackets)].resize((cell + 12, cell + 12), Image.Resampling.BILINEAR)
-                jk = ImageEnhance.Brightness(jk).enhance(0.55)
-                jk.putalpha(42)
+                jk = prepared_jackets[idx % len(prepared_jackets)]
                 mosaic.paste(jk, (xx, yy), jk)
                 idx += 1
         mosaic = mosaic.filter(ImageFilter.GaussianBlur(10)).resize((w, h), Image.Resampling.BILINEAR)
@@ -707,7 +725,7 @@ def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool =
                 width=2,
             )
 
-    ptt_img = _open_rgba(IMG_DIR / _ptt_badge_filename(data["raw_ptt"]))
+    ptt_img = _open_rgba_cached(str(IMG_DIR / _ptt_badge_filename(data["raw_ptt"])))
     if ptt_img is not None:
         base.alpha_composite(ptt_img.resize((86, 86), Image.Resampling.LANCZOS), (154, 108))
 

@@ -38,6 +38,10 @@ class Connect:
             if not self.in_memory:
                 self.conn.execute('PRAGMA busy_timeout = 15000')
                 self.conn.execute('PRAGMA foreign_keys = ON')
+                self.conn.execute('PRAGMA synchronous = NORMAL')
+                self.conn.execute('PRAGMA temp_store = MEMORY')
+                self.conn.execute('PRAGMA mmap_size = 67108864')
+                self.conn.execute('PRAGMA cache_size = -16000')
             self.c = self.conn.cursor()
         except BaseException:
             self.conn.close()

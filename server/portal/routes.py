@@ -63,15 +63,50 @@ def _client_ip() -> str:
     return request.remote_addr or "unknown"
 
 
+_SCHEMA_CACHE_TABLES: dict[tuple[str, int], set[str]] = {}
+_SCHEMA_CACHE_USER_COLS: dict[tuple[str, int], set[str]] = {}
+
+
+def _db_cache_key(conn: sqlite3.Connection) -> Optional[tuple[str, int]]:
+    try:
+        row = conn.execute("PRAGMA database_list").fetchone()
+        if not row or not row[2]:
+            return None
+        db_file = str(row[2])
+        return (db_file, os.stat(db_file).st_mtime_ns)
+    except OSError:
+        return None
+
+
 def _existing_tables(conn: sqlite3.Connection) -> set[str]:
-    return {
+    key = _db_cache_key(conn)
+    if key is not None:
+        cached = _SCHEMA_CACHE_TABLES.get(key)
+        if cached is not None:
+            return cached
+    res = {
         str(r[0])
         for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     }
+    if key is not None:
+        if len(_SCHEMA_CACHE_TABLES) >= 16:
+            _SCHEMA_CACHE_TABLES.clear()
+        _SCHEMA_CACHE_TABLES[key] = res
+    return res
 
 
 def _user_columns(conn: sqlite3.Connection) -> set[str]:
-    return {str(r[1]) for r in conn.execute("PRAGMA table_info(user)").fetchall()}
+    key = _db_cache_key(conn)
+    if key is not None:
+        cached = _SCHEMA_CACHE_USER_COLS.get(key)
+        if cached is not None:
+            return cached
+    res = {str(r[1]) for r in conn.execute("PRAGMA table_info(user)").fetchall()}
+    if key is not None:
+        if len(_SCHEMA_CACHE_USER_COLS) >= 16:
+            _SCHEMA_CACHE_USER_COLS.clear()
+        _SCHEMA_CACHE_USER_COLS[key] = res
+    return res
 
 
 def _resolve_db_path(raw: Optional[str | Path], root: Path, default_rel: str) -> Path:

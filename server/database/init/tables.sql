@@ -303,6 +303,15 @@ primary key(user_id, class, key, idx)
 
 
 create index if not exists best_score_1 on best_score (song_id, difficulty);
+create index if not exists idx_user_user_code on user (user_code);
+create index if not exists idx_user_rating_ptt on user (rating_ptt desc);
+create index if not exists idx_user_name_nocase on user (name collate nocase);
+create index if not exists idx_best_score_user_rating on best_score (user_id, rating desc, score desc);
+create index if not exists idx_best_score_song_diff_score on best_score (song_id, difficulty, score desc);
+create index if not exists idx_login_user_id on login (user_id);
+create index if not exists idx_friend_other on friend (user_id_other, user_id_me);
+create index if not exists idx_purchase_item_type on purchase_item (type, purchase_name);
+create index if not exists idx_user_item_user_type on user_item (user_id, type);
 
 PRAGMA journal_mode = WAL;
 PRAGMA default_cache_size = 8000;

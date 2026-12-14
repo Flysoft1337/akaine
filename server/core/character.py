@@ -266,18 +266,7 @@ class UserCharacter(Character):
             self.is_uncapped = x[0] == 1
             self.is_uncapped_override = x[1] == 1
 
-    def select_character_info(self, user=None):
-        # parameter: user - User类或子类的实例
-        # 获取所给用户此角色信息
-        if user:
-            self.user = user
-        self.c.execute(f'''select * from {self.database_table_name} a,character b where a.user_id=? and a.character_id=b.character_id and a.character_id=?''',
-                       (self.user.user_id, self.character_id))
-
-        y = self.c.fetchone()
-        if y is None:
-            raise NoData('The character of the user does not exist.')
-
+    def _populate_from_join_row(self, y, cores_list=None, total_step_count=None) -> None:
         self.name = y[8]
         self.char_type = y[23]
         self.is_uncapped = y[4] == 1
@@ -305,16 +294,41 @@ class UserCharacter(Character):
                 addition = Constant.FATALIS_MAX_VALUE
                 self.fatalis_is_limited = True
             else:
-                kvd = UserKVTable(self.c, self.user.user_id, 'world')
-                steps = kvd['total_step_count'] or 0
-                addition = steps / 30
+                if total_step_count is None:
+                    kvd = UserKVTable(self.c, self.user.user_id, 'world')
+                    total_step_count = kvd['total_step_count'] or 0
+                addition = total_step_count / 30
                 if addition >= Constant.FATALIS_MAX_VALUE:
                     addition = Constant.FATALIS_MAX_VALUE
                     self.fatalis_is_limited = True
             self.prog.addition = addition
             self.overdrive.addition = addition
 
-        self.select_character_core()
+        if cores_list is not None:
+            self.uncap_cores = cores_list
+        else:
+            self.select_character_core()
+
+    def select_character_info(self, user=None):
+        # parameter: user - User类或子类的实例
+        # 获取所给用户此角色信息
+        if user:
+            self.user = user
+        self.c.execute(
+            f'''select a.user_id, a.character_id, a.level, a.exp, a.is_uncapped, a.is_uncapped_override, a.skill_flag,
+                       b.character_id, b.name, b.max_level, b.frag1, b.prog1, b.overdrive1,
+                       b.frag20, b.prog20, b.overdrive20, b.frag30, b.prog30, b.overdrive30,
+                       b.skill_id, b.skill_unlock_level, b.skill_requires_uncap, b.skill_id_uncap,
+                       b.char_type, b.is_uncapped
+                from {self.database_table_name} a, character b
+                where a.user_id=? and a.character_id=b.character_id and a.character_id=?''',
+            (self.user.user_id, self.character_id))
+
+        y = self.c.fetchone()
+        if y is None:
+            raise NoData('The character of the user does not exist.')
+
+        self._populate_from_join_row(y)
 
     def to_dict(self) -> dict:
         if self.char_type is None:
@@ -483,13 +497,42 @@ class UserCharacterList:
 
     def select_user_characters(self):
         self.c.execute(
-            f'''select character_id from {self.database_table_name} where user_id=?''', (self.user.user_id,))
-        x = self.c.fetchall()
+            f'''select a.user_id, a.character_id, a.level, a.exp, a.is_uncapped, a.is_uncapped_override, a.skill_flag,
+                       b.character_id, b.name, b.max_level, b.frag1, b.prog1, b.overdrive1,
+                       b.frag20, b.prog20, b.overdrive20, b.frag30, b.prog30, b.overdrive30,
+                       b.skill_id, b.skill_unlock_level, b.skill_requires_uncap, b.skill_id_uncap,
+                       b.char_type, b.is_uncapped
+                from {self.database_table_name} a
+                join character b on a.character_id = b.character_id
+                where a.user_id=?''',
+            (self.user.user_id,))
+        rows = self.c.fetchall()
         self.characters: list = []
-        if x:
-            for i in x:
-                self.characters.append(UserCharacter(self.c, i[0], self.user))
+        if not rows:
+            return
+
+        self.c.execute(
+            '''select character_id, item_id, amount from char_item where type="core"'''
+        )
+        cores_by_char: dict = {}
+        for cid, item_id, amount in self.c.fetchall():
+            cores_by_char.setdefault(cid, []).append(ItemCore(self.c, item_id, amount))
+
+        total_step_count = None
+        if not Config.CHARACTER_FULL_UNLOCK and any(row[1] == 55 for row in rows):
+            kvd = UserKVTable(self.c, self.user.user_id, 'world')
+            total_step_count = kvd['total_step_count'] or 0
+
+        for row in rows:
+            uc = UserCharacter(self.c, row[1], self.user)
+            uc._populate_from_join_row(
+                row,
+                cores_list=cores_by_char.get(row[1], []),
+                total_step_count=total_step_count,
+            )
+            self.characters.append(uc)
 
     def select_characters_info(self):
         for i in self.characters:
-            i.select_character_info(self.user)
+            if i.char_type is None:
+                i.select_character_info(self.user)

@@ -368,8 +368,31 @@ class FileChecker:
                     return False
 
             self._ensure_user_profile_columns(db_path)
+            if init_class is DatabaseInit:
+                self._ensure_performance_indexes(db_path)
 
         return True
+
+    def _ensure_performance_indexes(self, db_path: str) -> None:
+        index_defs = (
+            ('user', 'CREATE INDEX IF NOT EXISTS idx_user_user_code ON user (user_code)'),
+            ('user', 'CREATE INDEX IF NOT EXISTS idx_user_rating_ptt ON user (rating_ptt DESC)'),
+            ('user', 'CREATE INDEX IF NOT EXISTS idx_user_name_nocase ON user (name COLLATE NOCASE)'),
+            ('best_score', 'CREATE INDEX IF NOT EXISTS idx_best_score_user_rating ON best_score (user_id, rating DESC, score DESC)'),
+            ('best_score', 'CREATE INDEX IF NOT EXISTS idx_best_score_song_diff_score ON best_score (song_id, difficulty, score DESC)'),
+            ('login', 'CREATE INDEX IF NOT EXISTS idx_login_user_id ON login (user_id)'),
+            ('friend', 'CREATE INDEX IF NOT EXISTS idx_friend_other ON friend (user_id_other, user_id_me)'),
+            ('purchase_item', 'CREATE INDEX IF NOT EXISTS idx_purchase_item_type ON purchase_item (type, purchase_name)'),
+            ('user_item', 'CREATE INDEX IF NOT EXISTS idx_user_item_user_type ON user_item (user_id, type)'),
+        )
+        with Connect(db_path, logger=self.logger) as c:
+            tables = {
+                row[0]
+                for row in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            }
+            for table_name, ddl in index_defs:
+                if table_name in tables:
+                    c.execute(ddl)
 
     def _ensure_user_profile_columns(self, db_path: str) -> None:
         required_columns = (

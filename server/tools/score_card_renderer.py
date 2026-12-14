@@ -5,6 +5,7 @@ import io
 import os
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -81,8 +82,31 @@ def _get_font(filename: str, size: int) -> ImageFont.ImageFont:
     return font
 
 
+_DIR_LISTING_CACHE: dict[str, tuple[int, set[str]]] = {}
+
+
+def _dir_filenames(directory: Path) -> Optional[set[str]]:
+    if not directory.is_dir():
+        return None
+    try:
+        mtime_ns = directory.stat().st_mtime_ns
+    except OSError:
+        return None
+    key = str(directory)
+    cached = _DIR_LISTING_CACHE.get(key)
+    if cached is not None and cached[0] == mtime_ns:
+        return cached[1]
+    try:
+        names = {entry.name for entry in os.scandir(directory) if entry.is_file()}
+    except OSError:
+        return None
+    _DIR_LISTING_CACHE[key] = (mtime_ns, names)
+    return names
+
+
 def find_jacket_path(song_id: str) -> Optional[Path]:
-    if not JACKETS_DIR.is_dir():
+    names = _dir_filenames(JACKETS_DIR)
+    if names is None:
         return None
     for name in (
         f"{song_id}.jpg",
@@ -90,16 +114,18 @@ def find_jacket_path(song_id: str) -> Optional[Path]:
         f"dl_{song_id}.jpg",
         f"dl_{song_id}.png",
     ):
-        candidate = JACKETS_DIR / name
-        if candidate.is_file():
-            return candidate
+        if name in names:
+            return JACKETS_DIR / name
     return None
 
 
 def find_partner_icon_path(
     character_id: Optional[int], is_uncapped: bool = False
 ) -> Optional[Path]:
-    if character_id is None or not CHAR_DIR.is_dir():
+    if character_id is None:
+        return None
+    dir_names = _dir_filenames(CHAR_DIR)
+    if dir_names is None:
         return None
     cid = str(character_id)
     names = (
@@ -108,9 +134,8 @@ def find_partner_icon_path(
         else [f"{cid}_icon.png", f"{cid}u_icon.png"]
     )
     for name in names:
-        candidate = CHAR_DIR / name
-        if candidate.is_file():
-            return candidate
+        if name in dir_names:
+            return CHAR_DIR / name
     return None
 
 
@@ -158,6 +183,18 @@ def _grade_filename(grade: str) -> str:
 
 
 def _open_rgba(path: Path) -> Optional[Image.Image]:
+    if not path.is_file():
+        return None
+    try:
+        return Image.open(path).convert("RGBA")
+    except Exception:
+        return None
+
+
+@lru_cache(maxsize=64)
+def _open_rgba_cached(path_str: str) -> Optional[Image.Image]:
+    """Read-only RGBA cache for static theme assets; callers must .copy() before mutating."""
+    path = Path(path_str)
     if not path.is_file():
         return None
     try:

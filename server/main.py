@@ -4,6 +4,7 @@ import os
 import re
 import time
 from importlib import import_module
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from core.config_manager import Config, ConfigManager
 
@@ -85,6 +86,45 @@ def linkplay_share_page(share_token: str):
 def zp_time():
     # Local Aurora compatibility check. This intentionally does not proxy heliosx.
     return str(int(time.time()) + 365 * 24 * 60 * 60)
+
+
+@app.route('/internal/download_auth', methods=['GET'])
+def internal_download_auth():
+    if request.remote_addr not in ('127.0.0.1', '::1'):
+        abort(404)
+    raw_uri = request.headers.get('X-Forwarded-Uri', '')
+    parsed = urlsplit(raw_uri)
+    raw_path = unquote(parsed.path)
+    if not raw_path.startswith('/download/'):
+        abort(404)
+    file_path = raw_path[len('/download/'):]
+    if (
+        not file_path
+        or '/' not in file_path
+        or '\\' in file_path
+        or file_path.startswith('/')
+        or '..' in file_path.split('/')
+    ):
+        abort(404)
+    token = parse_qs(parsed.query).get('t', [None])[0]
+    with Connect(in_memory=True) as c:
+        try:
+            x = UserDownload(c)
+            x.token = token
+            x.song_id, x.file_name = file_path.split('/', 1)
+            x.select_for_check()
+            if x.is_limited:
+                raise RateLimit(
+                    f'User `{x.user.user_id}` has reached the download limit.', 903)
+            if not x.is_valid:
+                raise NoAccess('Expired token.')
+            x.download_hit()
+            return ('', 204)
+        except ArcError as e:
+            if Config.ALLOW_WARNING_LOG:
+                app.logger.warning(format_exc())
+            return error_return(e)
+    return error_return()
 
 
 @app.route('/download/<path:file_path>', methods=['GET'])  # 下载

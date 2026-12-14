@@ -381,6 +381,21 @@ class UserInfo(User):
         self.curr_available_maps: list = None
         self.__course_banners: list = None
         self.__fragment: int = None
+        self.__user_items_by_type: dict = None
+
+    def _preload_user_items(self) -> dict:
+        if self.__user_items_by_type is None:
+            grouped: dict = {}
+            self.c.execute(
+                '''select type, item_id, amount from user_item where user_id = ?''',
+                (self.user_id,),
+            )
+            for item_type, item_id, amount in self.c.fetchall():
+                grouped.setdefault(item_type, []).append(
+                    (item_id, amount if amount is not None else 1)
+                )
+            self.__user_items_by_type = grouped
+        return self.__user_items_by_type
 
     @property
     def is_insight_enabled(self) -> bool:
@@ -391,24 +406,27 @@ class UserInfo(User):
     @property
     def cores(self) -> list:
         if self.__cores is None:
-            x = UserItemList(self.c, self).select_from_type('core')
-            self.__cores = [{'core_type': i.item_id,
-                             'amount': i.amount} for i in x.items]
+            self.__cores = [
+                {'core_type': item_id, 'amount': amount}
+                for item_id, amount in self._preload_user_items().get('core', ())
+            ]
 
         return self.__cores
 
     @property
     def singles(self) -> list:
         if self.__singles is None:
-            x = UserItemList(self.c, self).select_from_type('single')
-            self.__singles = [i.item_id for i in x.items]
+            self.__singles = [
+                item_id for item_id, _ in self._preload_user_items().get('single', ())
+            ]
 
         return self.__singles
 
     def _get_userpack(self) -> list:
         if self.__db_pack_ids is None:
-            x = UserItemList(self.c, self).select_from_type('pack')
-            self.__db_pack_ids = [i.item_id for i in x.items]
+            self.__db_pack_ids = [
+                item_id for item_id, _ in self._preload_user_items().get('pack', ())
+            ]
         return self.__db_pack_ids
 
     @property
@@ -461,42 +479,48 @@ class UserInfo(User):
 
     @property
     def pick_ticket(self) -> int:
-        x = UserItemList(self.c, self).select_from_type('pick_ticket')
-        if not x.items:
-            return 0
-        return x.items[0].amount
+        items = self._preload_user_items().get('pick_ticket', ())
+        return items[0][1] if items else 0
 
     @property
     def fragment(self) -> int:
         if self.__fragment is None:
-            x = UserItemList(self.c, self).select_from_type('fragment')
-            self.__fragment = x.items[0].amount if x.items else 0
+            items = self._preload_user_items().get('fragment', ())
+            self.__fragment = items[0][1] if items else 0
         return self.__fragment
 
     @property
     def world_unlocks(self) -> list:
         if self.__world_unlocks is None:
-            x = UserItemList(self.c, self).select_from_type(
-                'world_unlock')
-            self.__world_unlocks = [i.item_id for i in x.items]
+            if Config.WORLD_SCENERY_FULL_UNLOCK:
+                x = UserItemList(self.c, self).select_from_type('world_unlock')
+                self.__world_unlocks = [i.item_id for i in x.items]
+            else:
+                self.__world_unlocks = [
+                    item_id for item_id, _ in self._preload_user_items().get('world_unlock', ())
+                ]
 
         return self.__world_unlocks
 
     @property
     def world_songs(self) -> list:
         if self.__world_songs is None:
-            x = UserItemList(
-                self.c, self).select_from_type('world_song')
-            self.__world_songs = [i.item_id for i in x.items]
+            if Config.WORLD_SONG_FULL_UNLOCK:
+                x = UserItemList(self.c, self).select_from_type('world_song')
+                self.__world_songs = [i.item_id for i in x.items]
+            else:
+                self.__world_songs = [
+                    item_id for item_id, _ in self._preload_user_items().get('world_song', ())
+                ]
 
         return self.__world_songs
 
     @property
     def course_banners(self) -> list:
         if self.__course_banners is None:
-            x = UserItemList(
-                self.c, self).select_from_type('course_banner')
-            self.__course_banners = [i.item_id for i in x.items]
+            self.__course_banners = [
+                item_id for item_id, _ in self._preload_user_items().get('course_banner', ())
+            ]
 
         return self.__course_banners
 
@@ -529,31 +553,85 @@ class UserInfo(User):
     def friends(self) -> list:
         # 得到用户的朋友列表
         if self.__friends is None:
+            self.c.execute(
+                '''
+                select
+                    f.user_id_other,
+                    exists(select 1 from friend f2 where f2.user_id_me = f.user_id_other and f2.user_id_other = f.user_id_me) as is_mutual,
+                    u.name, u.join_date, u.rating_ptt, u.character_id, u.is_skill_sealed,
+                    u.is_char_uncapped, u.is_char_uncapped_override, u.is_hide_rating,
+                    u.song_id, u.difficulty, u.score, u.shiny_perfect_count, u.perfect_count,
+                    u.near_count, u.miss_count, u.health, u.modifier, u.time_played,
+                    u.clear_type, u.rating, u.favorite_character,
+                    bs.best_clear_type
+                from friend f
+                join user u on u.user_id = f.user_id_other
+                left join best_score bs on bs.user_id = u.user_id and bs.song_id = u.song_id and bs.difficulty = u.difficulty
+                where f.user_id_me = :user_id
+                ''',
+                {'user_id': self.user_id},
+            )
+            rows = self.c.fetchall()
+
+            fav_user_ids = [
+                row[0] for row in rows
+                if row[22] is not None and row[22] != -1
+            ]
+            fav_uncap: dict = {}
+            if fav_user_ids:
+                placeholders = ','.join(['?'] * len(fav_user_ids))
+                char_tbl = UserCharacter.database_table_name
+                self.c.execute(
+                    f'select user_id, character_id, is_uncapped, is_uncapped_override from {char_tbl} where user_id in ({placeholders})',
+                    tuple(fav_user_ids),
+                )
+                for uid, cid, uncap, ov in self.c.fetchall():
+                    fav_uncap[(uid, cid)] = (uncap == 1, ov == 1)
+
             s = []
-            for i in self.friend_ids:
-                self.c.execute('''select exists(select * from friend where user_id_me = :x and user_id_other = :y)''',
-                               {'x': i[0], 'y': self.user_id})
+            for row in rows:
+                (
+                    fid, is_mutual, name, join_date, rating_ptt, char_id, is_skill_sealed,
+                    is_char_uncapped, is_char_uncapped_override, is_hide_rating,
+                    song_id, difficulty, score_val, shiny_p, perf, near, miss,
+                    health, modifier, time_played, clear_type, score_rating,
+                    fav_char_id, best_clear_type,
+                ) = row
 
-                is_mutual = self.c.fetchone() == (1,)
+                if fav_char_id is None or fav_char_id == -1:
+                    disp_char_id = char_id
+                    disp_uncap = is_char_uncapped == 1
+                    disp_ov = is_char_uncapped_override == 1
+                else:
+                    disp_char_id = fav_char_id
+                    disp_uncap, disp_ov = fav_uncap.get((fid, fav_char_id), (False, False))
 
-                you = UserOnline(self.c, i[0])
-                you.select_user()
-                character = you.character if you.favorite_character is None else you.favorite_character
-                character.select_character_uncap_condition(you)
+                recent_score = []
+                if song_id is not None:
+                    sc = Score()
+                    sc.song.song_id = song_id
+                    sc.song.difficulty = difficulty
+                    sc.set_score(
+                        score_val, shiny_p, perf, near, miss,
+                        health, modifier, time_played, clear_type,
+                    )
+                    sc.rating = score_rating
+                    sc_dict = sc.to_dict()
+                    sc_dict["best_clear_type"] = best_clear_type if best_clear_type is not None else sc.clear_type
+                    recent_score = [sc_dict]
 
-                rating = you.rating_ptt if not you.is_hide_rating else -1
-
+                rating = rating_ptt if not (is_hide_rating == 1) else -1
                 s.append({
-                    "is_mutual": is_mutual,
-                    "is_char_uncapped_override": character.is_uncapped_override,
-                    "is_char_uncapped": character.is_uncapped,
-                    "is_skill_sealed": you.is_skill_sealed,
+                    "is_mutual": bool(is_mutual),
+                    "is_char_uncapped_override": disp_ov,
+                    "is_char_uncapped": disp_uncap,
+                    "is_skill_sealed": is_skill_sealed == 1,
                     "rating": rating,
-                    "join_date": you.join_date,
-                    "character": character.character_id,
-                    "recent_score": you.recent_score_list,
-                    "name": you.name,
-                    "user_id": you.user_id
+                    "join_date": int(join_date),
+                    "character": disp_char_id,
+                    "recent_score": recent_score,
+                    "name": name,
+                    "user_id": fid,
                 })
             s.sort(key=lambda item: item["recent_score"][0]["time_played"] if len(
                 item["recent_score"]) > 0 else 0, reverse=True)

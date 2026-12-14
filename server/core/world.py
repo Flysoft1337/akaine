@@ -58,10 +58,11 @@ class MapParser:
         self.chapter_info.clear()
         self.chapter_info_without_repeatable.clear()
         self.get_world_info.cache_clear()
+        self.get_world_summary.cache_clear()
         self.parse()
 
     @staticmethod
-    @lru_cache(maxsize=128)
+    @lru_cache(maxsize=512)
     def get_world_info(map_id: str) -> dict:
         '''读取json文件内容，返回字典'''
         world_info = {}
@@ -71,13 +72,50 @@ class MapParser:
         return world_info
 
     @staticmethod
+    @lru_cache(maxsize=512)
+    def get_world_summary(map_id: str) -> dict:
+        m = Map(map_id)
+        m.select_map_info()
+        d = m.to_dict()
+        d.pop('steps', None)
+        rewards = m.rewards
+        if rewards is not None:
+            d['rewards'] = rewards
+        return d
+
+    @staticmethod
     def get_world_all(c, user) -> list:
         '''
             读取所有地图信息，返回列表
             parameter: `user` - `User` 类或子类的实例
             `c` - 数据库连接
         '''
-        return [UserMap(c, map_id, user) for map_id in MapParser.map_id_path.keys()]
+        c.execute(
+            '''select map_id, curr_position, curr_capture, is_locked from user_world where user_id = ?''',
+            (user.user_id,),
+        )
+        progress_by_map = {
+            row[0]: (row[1], row[2], row[3] == 1)
+            for row in c.fetchall()
+        }
+        missing_rows = []
+        result = []
+        for map_id in MapParser.map_id_path.keys():
+            um = UserMap(c, map_id, user)
+            if map_id in progress_by_map:
+                um.curr_position, um.curr_capture, um.is_locked = progress_by_map[map_id]
+            else:
+                um.curr_position = 0
+                um.curr_capture = 0
+                um.is_locked = True
+                missing_rows.append((user.user_id, map_id))
+            result.append(um)
+        if missing_rows:
+            c.executemany(
+                '''insert or ignore into user_world values(?,?,0,0,1)''',
+                missing_rows,
+            )
+        return result
 
 
 class Step:
@@ -309,6 +347,15 @@ class UserMap(Map):
         if self.is_locked is None:
             self.select()
         if has_map_info:
+            if not has_steps and self.chapter is None:
+                r = dict(MapParser.get_world_summary(self.map_id))
+                r['curr_position'] = self.curr_position
+                r['curr_capture'] = self.curr_capture
+                r['is_locked'] = self.is_locked
+                r['user_id'] = self.user.user_id
+                if not has_rewards:
+                    r.pop('rewards', None)
+                return r
             if self.chapter is None:
                 self.select_map_info()
             r = super().to_dict()
