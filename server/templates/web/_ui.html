@@ -2,7 +2,7 @@
 {% set levels = ['Past','Present','Future','Beyond','Eternal'] %}
 {% set clears = ['Track Lost','Track Complete','Full Recall','Pure Memory','Easy Clear','Hard Clear'] %}
 {% set fields = {
- 'name':tr('玩家名'),'user_code':tr('好友码'),'new_name':tr('新用户名（3 至 16 位）'),'new_user_code':tr('新好友码（9 位数字）'),'rating_ptt':tr('Potential（如 12.345）'),'stamina':tr('体力值（0 至 999）'),'char_level':tr('搭档等级（1 至 30）'),'ticket':tr('Memories余额'),'fragment':tr('残片余额'),'pwd':tr('新密码'),'pwd2':tr('确认新密码'),
+ 'name':tr('玩家名'),'user_code':tr('好友码'),'new_name':tr('新用户名（3 至 16 位）'),'new_user_code':tr('新好友码（9 位数字）'),'rating_ptt':tr('Potential（如 12.345）'),'stamina':tr('体力值（0 至 999）'),'char_level':tr('搭档等级（1 至 30）'),'ticket':tr('Memories余额'),'fragment':tr('发送残片礼物（邮箱领取）'),'pwd':tr('新密码'),'pwd2':tr('确认新密码'),
  'present_id':tr('奖励编号'),'description':tr('奖励说明'),'expire_ts':tr('过期时间'),'id':tr('角色编号'),'level':tr('等级上限'),
  'sid':tr('歌曲编号'),'sid_filter':tr('歌曲编号'),'name_en':tr('歌曲英文名'),'rating_pst':tr('Past定数'),'rating_prs':tr('Present定数'),
  'rating_ftr':tr('Future定数'),'rating_byd':tr('Beyond定数'),'rating_etr':tr('Eternal定数'),'item_id':tr('物品编号'),
@@ -99,7 +99,7 @@
 </h3>
 <p>{{ tr('玩家编号') }} {{ p.user_id }}　{{ tr('好友码') }} {{ p.user_code }}</p>
 {% if p.rating_ptt is defined %}
-<p>Potential <strong>{{ '%.3f'|format(p.rating_ptt/100) }}</strong>　{{ tr('体力') }} {{ p.stamina|default(12) }}　Memories {{ p.ticket }}　Fragments {{ p.fragment|default(0) }}</p>
+<p>Potential <strong>{{ '%.3f'|format(p.rating_ptt/100) }}</strong>　{{ tr('体力') }} {{ p.stamina|default(12) }}　Memories {{ p.ticket }}</p>
 <small>{{ tr('注册于') }} {{ p.join_date }}</small>
 <div class="card-actions">
   <a href="{{ url_for('index.change_user', user_code=p.user_code, name=p.name) }}">{{ tr('编辑') }}</a>

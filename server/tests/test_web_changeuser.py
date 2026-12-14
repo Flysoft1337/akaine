@@ -18,7 +18,9 @@ import web.login
 from core.config_manager import Config
 from core.constant import Constant
 from core.init import DatabaseInit
+from core.present import UserPresentList
 from core.sql import Connect
+from core.user import User
 from tools.create_user_cli import create_account
 
 
@@ -102,7 +104,9 @@ class WebChangeUserTests(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertEqual(res.status_code, 200)
-        self.assertIn("用户信息修改成功", res.get_data(as_text=True))
+        body = res.get_data(as_text=True)
+        self.assertIn("用户信息修改成功", body)
+        self.assertIn("9999 残片礼物", body)
 
         with closing(sqlite3.connect(self.game_db)) as conn:
             row = conn.execute(
@@ -110,11 +114,13 @@ class WebChangeUserTests(unittest.TestCase):
                 (self.p1["user_id"],),
             ).fetchone()
             self.assertEqual(row, ("AliceRenamed", "123456789", 1234.5, 0))
-            frag = conn.execute(
-                "SELECT amount FROM user_item WHERE user_id = ? AND item_id = 'fragment' AND type = 'fragment'",
-                (self.p1["user_id"],),
-            ).fetchone()
-            self.assertEqual(frag[0], 9999)
+            u = User()
+            u.user_id = self.p1["user_id"]
+            plist = UserPresentList(conn.cursor(), u)
+            plist.select_user_presents()
+            self.assertEqual(len(plist.presents), 1)
+            self.assertEqual(plist.presents[0].items[0].item_type, "fragment")
+            self.assertEqual(plist.presents[0].items[0].amount, 9999)
 
         # 2. Reject duplicate name, duplicate user_code, and invalid user_code
         for bad_payload, err_msg in (
@@ -136,28 +142,30 @@ class WebChangeUserTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual(row, ("AliceRenamed", "123456789"))
 
-        # 3. Check /web/allplayer shows Fragments
+        # 3. Check /web/allplayer renders renamed player without fake server fragment balance
         all_html = self.client.get("/web/allplayer").get_data(as_text=True)
-        self.assertIn("Fragments 9999", all_html)
+        self.assertIn("AliceRenamed", all_html)
 
-        # 4. Bulk update ticket & fragment for all players
+        # 4. Bulk update ticket & send fragment present for all players
         r_bulk = self.client.post(
             "/web/changeuser/edituser",
             data={"csrf_token": csrf, "ticket": "500", "fragment": "2000"},
             follow_redirects=True,
         )
-        self.assertIn("全部用户信息修改成功", r_bulk.get_data(as_text=True))
+        bulk_body = r_bulk.get_data(as_text=True)
+        self.assertIn("全部用户信息修改成功", bulk_body)
+        self.assertIn("2000 残片礼物", bulk_body)
 
         with closing(sqlite3.connect(self.game_db)) as conn:
             tickets = [r[0] for r in conn.execute("SELECT ticket FROM user").fetchall()]
             self.assertEqual(tickets, [500, 500])
-            frags = [
-                r[0]
-                for r in conn.execute(
-                    "SELECT amount FROM user_item WHERE item_id = 'fragment' AND type = 'fragment'"
-                ).fetchall()
-            ]
-            self.assertEqual(frags, [2000, 2000])
+            p2_presents = conn.execute(
+                "SELECT pi.amount FROM user_present up "
+                "JOIN present_item pi ON pi.present_id = up.present_id "
+                "WHERE up.user_id = ? AND pi.type = 'fragment'",
+                (self.p2["user_id"],),
+            ).fetchall()
+            self.assertEqual([r[0] for r in p2_presents], [2000])
 
 
 if __name__ == "__main__":

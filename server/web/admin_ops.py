@@ -133,6 +133,45 @@ def grant_user_item(c, user_id: int, item_type: str, item_id: str, amount: int, 
     return new_amount
 
 
+def send_fragment_present(
+    c,
+    amount: int,
+    user_id: Optional[int] = None,
+    expire_days: int = 30,
+) -> tuple[str, int]:
+    if int(amount) <= 0:
+        raise ValueError("残片数量必须大于 0。")
+    now_ms = int(time.time() * 1000)
+    expire_ts = now_ms + int(expire_days) * 86400 * 1000
+    present_id = f"admin_frag_{now_ms}_{secrets.token_hex(3)}"
+    description = f"Admin Fragments (+{int(amount)})"
+
+    c.execute(
+        "INSERT OR IGNORE INTO item(item_id, type, is_available) VALUES ('fragment', 'fragment', 1)"
+    )
+    c.execute(
+        "INSERT INTO present(present_id, expire_ts, description) VALUES (?, ?, ?)",
+        (present_id, expire_ts, description),
+    )
+    c.execute(
+        "INSERT INTO present_item(present_id, item_id, type, amount) VALUES (?, 'fragment', 'fragment', ?)",
+        (present_id, int(amount)),
+    )
+    if user_id is not None:
+        c.execute(
+            "INSERT OR IGNORE INTO user_present(user_id, present_id) VALUES (?, ?)",
+            (int(user_id), present_id),
+        )
+        return present_id, 1
+
+    c.execute(
+        "INSERT OR IGNORE INTO user_present(user_id, present_id) SELECT user_id, ? FROM user",
+        (present_id,),
+    )
+    count = int(c.execute("SELECT COUNT(*) FROM user").fetchone()[0])
+    return present_id, count
+
+
 def unlock_all_user_characters(c, user_id: int) -> int:
     tables = _existing_tables(c)
     uid = int(user_id)

@@ -179,12 +179,6 @@ def all_player():
         c.execute('''select * from user order by rating_ptt DESC''')
         x = c.fetchall()
         user_cols = {row[1]: idx for idx, row in enumerate(c.execute("pragma table_info(user)").fetchall())}
-        frag_map = {
-            row[0]: row[1]
-            for row in c.execute(
-                "select user_id, amount from user_item where item_id = 'fragment' and type = 'fragment'"
-            ).fetchall()
-        }
         if x:
             posts = []
             for i in x:
@@ -222,7 +216,6 @@ def all_player():
                               'clear_type': i[21],
                               'rating': i[22],
                               'ticket': i[26],
-                              'fragment': frag_map.get(i[0], 0),
                               'stamina': admin_ops.compute_current_stamina(max_stam_ts, raw_stam),
                               'is_hide_rating': hide_rating,
                               'is_profile_public': profile_public,
@@ -598,8 +591,8 @@ def edit_user():
 
         raw_fragment = request.form.get('fragment', '').strip()
         fragment = int(raw_fragment) if raw_fragment != '' else None
-        if fragment is not None and fragment < 0:
-            raise ValueError('negative fragment')
+        if fragment is not None and fragment <= 0:
+            raise ValueError('non-positive fragment')
 
         raw_ptt = request.form.get('rating_ptt', '').strip()
         if raw_ptt != '':
@@ -640,12 +633,10 @@ def edit_user():
                 if ticket is not None:
                     c.execute('update user set ticket = :ticket', {'ticket': ticket})
                 if fragment is not None:
-                    c.execute(
-                        "insert or replace into user_item(user_id, item_id, type, amount) "
-                        "select user_id, 'fragment', 'fragment', ? from user",
-                        (fragment,),
-                    )
-                flash('全部用户信息修改成功')
+                    _, sent_cnt = admin_ops.send_fragment_present(c, fragment, user_id=None)
+                    flash(f'已向全部 {sent_cnt} 名玩家邮箱发送 {fragment} 残片礼物（进游戏领取生效）')
+                if ticket is not None:
+                    flash('全部用户信息修改成功')
         else:
             name = request.form.get('name', '').strip()
             user_code = request.form.get('user_code', '').strip()
@@ -700,12 +691,10 @@ def edit_user():
                             if stamina is not None:
                                 admin_ops.set_user_stamina(c, user_id, stamina)
                             if fragment is not None:
-                                c.execute(
-                                    "insert or replace into user_item(user_id, item_id, type, amount) "
-                                    "values (?, 'fragment', 'fragment', ?)",
-                                    (user_id, fragment),
-                                )
-                            flash('用户信息修改成功')
+                                admin_ops.send_fragment_present(c, fragment, user_id=user_id)
+                                flash(f'已向玩家游戏内邮箱发送 {fragment} 残片礼物（进游戏领取生效）')
+                            if user_updates or stamina is not None:
+                                flash('用户信息修改成功')
 
     if error:
         flash(error)
@@ -1615,6 +1604,10 @@ def grant_user_item_route():
             flash('玩家不存在')
             return redirect(url_for('index.user_items'))
         try:
+            if item_type == 'fragment':
+                admin_ops.send_fragment_present(c, amount, user_id=user_id)
+                flash(f'已向该玩家邮箱发送 {amount} 残片礼物（进游戏领取生效）。')
+                return redirect(url_for('index.user_items'))
             new_amount = admin_ops.grant_user_item(c, user_id, item_type, item_id, amount, mode)
         except ValueError as exc:
             flash(str(exc))
