@@ -86,8 +86,8 @@ onBeforeUnmount(() => {
           <template v-if="displayHost">联机节点：<code>{{ displayHost }}</code> · </template>
           <span v-if="errorMsg">状态获取失败</span>
           <span v-else-if="status === 'loading'">正在查询联机节点…</span>
-          <strong v-else-if="status === 'online'" style="color: #7ee787">在线</strong>
-          <strong v-else style="color: #ff9c7a">{{ status === 'disabled' ? '未启用' : '离线' }}</strong>
+          <strong v-else-if="status === 'online'" style="color: var(--success)">在线</strong>
+          <strong v-else style="color: var(--danger)">{{ status === 'disabled' ? '未启用' : '离线' }}</strong>
           · 每 3 秒自动刷新
         </p>
       </div>

@@ -367,9 +367,9 @@ img { width: 52px; aspect-ratio: 1; object-fit: contain; border-radius: 14px; ba
   background: radial-gradient(ellipse at top, #41377699, transparent 80%), #101529; border-radius: 16px; padding: 20px; }
 .visitor img { width: 88px; border-radius: 50%; box-shadow: 0 0 0 3px #b3a4ff66; }
 .visitor strong { font-size: 1.25rem; }
-.visitor span { color: #c5c3ff; font-variant-numeric: tabular-nums; }
+.visitor span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .save { justify-self: start; }
-dialog { width: min(720px, 94vw); max-height: 95dvh; padding: 0; background: #151a30; color: var(--text);
+dialog { width: min(720px, 94vw); max-height: 95dvh; padding: 0; background: var(--surface, #151a30); color: var(--text);
   border: 1px solid var(--border-strong); border-radius: 20px; box-shadow: var(--shadow); }
 dialog::backdrop { background: #06091dcc; backdrop-filter: blur(6px); }
 .picker { display: flex; flex-direction: column; max-height: 90dvh; gap: 12px; padding: 20px; }
@@ -379,13 +379,13 @@ dialog::backdrop { background: #06091dcc; backdrop-filter: blur(6px); }
 .partners { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(118px,100%),1fr)); gap: 10px;
   overflow-y: auto; overscroll-behavior: contain; padding: 5px; min-height: 96px; }
 .partners button { display: flex; flex-direction: column; align-items: center; position: relative; padding: 12px 6px;
-  background: #1d2440; color: var(--text); border: 1px solid var(--border); border-radius: 12px; cursor: pointer;
+  background: var(--surface, #1d2440); color: var(--text); border: 1px solid var(--border); border-radius: 12px; cursor: pointer;
   font-size: .88rem; overflow-wrap: anywhere; }
 .partners img { width: 68px; margin-bottom: 8px; }
 .partners small { margin-top: auto; padding-top: 5px; }
-.partners b { position: absolute; top: 6px; right: 6px; background: #7952db; width: 22px; line-height: 22px; border-radius: 50%; }
+.partners b { position: absolute; top: 6px; right: 6px; background: #7952db;color:white; width: 22px; line-height: 22px; border-radius: 50%; }
 .partners button:hover { border-color: var(--border-strong); }
-.picker button[aria-pressed=true] { background: #382f65; border-color: #ac93ff; box-shadow: 0 0 9px #8464ff47; }
+.picker button[aria-pressed=true] { background: var(--surface, #382f65); border-color: #ac93ff; box-shadow: 0 0 9px #8464ff47; }
 @media (max-width: 700px) {
   .profile-layout { grid-template-columns: 100%; gap: 12px; }
   .save { justify-self: stretch; }

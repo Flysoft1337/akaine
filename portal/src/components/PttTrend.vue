@@ -116,7 +116,7 @@ function pick(event: PointerEvent) {
 </template>
 
 <style scoped>
-.trend { min-width: 0; padding: 18px; background: #171f38; border-radius: 12px; border: 1px solid var(--border); }
+.trend { color:#eef1ff;min-width: 0; padding: 18px; background: #171f38; border-radius: 12px; border: 1px solid var(--border); }
 .heading, .detail, .summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .heading, .detail { justify-content: space-between; }
 h3 { margin: 0; }

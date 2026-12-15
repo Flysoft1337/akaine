@@ -504,15 +504,15 @@ watch(target, () => {
           </div>
           <div class="stat-box">
             <div class="stat-label">PM 数量</div>
-            <div class="stat-value num" style="color: #7dd3fc">{{ player.stats.pm_count }}</div>
+            <div class="stat-value num" style="color: var(--accent-2)">{{ player.stats.pm_count }}</div>
           </div>
           <div class="stat-box">
             <div class="stat-label">FR 数量</div>
-            <div class="stat-value num" style="color: #e9d5ff">{{ player.stats.fr_count }}</div>
+            <div class="stat-value num" style="color: var(--accent)">{{ player.stats.fr_count }}</div>
           </div>
           <div class="stat-box">
             <div class="stat-label">EX+ 数量</div>
-            <div class="stat-value num" style="color: #fcd34d">{{ player.stats.ex_plus_count }}</div>
+            <div class="stat-value num" style="color: var(--warning)">{{ player.stats.ex_plus_count }}</div>
           </div>
         </div>
       </section>
@@ -769,12 +769,12 @@ watch(target, () => {
 
         <!-- B50 Render Tab -->
         <div v-if="previewOpened" v-show="activeTab === 'b50img'">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px">
-            <div style="display: flex; gap: 8px">
-              <button
           <label>图片背景 <select class="input" style="width:auto;margin-bottom:12px" v-model="pictureTheme" @change="resetPreview();loadPreview()">
             <option value="classic">经典</option><option value="ocean">深海</option><option value="plum">绯夜</option>
           </select></label>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px">
+            <div style="display: flex; gap: 8px">
+              <button
                 class="btn btn-sm"
                 :class="{ 'btn-primary': b50Style === 'wide' }"
                 type="button"

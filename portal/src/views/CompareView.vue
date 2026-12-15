@@ -83,9 +83,9 @@ onMounted(() => {
         <div class="card" style="display: flex; flex-direction: column; justify-content: center; text-align: center">
           <div style="font-size: 0.82rem; color: var(--text-dim)">共同游玩谱面 {{ result.summary.shared_count }} 首</div>
           <div style="font-size: 1.35rem; font-weight: 800; margin-top: 6px">
-            <span style="color: #7ee787">{{ result.summary.a_wins }} 胜</span>
+            <span style="color: var(--success)">{{ result.summary.a_wins }} 胜</span>
             <span style="color: var(--text-dim); margin: 0 8px">/ {{ result.summary.ties }} 平 /</span>
-            <span style="color: #9de2ff">{{ result.summary.b_wins }} 胜</span>
+            <span style="color: var(--accent-2)">{{ result.summary.b_wins }} 胜</span>
           </div>
         </div>
 
@@ -123,13 +123,13 @@ onMounted(() => {
                   {{ r.difficulty_name }}{{ r.constant ? ' ' + r.constant.toFixed(1) : '' }}
                 </span>
               </td>
-              <td style="padding: 8px 6px; font-family: monospace" :style="r.winner === 'a' ? 'color: #7ee787; font-weight: 700' : ''">
+              <td style="padding: 8px 6px; font-family: monospace" :style="r.winner === 'a' ? 'color: var(--success); font-weight: 700' : ''">
                 {{ formatScore(r.a_score) }} ({{ r.a_clear }})
               </td>
-              <td style="padding: 8px 6px; font-family: monospace" :style="r.winner === 'b' ? 'color: #9de2ff; font-weight: 700' : ''">
+              <td style="padding: 8px 6px; font-family: monospace" :style="r.winner === 'b' ? 'color: var(--accent-2); font-weight: 700' : ''">
                 {{ formatScore(r.b_score) }} ({{ r.b_clear }})
               </td>
-              <td style="padding: 8px 6px; font-family: monospace" :style="r.delta > 0 ? 'color: #7ee787' : r.delta < 0 ? 'color: #ff8a8a' : ''">
+              <td style="padding: 8px 6px; font-family: monospace" :style="r.delta > 0 ? 'color: var(--success)' : r.delta < 0 ? 'color: var(--danger)' : ''">
                 {{ r.delta > 0 ? '+' : '' }}{{ r.delta.toLocaleString() }}
               </td>
             </tr>

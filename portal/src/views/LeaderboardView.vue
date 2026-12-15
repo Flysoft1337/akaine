@@ -82,7 +82,7 @@ onMounted(() => load(0))
               @click="goPlayer(row.user_code)"
             >
               <td style="padding: 10px 6px; font-weight: 700">
-                <span :style="row.rank <= 3 ? 'color: #f6c453' : ''">#{{ row.rank }}</span>
+                <span :style="row.rank <= 3 ? 'color: var(--warning)' : ''">#{{ row.rank }}</span>
               </td>
               <td style="padding: 10px 6px">
                 <div style="display: flex; align-items: center; gap: 10px">
@@ -100,7 +100,7 @@ onMounted(() => load(0))
                 <PttBadge :raw-ptt="row.rating_ptt" :display="row.ptt_display" />
               </td>
               <td style="padding: 10px 6px; color: var(--text-dim)">
-                {{ row.total_scores }} / <strong style="color: #9de2ff">{{ row.pm_count }}</strong>
+                {{ row.total_scores }} / <strong style="color: var(--accent-2)">{{ row.pm_count }}</strong>
               </td>
             </tr>
           </tbody>
