@@ -1,6 +1,13 @@
-"""Merge server bests into the two score sections of an existing 7.3.1 save."""
+"""Merge server bests into the score sections of an existing 7.3.1 save.
+
+Syncs scores, clear lamps and per-chart grades (clearedsongs), and refreshes
+createdAt (Unix milliseconds) so clients treat the cloud save as newer.
+"""
 import hashlib
 import json
+import time
+
+from core.score import Score
 
 
 def _index(section):
@@ -18,15 +25,24 @@ def _index(section):
 
 
 def prepare(conn, uid):
-    save = conn.execute("SELECT scores_data,clearlamps_data FROM user_save WHERE user_id=?", (uid,)).fetchone()
+    save = conn.execute(
+        "SELECT scores_data,clearlamps_data,clearedsongs_data,createdAt FROM user_save WHERE user_id=?", (uid,)
+    ).fetchone()
     if not save:
         return None
-    scores, lamps = [json.loads(raw or "null") for raw in save]
+    scores, lamps = [json.loads(raw or "null") for raw in save[:2]]
     by_score, by_lamp = _index(scores), _index(lamps)
+    cleared_raw = save[2]
+    if cleared_raw is None:
+        cleared = {"": []}
+    else:
+        cleared = json.loads(cleared_raw)
+    by_grade = _index(cleared)
     rows = conn.execute("""SELECT song_id,difficulty,score,shiny_perfect_count,perfect_count,
         near_count,miss_count,health,modifier,time_played,coalesce(best_clear_type,clear_type,0) AS lamp
         FROM best_score WHERE user_id=? ORDER BY song_id,difficulty""", (uid,)).fetchall()
     changes = []
+    grades = []
     lower = 0
     added = 0
     for row in rows:
@@ -43,6 +59,16 @@ def prepare(conn, uid):
         old_lamp = by_lamp.get(key)
         score = {**base, "version": 1, **(old or {}), **fields}
         clear = {**base, **(old_lamp or {}), "clear_type": lamp}
+        grade = Score.get_song_grade(score["score"])
+        old_grade_row = by_grade.get(key)
+        grade_row = {"song_id": key[0], "difficulty": key[1], **(old_grade_row or {}), "grade": grade}
+        if old_grade_row is None or old_grade_row.get("grade") != grade:
+            grades.append((*key, old_grade_row.get("grade") if old_grade_row else None, grade))
+            if old_grade_row is None:
+                cleared[""].append(grade_row)
+                by_grade[key] = grade_row
+            else:
+                old_grade_row.update(grade_row)
         if score == old and clear == old_lamp:
             continue
         previous = old.get("score") if old else None
@@ -59,6 +85,7 @@ def prepare(conn, uid):
             lamps[""].append(clear)
         else:
             old_lamp.update(clear)
-    payload = json.dumps(scores), json.dumps(lamps)
-    digest = hashlib.sha256(json.dumps([uid, list(save), payload]).encode()).hexdigest()
-    return dict(changes=changes, added=added, lower=lower, digest=digest), payload
+    payload = json.dumps(scores), json.dumps(lamps), json.dumps(cleared), int(time.time() * 1000)
+    # createdAt is deliberately excluded: it is regenerated on every prepare() call.
+    digest = hashlib.sha256(json.dumps([uid, list(save), payload[:3]]).encode()).hexdigest()
+    return dict(changes=changes, grades=grades, added=added, lower=lower, digest=digest), payload

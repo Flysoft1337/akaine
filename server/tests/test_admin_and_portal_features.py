@@ -1,4 +1,5 @@
 import hashlib
+import io
 import re
 import sqlite3
 import sys
@@ -288,7 +289,7 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         old = dict(song_id="fractureray",difficulty=2,score=9999999,extra=123)
         with closing(sqlite3.connect(self.game_db)) as db:
             db.execute("INSERT INTO user_save VALUES(?,?,?,?,?,?,?,?,?,?)",
-                       (uid,json.dumps({"":[other,old]}),json.dumps({"":[]}),"cleared","unlock","install","device","story",123,"final"))
+                       (uid,json.dumps({"":[other,old]}),json.dumps({"":[]}),json.dumps({"":[]}),"unlock","install","device","story",123,"final"))
             db.execute("INSERT INTO best_score(user_id,song_id,difficulty,score,best_clear_type) VALUES(?,?,?,?,?)",
                        (uid,"extra",1,9000000,4))
             db.commit()
@@ -309,7 +310,12 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
             self.assertEqual(snapshot(),before)
             self.assertEqual(client.post(path,data=dict(form,digest=preview())).status_code,303)
             after = snapshot()
-            self.assertEqual(after[3:],before[3:])
+            self.assertEqual(after[4:8],before[4:8])
+            self.assertEqual(after[9],before[9])
+            self.assertGreater(after[8],int(time.time()*1000)-60000)
+            grades = {r["song_id"]:r["grade"] for r in json.loads(after[3])[""]}
+            self.assertEqual(grades,{"fractureray":6,"extra":2})
+            self.assertTrue(all(set(r)=={"song_id","difficulty","grade"} for r in json.loads(after[3])[""]))
             scores = json.loads(after[1])[""]
             self.assertEqual(scores[0],other)
             self.assertEqual(scores[1]["score"],9980000)
@@ -318,6 +324,14 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
             self.assertEqual({r["song_id"]:r["clear_type"] for r in json.loads(after[2])[""]}["extra"],4)
             self.assertEqual(client.post(path,data=data).status_code,303)
             self.assertEqual(snapshot(),after)
+            db.execute("UPDATE best_score SET score=9990000 WHERE song_id='extra'")
+            db.commit()
+            resp = client.post(path,data=data)
+            self.assertEqual(resp.status_code,200)
+            self.assertIn("评级更新 1",resp.text)
+            self.assertIn("B → EX+",resp.text)
+            digest2 = re.search('name="digest" value="([a-f0-9]+)"',resp.text)[1]
+            self.assertEqual(digest2,re.search('name="digest" value="([a-f0-9]+)"',client.post(path,data=data).text)[1])
             db.execute("UPDATE user_save SET scores_data='invalid' WHERE user_id=?",(uid,))
             db.commit()
             self.assertEqual(client.post(path,data=data).status_code,303)
@@ -422,6 +436,12 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(staff.get(path).status_code, 200)
         for target in ["operations", "permissions", "status", f"player/{uid}"]:
             self.assertEqual(staff.get(path+target).status_code, 403)
+        resp = staff.post(path+"operations", data={"action": "import", "csrf_token": token,
+                          "file": (io.BytesIO(b"{}"), "p.json")}, content_type="multipart/form-data")
+        self.assertEqual(resp.status_code, 403)
+        resp = client.post(path+"operations", data={"action": "import", "csrf_token": csrf,
+                           "file": (io.BytesIO(b"{}"), "p.json")}, content_type="multipart/form-data")
+        self.assertEqual(resp.status_code, 303)
         self.assertEqual(staff.post(path+f"player/{uid}/password", data={"csrf_token":token}).status_code, 403)
         self.assertEqual(staff.post(path+f"player/{self.p3['user_id']}/profile",
                                     data={"csrf_token":token, "role_id":"system"}).status_code, 403)

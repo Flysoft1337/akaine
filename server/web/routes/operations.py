@@ -84,6 +84,33 @@ def register(bp):
                     if action == "export":
                         from portal.player_export import download_player
                         return download_player(conn, request.form.get("uid", type=int))
+                    elif action == "import":
+                        from portal.player_import import MAX_FILE_BYTES, PlayerImportError, preview_import
+                        upload = request.files.get("file")
+                        if upload is None:
+                            abort(400)
+                        raw = upload.read(MAX_FILE_BYTES + 1)
+                        if len(raw) > MAX_FILE_BYTES:
+                            flash("导入文件超过 32 MiB 上限")
+                            return redirect(url_for("index.operations"), code=303)
+                        try:
+                            preview, digest = preview_import(conn, json.loads(raw))
+                        except (PlayerImportError, ValueError, UnicodeDecodeError) as exc:
+                            flash(f"导入文件无效：{exc}")
+                            return redirect(url_for("index.operations"), code=303)
+                        return render_template("web/player_import.html", preview=preview, digest=digest), 200, {"Cache-Control": "private, no-store"}
+                    elif action == "import-apply":
+                        from portal.player_import import PlayerImportError, apply_import
+                        try:
+                            summary = apply_import(conn, request.form.get("digest", ""), request.form.get("uid", type=int))
+                        except PlayerImportError as exc:
+                            flash(str(exc))
+                            return redirect(url_for("index.operations"), code=303)
+                        except sqlite3.Error:
+                            flash("数据库写入失败，已回滚，请稍后重试")
+                            return redirect(url_for("index.operations"), code=303)
+                        flash(f"已回灌玩家 #{summary['uid']}（{sum(summary['tables'].values())} 行，踢出 {summary['kicked']} 条游戏会话）")
+                        return redirect(url_for("index.operations"), code=303)
                     elif action == "notice":
                         body = request.form.get("body","").strip()
                         if not 1 <= len(body) <= 500:

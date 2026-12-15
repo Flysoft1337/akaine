@@ -17,8 +17,11 @@
 <table><thead><tr><th>日期</th>{% for name in ['歌曲','Bundle','APK','游戏 API','门户及后台'] %}<th>{{ name }}</th>{% endfor %}</tr></thead>
 <tbody>{% for row in traffic %}<tr><td>{{ row[0] }}</td>{% for size in row[1:] %}<td>{{ size|filesizeformat(true) }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="6">暂无采样</td></tr>{% endfor %}</tbody></table></details>
 <details class="inv-group"><summary>导出单个玩家数据</summary>
-<p>包含成绩、游玩记录、存档、搭档、物品及世界进度，不含登录凭据和权限。仅供存档，不能直接导入。</p>
+<p>包含成绩、游玩记录、存档、搭档、物品及世界进度，不含登录凭据和权限。可在下方回灌恢复。</p>
 <form method="post" class="inv-actions">{{ token() }}<select required name="uid"><option value="">选择玩家</option>{% for uid,name in players %}<option value="{{ uid }}">{{ name }} · {{ uid }}</option>{% endfor %}</select><button name="action" value="export">下载 JSON</button></form></details>
+<details class="inv-group"><summary>回灌玩家数据（导入 JSON）</summary>
+<p>上传本页面导出的玩家 JSON，预览差异后确认覆盖。仅限超级管理员；会踢出目标玩家的游戏会话。</p>
+<form method="post" enctype="multipart/form-data" class="inv-actions" data-confirm="上传并预览导入文件？">{{ token() }}<input type="file" name="file" accept="application/json,.json" required><button name="action" value="import">预览导入</button></form></details>
 <details class="inv-group"><summary>发布系统通知</summary><form method="post" data-confirm="向全部门户玩家发布通知？">{{ token() }}
 <textarea name="body" maxlength="500" required placeholder="仅显示在门户消息中心，保留最近 20 条"></textarea><button name="action" value="notice">发布通知</button></form></details>
 {% if codes %}

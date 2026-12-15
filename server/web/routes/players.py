@@ -297,13 +297,13 @@ def register(bp) -> None:
                 if result is None:
                     return back("请先在游戏内上传一次云存档。")
                 preview, payload = result
-                if not preview["changes"]:
+                if not preview["changes"] and not preview["grades"]:
                     return back("没有需要写入的成绩。", "info")
                 if not apply:
                     return render_template("web/updateusersave.html", preview=preview, player=player), 200, {"Cache-Control":"no-store"}
                 if request.form.get("digest") != preview["digest"]:
                     return back("成绩或存档已变化，请重新预览。")
-                db.execute("UPDATE user_save SET scores_data=?,clearlamps_data=? WHERE user_id=?", (*payload, uid))
+                db.execute("UPDATE user_save SET scores_data=?,clearlamps_data=?,clearedsongs_data=?,createdAt=? WHERE user_id=?", (*payload, uid))
         except ValueError:
             return back("成绩或存档格式异常，未写入。")
         except sqlite3.Error:
