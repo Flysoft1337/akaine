@@ -753,12 +753,12 @@ html[data-mode=light] {
   .navbar{position:static;backdrop-filter:none}
   .nav-links{display:none}
   .nav-links.expanded{display:flex;position:fixed;z-index:49;bottom:calc(66px + env(safe-area-inset-bottom));left:12px;right:12px;padding:16px;border-radius:16px;background:var(--bg);border:1px solid var(--border);box-shadow:var(--shadow);max-height:65vh;overflow:auto}
-  .nav-links.expanded{flex-direction:column;align-items:stretch;gap:4px}
+  .nav-links.expanded{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:4px;overflow-x:hidden}
   .nav-group{position:static}
   .nav-group-btn{width:100%;color:var(--text);font-weight:700;cursor:default}
   .nav-group-btn:hover,.nav-group:hover .nav-group-btn,.nav-group.active .nav-group-btn{background:none}
   .nav-group-btn .caret{display:none}
-  .nav-menu{position:static;opacity:1;visibility:visible;transform:none;box-shadow:none;border:0;background:transparent;padding:2px 0 8px 6px;min-width:0}
+  .nav-menu{position:static;opacity:1;visibility:visible;transform:none;box-shadow:none;border:0;background:transparent;padding:2px 0 8px 6px;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
   .nav-menu::before{display:none}
   .nav-links.expanded .btn,.nav-logout{width:100%;justify-content:center;margin-top:4px}
   .dock{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;z-index:50;bottom:0;left:0;right:0;background:var(--bg);border-top:1px solid var(--border);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
