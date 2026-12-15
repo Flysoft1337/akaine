@@ -32,3 +32,19 @@ body.console { color:#eef1ff; background:radial-gradient(ellipse at 75% 0,#18274
   .console .anchor-bar { position:static; }
   .console .pair { grid-template-columns:1fr; }
 }
+
+.console .content button:not([type]) {
+  color:#fff;
+  background:linear-gradient(110deg,#673bd4,#3454c4);
+  border-color:transparent;
+  font-weight:600;
+}
+.console .content button:not([type]):hover { background:#5236b3; }
+.console .content :is(button[value="revoke"],button[value="kick"],form[action*="/item/delete"] button:not([type])) {
+  color:#ffd5dd;
+  background:#502339;
+  border-color:#a34b68;
+}
+.console .content :is(button[value="revoke"],button[value="kick"]):hover { background:#722944; }
+.console .content button:focus-visible { outline:2px solid #bfaeff; outline-offset:3px; }
+.console .content textarea::placeholder { color:var(--dim); }
