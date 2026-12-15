@@ -34,3 +34,6 @@
 {% for day,active,signup,total in days %}<tr><td>{{day}}</td><td>{{active}}</td><td>{{signup}}</td><td><meter min="0" max="{{ [1, days|map(attribute=3)|max]|max }}" value="{{total}}"></meter> {{total}}</td></tr>{% endfor %}</table>
 {% endblock %}
 {% endif %}
+<input type="hidden" name="nonce" value="{{ nonce }}">
+<h3>最近执行记录</h3>
+{% for stamp,actor,details in batches %}<details {{ 'open' if loop.first else '' }}><summary>{{ stamp }} · {{ actor }}</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ details }}</p></details>{% else %}<p>暂无批量操作</p>{% endfor %}

@@ -254,8 +254,12 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(client.post("/portal/api/join",json=data).status_code,400)
         self.assertEqual(web_client.post(ops,data={"action":"news","body":"Hello","csrf_token":csrf}).status_code,303)
         self.assertEqual(client.get("/portal/api/news").get_json()["body"],"Hello")
-        form = {"action":"gift","csrf_token":csrf,"players":[self.p1["user_id"],self.p2["user_id"]],"amount":3,"confirm":1}
-        self.assertEqual(web_client.post(ops,data=form).status_code,303)
+        form = {"action":"gift","nonce":"a"*32,"csrf_token":csrf,"players":[self.p1["user_id"],self.p2["user_id"]],"amount":3,"confirm":1}
+        for _ in range(2):
+            self.assertEqual(web_client.post(ops,data=form).status_code,303)
+        with closing(sqlite3.connect(self.game_db)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM portal_batch").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT count(*) FROM user_present WHERE present_id LIKE 'admin_frag_%'").fetchone()[0],2)
 
     def test_portal_admin_access(self):
         uid = self.p1["user_id"]

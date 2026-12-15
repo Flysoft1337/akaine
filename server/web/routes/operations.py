@@ -8,7 +8,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import g, abort, flash, redirect, render_template, request, url_for
 
 from core.constant import Constant
 from portal.auth import open_game_rw
@@ -96,13 +96,27 @@ def register(bp):
                         amount = request.form.get("amount", type=int)
                         if not ids or len(ids)>100 or (action=="gift" and (not amount or not 1 <= amount <= 9999)) or not request.form.get("confirm"):
                             abort(400)
-                        for uid in ids:
-                            if not conn.execute("SELECT 1 FROM user WHERE user_id=?", (uid,)).fetchone():
-                                abort(400)
+                        nonce = request.form.get("nonce","")
+                        if len(nonce)!=32:
+                            abort(400)
+                        actor = str(g.user.get("username","admin") if isinstance(g.user,dict) else g.user)
+                        if not conn.execute("INSERT OR IGNORE INTO portal_batch VALUES(?,?,?,?)",
+                                            (nonce,int(time.time()),actor,"")).rowcount:
+                            flash("这批操作已经处理，请查看执行记录。")
+                            return redirect(url_for("index.operations"),code=303)
+                        selected = [(i,conn.execute("SELECT name FROM user WHERE user_id=?", (i,)).fetchone()) for i in sorted(ids)]
+                        if any(not row for _,row in selected):
+                            abort(400)
+                        details = []
+                        for uid,row in selected:
                             if action == "kick":
-                                kick_user_sessions(conn.cursor(), uid)
+                                removed = kick_user_sessions(conn.cursor(), uid)
+                                result = f"清理 {removed} 条登录及令牌记录，门户会话已失效"
                             else:
-                                send_fragment_present(conn.cursor(), amount, uid)
+                                pid,_ = send_fragment_present(conn.cursor(), amount, uid)
+                                result = f"发放 {amount} 残片 · {pid}"
+                            details.append(f"{row[0]} (#{uid}) · {result}")
+                        conn.execute("UPDATE portal_batch SET details=? WHERE nonce=?", ("\n".join(details),nonce))
                     else:
                         abort(400)
                 if not code:
@@ -113,6 +127,7 @@ def register(bp):
             news = conn.execute("SELECT body FROM portal_news WHERE id=1").fetchone()
             signups = dict(conn.execute("""SELECT date(join_date/1000,'unixepoch','+8 hours'),count(*) FROM user GROUP BY 1"""))
             pending = conn.execute("SELECT count(*) FROM portal_invite WHERE expires>?", (int(time.time()),)).fetchone()[0]
+            batches = conn.execute("SELECT datetime(created,'unixepoch','+8 hours'),actor,details FROM portal_batch ORDER BY rowid DESC LIMIT 20").fetchall()
         days, flags = [], []
         path = Path(Constant.SQLITE_LOG_DATABASE_PATH).resolve()
         if path.is_file():
@@ -141,5 +156,5 @@ def register(bp):
         if target and target not in songs:
             abort(400)
         response = render_template("web/operations.html", **dict(players=players, news=news, pending=pending, code=code,
-            days=days, flags=flags, stats=system_stats(), songs=songs, issues=issues, target=target))
+            batches=batches,nonce=secrets.token_hex(16),days=days, flags=flags, stats=system_stats(), songs=songs, issues=issues, target=target))
         return response, 200, {"Cache-Control":"private, no-store"}
