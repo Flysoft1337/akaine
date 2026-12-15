@@ -13,11 +13,11 @@ export const authState = reactive<{
   refreshedAt: 0,
 })
 
-const b30Key = 'arclight.my-b30.v1'
+const b50Key = 'arclight.my-b50.v1'
 
-export function readMyB30(userId: number): ScoreItem[] | null {
+export function readMyB50(userId: number): ScoreItem[] | null {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(b30Key) || 'null')
+    const saved = JSON.parse(sessionStorage.getItem(b50Key) || 'null')
     if (saved?.userId === userId && Date.now() - saved.time < 15 * 60_000 && Array.isArray(saved.items)) {
       return saved.items
     }
@@ -27,19 +27,29 @@ export function readMyB30(userId: number): ScoreItem[] | null {
   return null
 }
 
-export function saveMyB30(items: ScoreItem[] | null) {
+export function saveMyB50(items: ScoreItem[] | null) {
   try {
-    if (!items || !authState.user) sessionStorage.removeItem(b30Key)
-    else sessionStorage.setItem(b30Key, JSON.stringify({ userId: authState.user.user_id, time: Date.now(), items }))
+    if (!items || !authState.user) sessionStorage.removeItem(b50Key)
+    else sessionStorage.setItem(b50Key, JSON.stringify({ userId: authState.user.user_id, time: Date.now(), items }))
   } catch {
     // The page also works without storage.
+  }
+}
+
+export function clearPreviews() {
+  try {
+    sessionStorage.removeItem('arclight.preview.wide')
+    sessionStorage.removeItem('arclight.preview.vertical')
+  } catch {
+    // Storage is optional.
   }
 }
 
 export function clearSession() {
   authState.user = null
   setCsrfToken('')
-  saveMyB30(null)
+  clearPreviews()
+  saveMyB50(null)
 }
 
 let inflight: Promise<void> | null = null
@@ -83,7 +93,8 @@ export async function loginUser(username: string, password: string): Promise<Pla
   }
   authState.user = res.user
   authState.refreshedAt = Date.now()
-  saveMyB30(null)
+  clearPreviews()
+  saveMyB50(null)
   authState.loaded = true
   setCsrfToken(res.csrf || '')
   return res.user

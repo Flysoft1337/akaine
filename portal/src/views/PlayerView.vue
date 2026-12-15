@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ApiError,
-  b30RenderUrl,
+  b50RenderUrl,
   charIconUrl,
   formatScore,
   formatTime,
@@ -18,10 +18,10 @@ import {
 import PttBadge from '../components/PttBadge.vue'
 import PttTrend from '../components/PttTrend.vue'
 import ProfileSkeleton from '../components/ProfileSkeleton.vue'
-import { authState, clearSession, fetchMe, readMyB30, saveMyB30 } from '../store/auth'
+import { authState, clearSession, fetchMe, readMyB50, saveMyB50 } from '../store/auth'
 import ScoreCardModal from '../components/ScoreCardModal.vue'
 
-type TabKey = 'b30' | 'scores' | 'recent' | 'stats' | 'b30img'
+type TabKey = 'b50' | 'scores' | 'recent' | 'stats' | 'b50img'
 
 const route = useRoute()
 const router = useRouter()
@@ -34,17 +34,17 @@ const target = computed(() => {
 const loading = ref(true)
 const error = ref('')
 const player = ref<PlayerSummary | null>(null)
-const activeTab = ref<TabKey>('b30')
+const activeTab = ref<TabKey>('b50')
 const copiedTip = ref('')
 const copiedIsError = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 
-// B30 state
-const b30Items = ref<ScoreItem[]>([])
-const b30Loaded = ref(false)
-const b30Loading = ref(false)
-const b30Error = ref('')
-const showOverflow = ref(false)
+// B50 state
+const b50Items = ref<ScoreItem[]>([])
+const b50Loaded = ref(false)
+const b50Loading = ref(false)
+const b50Error = ref('')
+const previewOpened = ref(false)
 
 // All scores state
 const scoreRows = ref<ScoreItem[]>([])
@@ -70,11 +70,13 @@ const statsLoaded = ref(false)
 const statsError = ref('')
 let statsSeq = 0
 
-// B30 image state
-const b30Style = ref<'wide' | 'vertical'>('wide')
-const b30ImgLoading = ref(false)
-const b30ImgFailed = ref(false)
-const b30ImgNonce = ref(0)
+// B50 image state
+const b50Style = ref<'wide' | 'vertical'>('wide')
+const b50ImgLoading = ref(false)
+const b50ImgFailed = ref(false)
+const b50PreviewUrl = ref('')
+const previewStale = ref(false)
+let previewRequest: AbortController | undefined
 
 // Modal state
 const modalOpen = ref(false)
@@ -83,29 +85,102 @@ const modalImgUrl = ref('')
 const modalDlUrl = ref('')
 
 let summarySeq = 0
-let b30Seq = 0
+let b50Seq = 0
 let scoresSeq = 0
 let recentSeq = 0
 
-const b30PreviewUrl = computed(() => {
-  const base = b30RenderUrl(target.value, b30Style.value, false)
-  return `${base}&v=${b30ImgNonce.value}`
+function resetPreview() {
+  previewRequest?.abort()
+  b50PreviewUrl.value = ''
+  previewStale.value = false
+  b50ImgFailed.value = false
+  b50ImgLoading.value = false
+}
+
+async function loadPreview() {
+  const profile = player.value
+  if (!profile) return
+  previewRequest?.abort()
+  const controller = new AbortController()
+  previewRequest = controller
+  const { signal } = controller
+  const viewer = authState.user?.user_id
+  const style = b50Style.value
+  const key = 'arclight.preview.' + style
+  const identity = JSON.stringify([viewer, profile.user_id, profile.is_self, profile.is_hide_rating, profile.is_profile_public])
+  b50ImgFailed.value = false
+  previewStale.value = false
+  const headers = new Headers()
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) || 'null')
+    if (saved?.identity === identity && Date.now() - saved.time < 15 * 60_000 &&
+        saved.src?.startsWith('data:image/jpeg;base64,')) {
+      b50PreviewUrl.value = saved.src
+      if (saved.etag) headers.set('If-None-Match', saved.etag)
+    }
+  } catch {
+    // Fetch normally if storage is unavailable.
+  }
+  b50ImgLoading.value = !b50PreviewUrl.value
+  try {
+    const url = b50RenderUrl(target.value, style) + '&preview=1'
+    const res = await fetch(url, { headers, signal, cache: 'no-store' })
+    if (signal.aborted || viewer !== authState.user?.user_id) return
+    if ([401, 403, 404].includes(res.status)) {
+      b50PreviewUrl.value = ''
+      b50ImgFailed.value = true
+      if (res.status === 401 && route.meta.isMe) redirectToLogin()
+      sessionStorage.removeItem(key)
+      return
+    }
+    if (res.status !== 304) {
+      if (!res.ok || !res.headers.get('Content-Type')?.startsWith('image/jpeg')) throw new Error()
+      const blob = await res.blob()
+      const src = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = reject
+        reader.readAsDataURL(blob)
+      })
+      if (signal.aborted || viewer !== authState.user?.user_id) return
+      b50PreviewUrl.value = src
+    }
+    try {
+      sessionStorage.setItem(key, JSON.stringify({
+        identity, time: Date.now(), src: b50PreviewUrl.value,
+        etag: res.headers.get('ETag') || headers.get('If-None-Match'),
+      }))
+    } catch {
+      // A full storage quota must not prevent displaying the image.
+    }
+  } catch {
+    if (signal.aborted) return
+    previewStale.value = !!b50PreviewUrl.value
+    b50ImgFailed.value = !b50PreviewUrl.value
+  } finally {
+    if (!signal.aborted) b50ImgLoading.value = false
+  }
+}
+
+watch(() => authState.user?.user_id, () => {
+  resetPreview()
+  previewOpened.value = false
 })
 
-const b30DownloadUrl = computed(() => b30RenderUrl(target.value, b30Style.value, true))
+const b50DownloadUrl = computed(() => b50RenderUrl(target.value, b50Style.value, true))
 
 async function loadSummary() {
   const seq = ++summarySeq
-  b30Seq++
+  b50Seq++
   scoresSeq++
   recentSeq++
 
   loading.value = true
   error.value = ''
   player.value = null
-  b30Loaded.value = false
-  b30Loading.value = false
-  b30Error.value = ''
+  b50Loaded.value = false
+  b50Loading.value = false
+  b50Error.value = ''
   recentLoaded.value = false
   recentError.value = ''
   statsData.value = null
@@ -113,7 +188,7 @@ async function loadSummary() {
   statsError.value = ''
   statsSeq += 1
   scoresError.value = ''
-  b30Items.value = []
+  b50Items.value = []
   recentItems.value = []
   scoreRows.value = []
   scoreTotal.value = 0
@@ -123,7 +198,8 @@ async function loadSummary() {
   scoreClear.value = 'all'
   scoreSort.value = 'rating'
   scoreOrder.value = 'desc'
-  showOverflow.value = false
+  resetPreview()
+  previewOpened.value = false
   modalOpen.value = false
   modalTitle.value = ''
   modalImgUrl.value = ''
@@ -135,10 +211,10 @@ async function loadSummary() {
     const user = authState.user
     player.value = user
     loading.value = false
-    const cached = readMyB30(user.user_id)
+    const cached = readMyB50(user.user_id)
     if (cached) {
-      b30Items.value = cached
-      b30Loaded.value = true
+      b50Items.value = cached
+      b50Loaded.value = true
     }
     void loadTabData(activeTab.value)
     if (Date.now() - authState.refreshedAt > 15_000) {
@@ -172,35 +248,35 @@ function redirectToLogin() {
   void router.replace({ name: 'login', query: { redirect: '/me' } })
 }
 
-async function loadB30() {
-  if (b30Loading.value) return
-  const seq = ++b30Seq
+async function loadB50() {
+  if (b50Loading.value) return
+  const seq = ++b50Seq
   const owner = route.meta.isMe ? player.value : null
-  b30Loading.value = true
-  b30Error.value = ''
+  b50Loading.value = true
+  b50Error.value = ''
   try {
-    const res = await portalApi.getB30(target.value)
-    if (seq !== b30Seq) return
+    const res = await portalApi.getB50(target.value)
+    if (seq !== b50Seq) return
     if (owner) {
       if (authState.user?.user_id !== owner.user_id) return
       if (!res.is_self || res.player_name !== owner.name) {
         await fetchMe()
-        if (seq === b30Seq) {
+        if (seq === b50Seq) {
           if (!authState.user || authState.user.name !== res.player_name || !res.is_self) return redirectToLogin()
           void loadSummary()
         }
         return
       }
-      saveMyB30(res.items)
+      saveMyB50(res.items)
     }
-    b30Items.value = res.items
-    b30Loaded.value = true
+    b50Items.value = res.items
+    b50Loaded.value = true
   } catch (err: any) {
-    if (seq !== b30Seq) return
+    if (seq !== b50Seq) return
     if (owner && err instanceof ApiError && err.status === 401) return redirectToLogin()
-    b30Error.value = b30Loaded.value ? '刷新失败，当前显示上次的 B30。' : (err?.message || '加载 B30 失败')
+    b50Error.value = b50Loaded.value ? '刷新失败，当前显示上次的 B50。' : (err?.message || '加载 B50 失败')
   } finally {
-    if (seq === b30Seq) b30Loading.value = false
+    if (seq === b50Seq) b50Loading.value = false
   }
 }
 
@@ -265,31 +341,31 @@ async function loadStats() {
 
 async function loadTabData(tab: TabKey) {
   if (!player.value) return
-  if (tab === 'b30') {
-    await loadB30()
+  if (tab === 'b50') {
+    await loadB50()
   } else if (tab === 'scores') {
     await loadScores(false)
   } else if (tab === 'recent') {
     await loadRecent()
   } else if (tab === 'stats') {
     await loadStats()
-  } else if (tab === 'b30img') {
-    b30ImgLoading.value = true
-    b30ImgFailed.value = false
+  } else if (tab === 'b50img' && !b50ImgLoading.value) {
+    previewOpened.value = true
+    void loadPreview()
   }
 }
 
 function selectTab(tab: TabKey) {
   activeTab.value = tab
-  if (tab === 'b30' && b30Loaded.value && !b30Error.value) return
+  if (tab === 'b50' && b50Loaded.value && !b50Error.value) return
   loadTabData(tab)
 }
 
-function switchB30Style(style: 'wide' | 'vertical') {
-  if (b30Style.value === style) return
-  b30Style.value = style
-  b30ImgLoading.value = true
-  b30ImgFailed.value = false
+function switchB50Style(style: 'wide' | 'vertical') {
+  if (b50Style.value === style) return
+  b50Style.value = style
+  resetPreview()
+  void loadPreview()
 }
 
 function openScoreCard(item: ScoreItem) {
@@ -327,8 +403,9 @@ async function copyText(text: string, label: string) {
 }
 
 onBeforeUnmount(() => {
+  previewRequest?.abort()
   summarySeq++
-  b30Seq++
+  b50Seq++
   if (copyTimer) {
     clearTimeout(copyTimer)
     copyTimer = null
@@ -406,12 +483,12 @@ watch(target, () => {
 
         <div class="profile-stats">
           <div class="stat-box">
-            <div class="stat-label">B30 均值</div>
-            <div class="stat-value num">{{ player.b30_avg !== null ? player.b30_avg.toFixed(4) : '--' }}</div>
+            <div class="stat-label">B50 均值</div>
+            <div class="stat-value num">{{ player.b50_avg !== null ? player.b50_avg.toFixed(4) : '--' }}</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">R10 均值</div>
-            <div class="stat-value num">{{ player.r10_avg !== null ? player.r10_avg.toFixed(4) : '--' }}</div>
+            <div class="stat-label">B10 均值</div>
+            <div class="stat-value num">{{ player.b10_avg !== null ? player.b10_avg.toFixed(4) : '--' }}</div>
           </div>
           <div class="stat-box">
             <div class="stat-label">已记录曲目</div>
@@ -434,8 +511,8 @@ watch(target, () => {
 
       <section class="card">
         <div class="tabs">
-          <button class="tab-btn" :class="{ active: activeTab === 'b30' }" type="button" @click="selectTab('b30')">
-            B30 列表
+          <button class="tab-btn" :class="{ active: activeTab === 'b50' }" type="button" @click="selectTab('b50')">
+            B50 列表
           </button>
           <button class="tab-btn" :class="{ active: activeTab === 'scores' }" type="button" @click="selectTab('scores')">
             全部成绩
@@ -446,24 +523,25 @@ watch(target, () => {
           <button class="tab-btn" :class="{ active: activeTab === 'stats' }" type="button" @click="selectTab('stats')">
             数据分析
           </button>
-          <button class="tab-btn" :class="{ active: activeTab === 'b30img' }" type="button" @click="selectTab('b30img')">
-            B30 生成图
+          <button class="tab-btn" :class="{ active: activeTab === 'b50img' }" type="button" @click="selectTab('b50img')">
+            B50 生成图
           </button>
         </div>
 
-        <!-- B30 Tab -->
-        <div v-if="activeTab === 'b30'">
-          <div v-if="b30Error" class="alert alert-error">
-            {{ b30Error }} <button type="button" class="btn btn-sm" @click="loadB30">重试</button>
+        <!-- B50 Tab -->
+        <div v-if="activeTab === 'b50'">
+          <div v-if="b50Error" class="alert alert-error">
+            {{ b50Error }} <button type="button" class="btn btn-sm" @click="loadB50">重试</button>
           </div>
-          <div v-if="!b30Loaded && b30Loading" class="b30-grid" role="status" aria-label="正在加载 B30">
+          <div v-if="!b50Loaded && b50Loading" class="b50-grid" role="status" aria-label="正在加载 B50">
             <div v-for="i in 6" :key="i" class="skeleton" style="height: 110px"></div>
           </div>
-          <div v-else-if="b30Loaded && !b30Items.length" style="color: var(--text-dim)">暂无 B30 成绩记录。</div>
-          <template v-else-if="b30Loaded">
-            <div class="b30-grid">
+          <div v-else-if="b50Loaded && !b50Items.length" style="color: var(--text-dim)">暂无 B50 成绩记录。</div>
+          <template v-else-if="b50Loaded">
+            <p style="color: var(--text-dim)">前 10 张谱面计双倍，PTT = (B50 总和 + B10 总和) ÷ 60。</p>
+            <div class="b50-grid">
               <div
-                v-for="item in b30Items.slice(0, 30)"
+                v-for="item in b50Items"
                 :key="`${item.song_id}-${item.difficulty}`"
                 class="score-card"
                 @click="openScoreCard(item)"
@@ -489,35 +567,6 @@ watch(target, () => {
               </div>
             </div>
 
-            <div v-if="b30Items.length > 30" style="margin-top: 16px">
-              <button class="btn btn-sm" type="button" @click="showOverflow = !showOverflow">
-                {{ showOverflow ? '收起 #31 ~ #40' : `展开 #31 ~ #${b30Items.length}` }}
-              </button>
-              <div v-if="showOverflow" class="b30-grid" style="margin-top: 12px">
-                <div
-                  v-for="item in b30Items.slice(30)"
-                  :key="`${item.song_id}-${item.difficulty}`"
-                  class="score-card"
-                  @click="openScoreCard(item)"
-                >
-                  <div class="jacket-wrap">
-                    <img :src="jacketUrl(item.song_id)" :alt="item.title" loading="lazy" @error="hideMissingImage" />
-                    <span class="rank-pill num">#{{ item.rank }}</span>
-                  </div>
-                  <div class="score-main">
-                    <div class="song-title" :title="item.title">{{ item.title }}</div>
-                    <div class="score-number num">{{ formatScore(item.score) }}</div>
-                    <div class="score-meta">
-                      <span class="diff-badge" :class="`diff-${item.difficulty}`">
-                        {{ item.difficulty_name }} {{ item.constant !== null ? item.constant.toFixed(1) : '?' }}
-                      </span>
-                      <span class="clear-badge" :class="`clear-${item.clear_short}`">{{ item.clear_short }}</span>
-                      <span class="num" style="margin-left: auto">PTT {{ item.rating.toFixed(3) }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
           </template>
         </div>
 
@@ -710,52 +759,54 @@ watch(target, () => {
           </template>
         </div>
 
-        <!-- B30 Render Tab -->
-        <div v-if="activeTab === 'b30img'">
+        <!-- B50 Render Tab -->
+        <div v-if="previewOpened" v-show="activeTab === 'b50img'">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px">
             <div style="display: flex; gap: 8px">
               <button
                 class="btn btn-sm"
-                :class="{ 'btn-primary': b30Style === 'wide' }"
+                :class="{ 'btn-primary': b50Style === 'wide' }"
                 type="button"
-                @click="switchB30Style('wide')"
+                @click="switchB50Style('wide')"
               >
                 横版宽图
               </button>
               <button
                 class="btn btn-sm"
-                :class="{ 'btn-primary': b30Style === 'vertical' }"
+                :class="{ 'btn-primary': b50Style === 'vertical' }"
                 type="button"
-                @click="switchB30Style('vertical')"
+                @click="switchB50Style('vertical')"
               >
                 竖版长图
               </button>
               <button
                 class="btn btn-sm"
                 type="button"
-                @click="b30ImgNonce += 1; b30ImgLoading = true; b30ImgFailed = false"
+                @click="loadPreview()"
               >
                 刷新图片
               </button>
             </div>
-            <a v-if="!b30ImgFailed" class="btn btn-sm btn-primary" :href="b30DownloadUrl" download>
+            <a v-if="!b50ImgFailed" class="btn btn-sm" :href="b50RenderUrl(target, b50Style)" target="_blank" rel="noopener">查看原图</a>
+            <a v-if="!b50ImgFailed" class="btn btn-sm btn-primary" :href="b50DownloadUrl" download>
               下载原图
             </a>
           </div>
 
-          <div v-if="b30ImgLoading && !b30ImgFailed" style="text-align: center; padding: 36px; color: var(--text-dim)">
-            正在渲染 B30 图片，请稍候...
+          <div v-if="b50ImgLoading && !b50ImgFailed" style="text-align: center; padding: 36px; color: var(--text-dim)">
+            正在加载 B50 图片…
           </div>
-          <div v-if="b30ImgFailed" class="alert alert-error">
-            B30 图片生成失败（可能该账号暂无足够有效成绩）。
+          <div v-if="previewStale" style="color: var(--warning)">更新失败，正在显示上次的预览。</div>
+          <div v-if="b50ImgFailed" class="alert alert-error">
+            B50 图片生成失败（可能该账号暂无足够有效成绩）。
           </div>
           <img
-            v-show="!b30ImgLoading && !b30ImgFailed"
+            v-if="b50PreviewUrl && !b50ImgFailed"
             class="render-preview"
-            :src="b30PreviewUrl"
-            alt="B30 图"
-            @load="b30ImgLoading = false"
-            @error="b30ImgLoading = false; b30ImgFailed = true"
+            :src="b50PreviewUrl"
+            alt="B50 图"
+            @load="b50ImgLoading = false"
+            @error="b50ImgLoading = false; b50ImgFailed = true"
           />
         </div>
       </section>

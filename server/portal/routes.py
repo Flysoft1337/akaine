@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import io
 import os
 import re
 import sqlite3
@@ -354,7 +355,7 @@ def create_blueprint(
         pm_count = 0
         fr_count = 0
         ex_plus_count = 0
-        b30_avg: Optional[float] = None
+        b50_avg: Optional[float] = None
         if "best_score" in tables:
             agg = conn.execute(
                 "SELECT COUNT(*) AS total, "
@@ -369,22 +370,14 @@ def create_blueprint(
                 pm_count = int(agg["pm_cnt"] or 0)
                 fr_count = int(agg["fr_cnt"] or 0)
                 ex_plus_count = int(agg["exp_cnt"] or 0)
-            b30_rows = conn.execute(
-                "SELECT rating FROM best_score WHERE user_id = ? AND rating > 0 ORDER BY rating DESC, score DESC LIMIT 30",
+            b50_rows = conn.execute(
+                "SELECT rating FROM best_score WHERE user_id = ? AND rating > 0 ORDER BY rating DESC, score DESC, song_id, difficulty LIMIT 50",
                 (uid,),
             ).fetchall()
-            if b30_rows:
-                b30_avg = sum(float(r["rating"]) for r in b30_rows) / 30.0
+            if b50_rows:
+                b50_avg = sum(float(r["rating"]) for r in b50_rows) / 50.0
 
-        r10_avg: Optional[float] = None
-        if "recent30" in tables:
-            r10_rows = conn.execute(
-                "SELECT MAX(rating) AS rating FROM recent30 WHERE user_id = ? AND rating > 0 "
-                "GROUP BY song_id, difficulty ORDER BY rating DESC LIMIT 10",
-                (uid,),
-            ).fetchall()
-            if r10_rows:
-                r10_avg = sum(float(r["rating"]) for r in r10_rows) / len(r10_rows)
+        b10_avg = sum(float(r["rating"]) for r in b50_rows[:10]) / 10 if b50_avg is not None else None
 
         summary = {
             "user_id": uid,
@@ -400,8 +393,8 @@ def create_blueprint(
             "character_id": char_id,
             "character_name": char_name,
             "is_char_uncapped": is_uncapped,
-            "b30_avg": round(b30_avg, 4) if (show_ptt and b30_avg is not None) else None,
-            "r10_avg": round(r10_avg, 4) if (show_ptt and r10_avg is not None) else None,
+            "b50_avg": round(b50_avg, 4) if (show_ptt and b50_avg is not None) else None,
+            "b10_avg": round(b10_avg, 4) if (show_ptt and b10_avg is not None) else None,
             "stats": {
                 "total_scores": total_scores,
                 "pm_count": pm_count,
@@ -582,11 +575,11 @@ def create_blueprint(
                 chart_total_players = int(lb_row["total_players"])
                 if pb_score is not None or not is_recent:
                     chart_rank = int(lb_row["higher_count"] or 0) + 1
-            b30_rows = conn.execute(
-                "SELECT song_id, difficulty FROM best_score WHERE user_id = ? AND rating > 0 ORDER BY rating DESC, score DESC LIMIT 30",
+            b50_rows = conn.execute(
+                "SELECT song_id, difficulty FROM best_score WHERE user_id = ? AND rating > 0 ORDER BY rating DESC, score DESC, song_id, difficulty LIMIT 50",
                 (uid,),
             ).fetchall()
-            for idx, b_row in enumerate(b30_rows, 1):
+            for idx, b_row in enumerate(b50_rows, 1):
                 if str(b_row["song_id"]) == song_id and int(b_row["difficulty"]) == diff_id:
                     b30_rank = idx
                     break
@@ -909,6 +902,7 @@ def create_blueprint(
                 conn.close()
 
     @bp.get("/players/<target>/b30")
+    @bp.get("/players/<target>/b50")
     def player_b30(target: str):
         conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
         try:
@@ -921,7 +915,7 @@ def create_blueprint(
             uid = int(player["user_id"])
             tables = _existing_tables(conn)
             items: list[dict] = []
-            b30_avg: Optional[float] = None
+            b50_avg: Optional[float] = None
             if "best_score" in tables:
                 has_chart = "chart" in tables
                 chart_join = "LEFT JOIN chart c ON c.song_id = b.song_id" if has_chart else ""
@@ -935,22 +929,14 @@ def create_blueprint(
                     f"b.rating, b.perfect_count, b.shiny_perfect_count, b.near_count, b.miss_count, b.time_played, "
                     f"{chart_cols} FROM best_score b {chart_join} "
                     "WHERE b.user_id = ? AND b.rating > 0 "
-                    "ORDER BY b.rating DESC, b.score DESC LIMIT 40",
+                    "ORDER BY b.rating DESC, b.score DESC, b.song_id, b.difficulty LIMIT 50",
                     (uid,),
                 ).fetchall()
                 items = [_format_score_item(dict(r), rank=idx) for idx, r in enumerate(rows, 1)]
                 if items:
-                    b30_avg = sum(float(x["rating"]) for x in items[:30]) / 30.0
+                    b50_avg = sum(float(x["rating"]) for x in rows[:50]) / 50.0
 
-            r10_avg: Optional[float] = None
-            if "recent30" in tables:
-                r10_rows = conn.execute(
-                    "SELECT MAX(rating) AS rating FROM recent30 WHERE user_id = ? AND rating > 0 "
-                    "GROUP BY song_id, difficulty ORDER BY rating DESC LIMIT 10",
-                    (uid,),
-                ).fetchall()
-                if r10_rows:
-                    r10_avg = sum(float(r["rating"]) for r in r10_rows) / len(r10_rows)
+            b10_avg = sum(float(r["rating"]) for r in rows[:10]) / 10 if items else None
 
             hide_rating = bool(int(player.get("is_hide_rating") or 0))
             show_ptt = is_self or not hide_rating
@@ -958,8 +944,8 @@ def create_blueprint(
                 "player_name": str(player["name"]),
                 "is_hide_rating": hide_rating,
                 "is_self": is_self,
-                "b30_avg": round(b30_avg, 4) if (show_ptt and b30_avg is not None) else None,
-                "r10_avg": round(r10_avg, 4) if (show_ptt and r10_avg is not None) else None,
+                "b50_avg": round(b50_avg, 4) if (show_ptt and b50_avg is not None) else None,
+                "b10_avg": round(b10_avg, 4) if (show_ptt and b10_avg is not None) else None,
                 "items": items,
             })
         finally:
@@ -1095,6 +1081,7 @@ def create_blueprint(
                 conn.close()
 
     @bp.get("/players/<target>/render/b30")
+    @bp.get("/players/<target>/render/b50")
     def render_b30(target: str):
         style = (request.args.get("style") or "wide").strip().lower()
         if style not in {"wide", "vertical"}:
@@ -1113,26 +1100,17 @@ def create_blueprint(
             uid = int(player["user_id"])
             tables = _existing_tables(conn)
             if "best_score" not in tables:
-                return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B30"}), 404
+                return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B50"}), 404
             sig_scores = [
                 (r[0], r[1], r[2], round(float(r[3] or 0), 4), r[4])
                 for r in conn.execute(
                     "SELECT song_id, difficulty, score, rating, COALESCE(best_clear_type, clear_type) "
-                    "FROM best_score WHERE user_id = ? AND rating > 0 ORDER BY rating DESC, score DESC LIMIT 50",
+                    "FROM best_score WHERE user_id = ? AND rating > 0 ORDER BY rating DESC, score DESC, song_id, difficulty LIMIT 50",
                     (uid,),
                 ).fetchall()
             ]
             if not sig_scores:
-                return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B30"}), 404
-            r10_sig = []
-            if "recent30" in tables:
-                r10_sig = [
-                    round(float(r[0] or 0), 4)
-                    for r in conn.execute(
-                        "SELECT rating FROM recent30 WHERE user_id = ? AND rating > 0 ORDER BY rating DESC LIMIT 10",
-                        (uid,),
-                    ).fetchall()
-                ]
+                return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B50"}), 404
             sig_payload = {
                 "uid": uid,
                 "style": style,
@@ -1143,15 +1121,22 @@ def create_blueprint(
                 "char": player.get("character_id"),
                 "uncap": int(bool(player.get("is_char_uncapped")) and not bool(player.get("is_char_uncapped_override"))),
                 "scores": sig_scores,
-                "r10": r10_sig,
             }
         finally:
             if not _ro_pooled:
                 conn.close()
 
         cache = _get_cache()
-        cache_key = cache.make_key("b30-v2", sig_payload)
-        image_bytes = cache.get(cache_key, "jpg")
+        cache_key = cache.make_key("b50-v1", sig_payload)
+        preview = not download and request.args.get("preview") == "1"
+        preview_key = cache.make_key("b50-preview-v1", sig_payload)
+        image_bytes = cache.get(preview_key, "jpg") if preview else None
+        if image_bytes is None:
+            image_bytes = cache.get(cache_key, "jpg")
+            resize = preview
+        else:
+            resize = False
+        cached = image_bytes is not None
         if image_bytes is None:
             limiter_key = f"user:{viewer_uid}" if viewer_uid is not None else f"ip:{_client_ip()}"
             if not render_limiter.hit(limiter_key):
@@ -1164,13 +1149,27 @@ def create_blueprint(
                     else b30n_gen.render_b30n(db_path, uid, show_hidden_ptt=is_self)
                 )
             except bot_core.ValidationError:
-                return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B30"}), 404
+                return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B50"}), 404
             cache.put(cache_key, "jpg", image_bytes)
 
+        if resize:
+            from PIL import Image
+            with Image.open(io.BytesIO(image_bytes)) as image:
+                image.thumbnail((1536 if style == "wide" else 1200, 3600), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                image.save(buf, "JPEG", quality=80, progressive=True)
+                image_bytes = buf.getvalue()
+            cache.put(preview_key, "jpg", image_bytes)
+
         resp = Response(image_bytes, mimetype="image/jpeg")
+        resp.headers["X-Render-Cache"] = "HIT" if cached else "MISS"
+        if preview:
+            resp.headers["Cache-Control"] = "private, no-cache, must-revalidate"
+            resp.set_etag(hashlib.sha256(image_bytes).hexdigest())
+            resp.make_conditional(request)
         if download:
             safe_name = _safe_filename_part(str(player.get("name") or "player"))
-            resp.headers["Content-Disposition"] = f'attachment; filename="arclight_b30_{safe_name}_{style}.jpg"'
+            resp.headers["Content-Disposition"] = f'attachment; filename="arclight_b50_{safe_name}_{style}.jpg"'
         return resp
 
     @bp.get("/players/<target>/render/recent")

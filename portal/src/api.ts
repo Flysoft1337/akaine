@@ -19,8 +19,8 @@ export interface PlayerSummary {
   character_id: number
   character_name: string
   is_char_uncapped: boolean
-  b30_avg: number | null
-  r10_avg: number | null
+  b50_avg: number | null
+  b10_avg: number | null
   stats: PlayerStats
   active_game_sessions?: number
 }
@@ -278,15 +278,15 @@ export const portalApi = {
       `/portal/api/players/${encodeURIComponent(target)}/summary`,
     )
   },
-  getB30(target: string) {
+  getB50(target: string) {
     return requestJson<{
       player_name: string
       is_hide_rating: boolean
       is_self: boolean
-      b30_avg: number | null
-      r10_avg: number | null
+      b50_avg: number | null
+      b10_avg: number | null
       items: ScoreItem[]
-    }>(`/portal/api/players/${encodeURIComponent(target)}/b30`)
+    }>(`/portal/api/players/${encodeURIComponent(target)}/b50`)
   },
   getScores(
     target: string,
@@ -394,10 +394,10 @@ export function charIconUrl(characterId: number, uncapped: boolean): string {
   return `/portal/api/assets/char/${characterId}?uncapped=${uncapped ? 1 : 0}`
 }
 
-export function b30RenderUrl(target: string, style: 'wide' | 'vertical', download = false): string {
+export function b50RenderUrl(target: string, style: 'wide' | 'vertical', download = false): string {
   const params = new URLSearchParams({ style })
   if (download) params.set('download', '1')
-  return `/portal/api/players/${encodeURIComponent(target)}/render/b30?${params}`
+  return `/portal/api/players/${encodeURIComponent(target)}/render/b50?${params}`
 }
 
 export function scoreRenderUrl(target: string, songId: string, difficulty: number, download = false): string {

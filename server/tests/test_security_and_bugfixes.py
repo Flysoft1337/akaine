@@ -478,10 +478,10 @@ class SecurityAndBugfixTests(unittest.TestCase):
         prof = p_client.get(f"/portal/api/players/{self.p1['user_code']}/summary").get_json()
         self.assertFalse(prof["player"]["is_char_uncapped"])
         self.assertTrue(prof["player"]["is_hide_rating"])
-        self.assertIsNone(prof["player"]["b30_avg"])
-        self.assertIsNone(prof["player"]["r10_avg"])
+        self.assertIsNone(prof["player"]["b50_avg"])
+        self.assertIsNone(prof["player"]["b10_avg"])
 
-        # Unhide rating and deduplicate recent30 by (song_id, difficulty) for r10_avg
+        # Unhide rating and verify recent30 cannot affect B10
         now_ms = int(time.time() * 1000)
         with closing(sqlite3.connect(self.game_db)) as conn:
             conn.execute(
@@ -506,9 +506,9 @@ class SecurityAndBugfixTests(unittest.TestCase):
             conn.commit()
 
         b30_res = p_client.get(f"/portal/api/players/{self.p1['user_code']}/b30").get_json()
-        # Unique charts are fractureray (max 12.8) and sayonarahatsukoi (9.0) -> avg 10.9
-        self.assertIsNone(b30_res["b30_avg"])
-        self.assertAlmostEqual(b30_res["r10_avg"], 10.9, places=3)
+        # Recent scores alone do not populate the best list.
+        self.assertIsNone(b30_res["b50_avg"])
+        self.assertIsNone(b30_res["b10_avg"])
 
         # show_hidden_ptt flag in _query_b30n_data when is_hide_rating = 1
         with closing(sqlite3.connect(self.game_db)) as conn:
@@ -529,7 +529,24 @@ class SecurityAndBugfixTests(unittest.TestCase):
         self_data = b30n_generator._query_b30n_data(self.game_db, self.p1["user_id"], show_hidden_ptt=True)
         self.assertFalse(self_data["hide_ptt"])
         self.assertEqual(self_data["raw_ptt"], 1250)
-        self.assertAlmostEqual(self_data["r10_avg"], 10.9, places=3)
+        self.assertAlmostEqual(self_data["b10_avg"], 1.28, places=3)
+        self.assertAlmostEqual(self_data["b50_avg"], 12.8 / 50)
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute("UPDATE user SET is_hide_rating=0 WHERE user_id=?", (self.p1["user_id"],))
+            conn.executemany(
+                "INSERT INTO best_score (user_id, song_id, difficulty, score, shiny_perfect_count, perfect_count, near_count, miss_count, time_played, best_clear_type, clear_type, rating, score_v2) "
+                "VALUES (?, ?, 2, 9900000, 900, 1200, 5, 2, ?, 2, 2, ?, 0)",
+                [(self.p1["user_id"], f"chart{i}", now_ms, 10 - i / 10) for i in range(50)],
+            )
+            conn.commit()
+        result = p_client.get(f"/portal/api/players/{self.p1['user_code']}/b50").get_json()
+        self.assertEqual(len(result["items"]), 50)
+        ratings = [12.8] + [10 - i / 10 for i in range(49)]
+        self.assertAlmostEqual(result["b50_avg"], sum(ratings) / 50)
+        self.assertAlmostEqual(result["b10_avg"], sum(ratings[:10]) / 10)
+        data = b30n_generator._query_b30n_data(self.game_db, self.p1["user_id"])
+        self.assertEqual(len(data["entries"]), 50)
+        self.assertAlmostEqual(data["theory_max"], (sum(ratings) + sum(ratings[:10])) / 60)
 
 
 if __name__ == "__main__":

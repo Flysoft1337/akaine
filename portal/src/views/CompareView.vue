@@ -52,7 +52,7 @@ onMounted(() => {
     <section class="card">
       <h2 style="margin: 0 0 6px">双人成绩对比</h2>
       <p style="margin: 0 0 14px; color: var(--text-dim); font-size: 0.9rem">
-        对比两位玩家的 PTT、B30/R10 与共同谱面分差。
+        对比两位玩家的 PTT、B50/B10 与共同谱面分差。
       </p>
       <form style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center" @submit.prevent="runCompare">
         <input v-model="targetA" class="input" style="max-width: 220px" placeholder="玩家 A（用户名 / 好友码）" />
@@ -76,7 +76,7 @@ onMounted(() => {
             <PttBadge :raw-ptt="result.player_a.rating_ptt" :display="result.player_a.ptt_display" />
           </div>
           <p style="margin: 8px 0 0; color: var(--text-dim); font-size: 0.86rem">
-            B30: {{ result.player_a.b30_avg?.toFixed(4) ?? '--' }} · R10: {{ result.player_a.r10_avg?.toFixed(4) ?? '--' }} · PM {{ result.player_a.stats.pm_count }}
+            B50: {{ result.player_a.b50_avg?.toFixed(4) ?? '--' }} · B10: {{ result.player_a.b10_avg?.toFixed(4) ?? '--' }} · PM {{ result.player_a.stats.pm_count }}
           </p>
         </div>
 
@@ -98,7 +98,7 @@ onMounted(() => {
             <PttBadge :raw-ptt="result.player_b.rating_ptt" :display="result.player_b.ptt_display" />
           </div>
           <p style="margin: 8px 0 0; color: var(--text-dim); font-size: 0.86rem">
-            B30: {{ result.player_b.b30_avg?.toFixed(4) ?? '--' }} · R10: {{ result.player_b.r10_avg?.toFixed(4) ?? '--' }} · PM {{ result.player_b.stats.pm_count }}
+            B50: {{ result.player_b.b50_avg?.toFixed(4) ?? '--' }} · B10: {{ result.player_b.b10_avg?.toFixed(4) ?? '--' }} · PM {{ result.player_b.stats.pm_count }}
           </p>
         </div>
       </section>

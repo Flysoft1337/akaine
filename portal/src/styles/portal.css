@@ -438,8 +438,8 @@ select {
   to { background-position: -70% 0; }
 }
 
-/* B30 Cards */
-.b30-grid {
+/* B50 Cards */
+.b50-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 12px;

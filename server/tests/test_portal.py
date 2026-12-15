@@ -263,6 +263,21 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(r1.data, b"\xff\xd8\xffFAKEJPG")
             self.assertEqual(mock_b30.call_count, 1)
 
+        import io
+        from PIL import Image
+        original = io.BytesIO()
+        Image.new("RGB", (2000, 1000)).save(original, "JPEG")
+        url = "/portal/api/players/PortalOne/render/b50?style=vertical"
+        with patch("b30n_generator.render_b30n", return_value=original.getvalue()) as render:
+            preview = self.client.get(url + "&preview=1")
+            self.assertEqual(preview.status_code, 200)
+            self.assertEqual(Image.open(io.BytesIO(preview.data)).width, 1200)
+            again = self.client.get(url + "&preview=1", headers={"If-None-Match": preview.headers["ETag"]})
+            self.assertEqual(again.status_code, 304)
+            self.assertEqual(again.data, b"")
+            self.assertEqual(self.client.get(url + "&download=1").data, original.getvalue())
+            self.assertEqual(render.call_count, 1)
+
         with patch("score_card_renderer.render_score_card", return_value=b"\x89PNGFAKE") as mock_card:
             c1 = self.client.get("/portal/api/players/PortalOne/render/score?song_id=fractureray&difficulty=2")
             c2 = self.client.get("/portal/api/players/PortalOne/render/score?song_id=fractureray&difficulty=2")

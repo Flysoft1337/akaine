@@ -54,7 +54,7 @@ onMounted(() => {
   <div>
     <section class="card hero">
       <h1>Arclight 玩家门户</h1>
-      <p>查询公开玩家档案、Best 30 与历史成绩单，生成 B30 / 单曲成绩图，或登录管理账号安全。</p>
+      <p>查询公开玩家档案、Best 50 与历史成绩单，生成 B50 / 单曲成绩图，或登录管理账号安全。</p>
       <form class="hero-search" @submit.prevent="goLookup">
         <input
           v-model="query"
