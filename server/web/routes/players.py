@@ -584,6 +584,11 @@ def register(bp) -> None:
         if detail is None:
             flash('玩家不存在')
             return redirect(url_for('index.all_player'))
+        from core.world import MapParser
+        detail["maps"] = MapParser().world_info
+        detail["progress"] = {w["map_id"]:w for w in detail["worlds"]}
+        detail["levels"] = {ch["character_id"]:ch for ch in detail["chars"]}
+        detail["packs"] = {i["item_id"] for i in detail["items"] if i["type"]=="pack" and i["amount"]>0}
         return render_template('web/player_detail.html', player=detail)
 
     @bp.route('/player/<int:user_id>/kick', methods=['POST'])

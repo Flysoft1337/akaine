@@ -294,7 +294,10 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertIn(csrf, client.get(path+"create-player").text)
         self.assertIn(path+"player/", client.get(path+"quick-jump?q=FeatBeta").location)
         self.assertNotIn('href="/web/', home.text)
-        self.assertIn(csrf, client.get(path+f"player/{other}").text)
+        detail = client.get(path+f"player/{other}").text
+        self.assertIn(csrf, detail)
+        self.assertIn('id="collection"', detail)
+        self.assertIn('id="find-content"', detail)
         self.assertEqual(client.get("/web/").status_code, 302)
         staff = app.test_client()
         login(staff, "FeatBeta", self.pw2)

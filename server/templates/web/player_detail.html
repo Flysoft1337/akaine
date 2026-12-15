@@ -14,6 +14,7 @@
 <nav class="anchor-bar" aria-label="{{ tr('区块跳转') }}">
   <a href="#profile">{{ tr('核心资料') }}</a>
   <a href="#scores">{{ tr('成绩') }} ({{ player.scores|length }})</a>
+  <a href="#collection">内容管理</a>
   <a href="#chars">{{ tr('搭档') }} ({{ player['chars']|length }})</a>
   <a href="#items">{{ tr('道具') }} ({{ player['items']|length }})</a>
   <a href="#world">{{ tr('世界模式') }} ({{ player.worlds|length }})</a>
@@ -235,6 +236,7 @@
   {% else %}<p class="hint">{{ tr('暂无成绩。') }}</p>{% endif %}
 </details>
 
+{% include 'web/collection.html' %}
 <details id="chars" class="detail-section">
   <summary>{{ tr('搭档管理') }} ({{ player['chars']|length }})</summary>
   <div class="card-actions" style="margin-bottom:12px">

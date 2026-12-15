@@ -1,0 +1,49 @@
+<details id="collection" class="detail-section">
+<summary>内容管理 · 曲包 / 搭档 / 世界模式</summary>
+<style>
+#collection .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:12px;max-height:60vh;overflow:auto;padding:8px}
+#collection .tile{display:grid;align-content:start;gap:8px;padding:14px;border:1px solid #9182d660;border-radius:14px;overflow-wrap:anywhere}
+#collection [hidden]{display:none}
+#collection progress,#collection input:not([type=checkbox]){width:100%;accent-color:#8964db;min-width:0}
+#collection .owned{background:#35b79516}
+#collection .tile img{width:62px;height:62px;object-fit:contain}
+</style>
+<label>查找内容 <input type="search" placeholder="曲包 ID、搭档名称或地图" id="find-content"></label>
+{% macro token() %}<input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">{% endmacro %}
+<details open><summary>曲包 · 已拥有 {{ player.packs|length }}</summary>
+<div class="tiles">
+{% for id,kind in player.all_items if kind=='pack' %}
+{% set owned = id in player.packs %}
+<form class="tile {{ 'owned' if owned }}" method="post" data-confirm="确认{{ '移除' if owned else '授予' }}曲包 {{ id }}？" action="{{ url_for('index.player_delete_item' if owned else 'index.player_save_item',user_id=player.user_id) }}">
+{{ token() }}<input type="hidden" name="item_type" value="pack"><input type="hidden" name="item_id" value="{{ id }}">
+<input type="hidden" name="amount" value="1"><strong>{{ id }}</strong>
+<span>{{ '已拥有' if owned else '未拥有' }}</span><button>{{ '移除' if owned else '解锁' }}</button>
+</form>{% endfor %}
+</div></details>
+<details><summary>搭档 · 已拥有 {{ player.levels|length }}</summary><div class="tiles">
+{% for id,name,cap,can in player.all_chars %}{% set ch=player.levels.get(id) %}
+<form class="tile {{ 'owned' if ch }}" method="post" action="{{ url_for('index.player_save_char',user_id=player.user_id) }}">
+{{ token() }}<input type="hidden" name="character_id" value="{{ id }}">
+<img loading="lazy" alt="" src="https://portal.flysoft.top/portal/api/assets/char/{{ id }}?uncapped={{ 1 if ch and ch.is_uncapped else 0 }}">
+<strong>#{{ id }} {{ name }}</strong><span>{{ 'Lv.' ~ ch.level if ch else '未拥有' }} / {{ cap }}</span>
+<progress max="{{ cap }}" value="{{ ch.level if ch else 0 }}"></progress>
+<label>等级<input type="number" min="1" max="{{ cap }}" name="level" value="{{ ch.level if ch else 1 }}" required></label>
+{% if can %}<label>觉醒<select name="is_uncapped"><option value="0">未觉醒</option><option value="1" {{ 'selected' if ch and ch.is_uncapped }}>已觉醒</option></select></label>{% endif %}
+<button>{{ '保存' if ch else '添加搭档' }}</button></form>{% endfor %}</div></details>
+<details><summary>世界模式 · {{ player.maps|length }} 张地图</summary><div class="tiles">
+{% for id,m in player.maps|dictsort %}{% set w=player.progress.get(id) %}
+<form class="tile {{ 'owned' if w and not w.is_locked }}" method="post" action="{{ url_for('index.player_save_world',user_id=player.user_id) }}">
+{{ token() }}<input type="hidden" name="map_id" value="{{ id }}"><strong>{{ id }}</strong>
+<span>第 {{ m.chapter }} 章 · {{ m.step_count }} 格 · {{ '未开始' if not w else '锁定' if w.is_locked else '已解锁' }}</span>
+<progress max="{{ m.step_count or 1 }}" value="{{ w.curr_position if w else 0 }}"></progress>
+<label>当前位置<input name="curr_position" type="number" min="0" max="{{ m.step_count }}" required value="{{ w.curr_position if w else 0 }}"></label>
+<label>当前格进度<input name="curr_capture" type="number" min="0" step="any" required value="{{ w.curr_capture if w else 0 }}"></label>
+<label><input name="is_locked" type="checkbox" value="1" {{ 'checked' if w and w.is_locked }}>锁定</label><button>保存地图</button>
+</form>{% endfor %}</div></details>
+<script>
+document.getElementById('find-content').addEventListener('input',function(){
+  const query=this.value.trim().toLowerCase()
+  document.querySelectorAll('#collection .tile').forEach(tile=>tile.hidden=!tile.textContent.toLowerCase().includes(query))
+})
+</script>
+</details>
