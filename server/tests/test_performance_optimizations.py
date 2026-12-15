@@ -93,6 +93,131 @@ class PerformanceOptimizationTests(unittest.TestCase):
         self.assertIn("idx_user_user_code", leg_idx)
         self.assertIn("idx_best_score_user_rating", leg_idx)
 
+    def test_log_database_performance_indexes(self):
+        """user_score is the only unbounded table; its two portal hot reads used to
+        sort through a TEMP B-TREE on every request."""
+        legacy_log = Path(self.temp.name) / "legacy_log.db"
+        with closing(sqlite3.connect(legacy_log)) as conn:
+            conn.executescript(
+                "CREATE TABLE user_score (user_id INTEGER, song_id TEXT, difficulty INTEGER, "
+                "time_played INTEGER, score INTEGER, rating REAL);"
+            )
+            conn.commit()
+
+        FileChecker()._ensure_log_performance_indexes(str(legacy_log))
+
+        with closing(sqlite3.connect(legacy_log)) as conn:
+            idx = {
+                row[0]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()
+            }
+            self.assertIn("idx_log_user_score_user_time", idx)
+            self.assertIn("idx_log_user_score_song_diff_score", idx)
+            for label, sql in (
+                ("by user + recent", "SELECT * FROM user_score WHERE user_id=1 ORDER BY time_played DESC LIMIT 50"),
+                ("by chart + best", "SELECT * FROM user_score WHERE song_id='a' AND difficulty=3 ORDER BY score DESC LIMIT 50"),
+            ):
+                plan = " | ".join(r[-1] for r in conn.execute("EXPLAIN QUERY PLAN " + sql))
+                self.assertNotIn("TEMP B-TREE", plan, f"{label}: {plan}")
+
+        # idempotent on a re-run (startup path runs it on every boot)
+        FileChecker()._ensure_log_performance_indexes(str(legacy_log))
+
+    def test_charts_index_cache_and_public_cache_header(self):
+        """The chart index must be built once per data change, not once per request."""
+        import portal
+        from flask import Flask
+
+        class _Cur:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def fetchall(self):
+                return self._rows
+
+            def fetchone(self):
+                return self._rows[0] if self._rows else None
+
+        class _CountingConn:
+            def __init__(self):
+                self.calls: list[str] = []
+                self.gen = 7
+                self.charts = [
+                    {"song_id": "song_alpha", "name": "Alpha", "rating_pst": 50, "rating_prs": 80,
+                     "rating_ftr": 125, "rating_byn": None, "rating_etr": None},
+                    {"song_id": "song_beta", "name": "Beta", "rating_pst": None, "rating_prs": 60,
+                     "rating_ftr": 100, "rating_byn": None, "rating_etr": None},
+                ]
+                self.stats = [{"song_id": "song_alpha", "cnt": 4, "pm_cnt": 1}]
+
+            def execute(self, sql, params=()):
+                norm = " ".join(sql.split())
+                self.calls.append(norm)
+                if norm.startswith("SELECT name FROM sqlite_master"):
+                    # _existing_tables reads these positionally (r[0])
+                    return _Cur([("chart",), ("best_score",), ("user",)])
+                if norm.startswith("PRAGMA database_list"):
+                    return _Cur([])
+                if norm.startswith("PRAGMA data_version"):
+                    return _Cur([(self.gen,)])
+                if "FROM best_score GROUP BY song_id" in norm:
+                    return _Cur(self.stats)
+                if "FROM chart ORDER BY song_id ASC" in norm:
+                    return _Cur(self.charts)
+                return _Cur([])
+
+            def close(self):
+                pass
+
+        fake = _CountingConn()
+        app = Flask("perf_charts_test")
+        app.register_blueprint(portal.create_blueprint(
+            game_db_path=self.game_db, log_db_path=Path(self.temp.name) / "log.db",
+            asset_root=SERVER_ROOT / "assets", cache_dir=Path(self.temp.name) / "cache"))
+        client = app.test_client()
+
+        with patch.object(Config, "ENABLE_PLAYER_PORTAL", True), \
+                patch("portal.routes.open_game_ro_pooled", lambda *_a, **_k: (fake, False)):
+            first = client.get("/portal/api/charts?page=1&per_page=1")
+            second = client.get("/portal/api/charts?page=2&per_page=1")
+            searched = client.get("/portal/api/charts?q=alpha")
+
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(second.status_code, 200)
+            aggregates = [c for c in fake.calls if "FROM best_score GROUP BY song_id" in c]
+            builds = [c for c in fake.calls if "FROM chart ORDER BY song_id ASC" in c]
+            self.assertEqual(len(aggregates), 1, aggregates)
+            self.assertEqual(len(builds), 1, builds)
+
+            # pagination still correct off the cached index
+            self.assertEqual(first.get_json()["total"], 2)
+            self.assertEqual(first.get_json()["items"][0]["song_id"], "song_alpha")
+            self.assertEqual(second.get_json()["items"][0]["song_id"], "song_beta")
+            self.assertEqual(searched.get_json()["total"], 1)
+            # play_count still merged
+            self.assertEqual(first.get_json()["items"][0]["play_count"], 4)
+
+            # public directory reads may be cached at the edge
+            self.assertEqual(first.headers.get("Cache-Control"), "public, max-age=20")
+
+            # a data change bumps data_version -> the next request rebuilds
+            fake.gen = 8
+            fake.calls.clear()
+            client.get("/portal/api/charts")
+            self.assertEqual(len([c for c in fake.calls if "FROM chart ORDER BY song_id ASC" in c]), 1)
+
+            # TTL=0 disables the cache entirely
+            with patch.object(Config, "PORTAL_CHART_CACHE_TTL", 0):
+                fake.calls.clear()
+                client.get("/portal/api/charts")
+                client.get("/portal/api/charts")
+                self.assertEqual(len([c for c in fake.calls if "FROM chart ORDER BY song_id ASC" in c]), 2)
+
+            # max-age=0 keeps the default private, no-store policy
+            with patch.object(Config, "PORTAL_PUBLIC_API_CACHE_MAX_AGE", 0):
+                off = client.get("/portal/api/charts")
+                self.assertEqual(off.headers.get("Cache-Control"), "private, no-store")
+
     def test_character_list_and_user_info_query_counts(self):
         with closing(sqlite3.connect(self.game_db)) as conn:
             for cid in range(20):

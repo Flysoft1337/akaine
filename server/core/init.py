@@ -305,7 +305,25 @@ class FileChecker:
                         f'Failed to update the file `{Config.SQLITE_LOG_DATABASE_PATH}`')
                     return False
 
+        # Runs on both fresh and existing log databases: user_score is the only
+        # unbounded table, and without these composites the portal hot reads sort
+        # into a TEMP B-TREE on every request.
+        self._ensure_log_performance_indexes(Config.SQLITE_LOG_DATABASE_PATH)
         return True
+
+    def _ensure_log_performance_indexes(self, db_path: str) -> None:
+        index_defs = (
+            ('user_score', 'CREATE INDEX IF NOT EXISTS idx_log_user_score_user_time ON user_score (user_id, time_played DESC)'),
+            ('user_score', 'CREATE INDEX IF NOT EXISTS idx_log_user_score_song_diff_score ON user_score (song_id, difficulty, score DESC)'),
+        )
+        with Connect(db_path, logger=self.logger) as c:
+            tables = {
+                row[0]
+                for row in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            }
+            for table_name, ddl in index_defs:
+                if table_name in tables:
+                    c.execute(ddl)
 
     def _check_update_database_main(self, db_path=Config.SQLITE_DATABASE_PATH, init_class=DatabaseInit) -> bool:
         if not self.check_file(db_path):

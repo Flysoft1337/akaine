@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -45,6 +46,7 @@ SONG_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 _DIFF_SHORT = {0: "PST", 1: "PRS", 2: "FTR", 3: "BYD", 4: "ETR"}
 _CC_COLS = ("rating_pst", "rating_prs", "rating_ftr", "rating_byn", "rating_etr")
+_RATING_KEYS = ("pst", "prs", "ftr", "byn", "etr")
 
 
 def _load_renderers(root: Path, asset_root: Path):
@@ -1466,10 +1468,112 @@ def create_blueprint(
                     "total_scores": int(r["total_scores"] or 0),
                     "pm_count": int(r["pm_count"] or 0),
                 })
-            return jsonify({"items": items, "total": total, "limit": limit, "offset": offset})
+            return _publicly_cacheable(jsonify({"items": items, "total": total, "limit": limit, "offset": offset}))
         finally:
             if not _ro_pooled:
                 conn.close()
+
+    # --- public chart index cache -----------------------------------------------------
+    # /charts used to re-run a full best_score aggregate plus per-chart CC math on every
+    # page view and every search keystroke. It was the only portal endpoint that fell
+    # over under concurrency (12 ms -> 386 ms p95 at 40 parallel, GIL-bound). The
+    # expensive part is query-independent, so it is built once per data change and then
+    # filtered/paginated per request.
+    _CHART_CACHE_TTL_DEFAULT = 20.0
+    _CHART_CACHE_MAX_ENTRIES = 8
+    _chart_cache: dict[tuple, tuple[float, list]] = {}
+    _chart_cache_lock = threading.Lock()
+
+    def _publicly_cacheable(response: Response) -> Response:
+        """Allow CDN caching for anonymous-invariant public directory reads.
+
+        charts/leaderboard output does not vary by login state (self-hidden players are
+        excluded for everyone), so one cached body is correct for all visitors. The
+        blueprint default stays `private, no-store`; set PORTAL_PUBLIC_API_CACHE_MAX_AGE
+        to 0 to switch this off.
+        """
+        age = int(getattr(Config, "PORTAL_PUBLIC_API_CACHE_MAX_AGE", 20) or 0)
+        if age > 0:
+            response.headers["Cache-Control"] = f"public, max-age={age}"
+        return response
+
+    def _chart_cache_key(conn: sqlite3.Connection) -> tuple:
+        """(file identity, data_version) - the inode part survives a restored/replaced DB."""
+        try:
+            st = os.stat(_get_game_db())
+            file_id: tuple = (st.st_dev, st.st_ino)
+        except OSError:
+            file_id = (0, 0)
+        try:
+            gen = int(conn.execute("PRAGMA data_version").fetchone()[0])
+        except sqlite3.Error:
+            gen = -1
+        return (file_id, gen)
+
+    def _build_chart_index(conn: sqlite3.Connection) -> list:
+        tables = _existing_tables(conn)
+        if "chart" not in tables:
+            return []
+        play_stats: dict[str, tuple[int, int]] = {}
+        if "best_score" in tables:
+            for sr in conn.execute(
+                "SELECT song_id, COUNT(*) AS cnt, "
+                "SUM(CASE WHEN COALESCE(best_clear_type, clear_type) = 3 THEN 1 ELSE 0 END) AS pm_cnt "
+                "FROM best_score GROUP BY song_id"
+            ).fetchall():
+                play_stats[str(sr["song_id"])] = (int(sr["cnt"] or 0), int(sr["pm_cnt"] or 0))
+        index = []
+        for r in conn.execute(
+            "SELECT song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr "
+            "FROM chart ORDER BY song_id ASC"
+        ).fetchall():
+            sid = str(r["song_id"])
+            title = str(r["name"] or sid)
+            pcnt, pmcnt = play_stats.get(sid, (0, 0))
+            index.append({
+                "song_id": sid,
+                "title": title,
+                "ratings": {
+                    key: (round(int(r[col]) / 10.0, 1) if r[col] is not None and int(r[col]) > 0 else None)
+                    for key, col in zip(_RATING_KEYS, _CC_COLS)
+                },
+                "play_count": pcnt,
+                "pm_count": pmcnt,
+            })
+        return index
+
+    def _chart_index(conn: sqlite3.Connection) -> list:
+        ttl = float(getattr(Config, "PORTAL_CHART_CACHE_TTL", _CHART_CACHE_TTL_DEFAULT) or 0)
+        if ttl <= 0:
+            return _build_chart_index(conn)
+        key = _chart_cache_key(conn)
+        now = time.monotonic()
+        with _chart_cache_lock:
+            hit = _chart_cache.get(key)
+            if hit is not None and now - hit[0] < ttl:
+                return hit[1]
+        built = _build_chart_index(conn)
+        with _chart_cache_lock:
+            if len(_chart_cache) >= _CHART_CACHE_MAX_ENTRIES:
+                _chart_cache.clear()
+            _chart_cache[key] = (time.monotonic(), built)
+        return built
+
+    def _chart_row_matches(row: dict, q: str, diff_filter: Optional[int], min_cc, max_cc) -> bool:
+        if q and q not in row["song_id"].lower() and q not in row["title"].lower():
+            return False
+        ccs = [row["ratings"][k] for k in _RATING_KEYS]
+        if diff_filter is not None and ccs[diff_filter] is None:
+            return False
+        if min_cc is None and max_cc is None:
+            return True
+        check_vals = [ccs[diff_filter]] if diff_filter is not None else [c for c in ccs if c is not None]
+        return any(
+            v is not None
+            and (min_cc is None or v >= min_cc - 1e-6)
+            and (max_cc is None or v <= max_cc + 1e-6)
+            for v in check_vals
+        )
 
     @bp.get("/charts")
     def list_charts():
@@ -1491,67 +1595,19 @@ def create_blueprint(
 
         conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
         try:
-            tables = _existing_tables(conn)
-            if "chart" not in tables:
-                return jsonify({"items": [], "total": 0, "page": page, "per_page": per_page})
-
-            play_stats: dict[str, tuple[int, int]] = {}
-            if "best_score" in tables:
-                for sr in conn.execute(
-                    "SELECT song_id, COUNT(*) AS cnt, "
-                    "SUM(CASE WHEN COALESCE(best_clear_type, clear_type) = 3 THEN 1 ELSE 0 END) AS pm_cnt "
-                    "FROM best_score GROUP BY song_id"
-                ).fetchall():
-                    play_stats[str(sr["song_id"])] = (int(sr["cnt"] or 0), int(sr["pm_cnt"] or 0))
-
-            all_rows = conn.execute(
-                "SELECT song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr FROM chart ORDER BY song_id ASC"
-            ).fetchall()
-
-            matched = []
-            for r in all_rows:
-                sid = str(r["song_id"])
-                title = str(r["name"] or sid)
-                if q and q not in sid.lower() and q not in title.lower():
-                    continue
-                ccs = [
-                    round(int(r[col]) / 10.0, 1) if r[col] is not None and int(r[col]) > 0 else None
-                    for col in _CC_COLS
-                ]
-                if diff_filter is not None and ccs[diff_filter] is None:
-                    continue
-                if min_cc is not None or max_cc is not None:
-                    check_vals = [ccs[diff_filter]] if diff_filter is not None else [c for c in ccs if c is not None]
-                    if not any(
-                        v is not None
-                        and (min_cc is None or v >= min_cc - 1e-6)
-                        and (max_cc is None or v <= max_cc + 1e-6)
-                        for v in check_vals
-                    ):
-                        continue
-                pcnt, pmcnt = play_stats.get(sid, (0, 0))
-                matched.append({
-                    "song_id": sid,
-                    "title": title,
-                    "ratings": {
-                        "pst": ccs[0],
-                        "prs": ccs[1],
-                        "ftr": ccs[2],
-                        "byn": ccs[3],
-                        "etr": ccs[4],
-                    },
-                    "play_count": pcnt,
-                    "pm_count": pmcnt,
-                })
-
+            base = _chart_index(conn)
+            matched = [
+                row for row in base
+                if _chart_row_matches(row, q, diff_filter, min_cc, max_cc)
+            ]
             total = len(matched)
             start = (page - 1) * per_page
-            return jsonify({
+            return _publicly_cacheable(jsonify({
                 "items": matched[start:start + per_page],
                 "total": total,
                 "page": page,
                 "per_page": per_page,
-            })
+            }))
         finally:
             if not _ro_pooled:
                 conn.close()

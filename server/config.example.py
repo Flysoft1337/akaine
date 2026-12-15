@@ -16,6 +16,13 @@ class Config:
     # False 时旧的直连 /web 入口关闭，后台仅可通过 /portal/api/admin/web/ 访问（含本地隧道）。
     ENABLE_LEGACY_WEB_ADMIN = True
     ENABLE_PLAYER_PORTAL = False
+    # Portal 公开曲库索引的进程内缓存秒数（0 = 关闭）。/portal/api/charts 原本每次请求
+    # 都要对 best_score 做一次全量聚合再对 chart 全表算 CC，是门户唯一会在并发下
+    # 退化的接口。数据写入（data_version）会立即失效，否则最多陈旧这么多秒。
+    PORTAL_CHART_CACHE_TTL = 20
+    # 公开且不区分登录态的目录接口（/charts、/leaderboard）允许 CDN 缓存的秒数（0 = 关闭）。
+    # 门户默认仍是 private, no-store；仅在确实挂了反向代理/CDN 时建议保持开启。
+    PORTAL_PUBLIC_API_CACHE_MAX_AGE = 20
     MAX_CONTENT_LENGTH = 2 * 1024 * 1024
 
     # Game API routing & client version policy
