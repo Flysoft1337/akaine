@@ -201,6 +201,7 @@ def create_blueprint(
     login_user_limiter = ArcLimiter(getattr(Config, "PORTAL_LOGIN_RATE_LIMIT", "15/5 minutes"), "portal_login_user")
     render_limiter = ArcLimiter("20/1 minute", "portal_render")
     redeem_limiter = ArcLimiter("10/5 minutes", "portal_redeem")
+    friend_limiter = ArcLimiter("20/5 minutes", "portal_friend_ops")
 
     from . import studio
     bp = Blueprint("portal", __name__, url_prefix="/portal/api")
@@ -2160,6 +2161,133 @@ def create_blueprint(
 
             row = _load_user_by_id(rw, sess.user_id)
             return jsonify({"ok": True, "user": _build_summary(rw, row, is_self=True) if row else None})
+        finally:
+            rw.close()
+
+    @bp.get("/account/friends")
+    def account_friends():
+        db_path = _get_game_db()
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
+        try:
+            sess, _ = _current_viewer(conn)
+            if sess is None:
+                return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+            if "friend" not in _existing_tables(conn):
+                return jsonify({"items": [], "max_friend": Constant.MAX_FRIEND_COUNT})
+            rows = conn.execute(
+                """
+                SELECT u.user_id, u.name, u.user_code, u.character_id,
+                       COALESCE(u.is_char_uncapped, 0) AS is_char_uncapped,
+                       COALESCE(u.is_char_uncapped_override, 0) AS is_char_uncapped_override,
+                       CASE WHEN COALESCE(u.is_hide_rating, 0) = 0 THEN u.rating_ptt END AS rating_ptt,
+                       EXISTS(SELECT 1 FROM friend b
+                              WHERE b.user_id_me = u.user_id AND b.user_id_other = f.user_id_me) AS is_mutual
+                FROM friend f JOIN user u ON u.user_id = f.user_id_other
+                WHERE f.user_id_me = ?
+                ORDER BY u.name COLLATE NOCASE
+                """,
+                (sess.user_id,),
+            ).fetchall()
+            items = [
+                {
+                    "user_id": int(r["user_id"]),
+                    "name": str(r["name"]),
+                    "user_code": str(r["user_code"]),
+                    "character_id": int(r["character_id"] or 0),
+                    "is_char_uncapped": bool(r["is_char_uncapped"]) and not bool(r["is_char_uncapped_override"]),
+                    "rating_ptt": round(int(r["rating_ptt"]) / 100.0, 3) if r["rating_ptt"] is not None else None,
+                    "ptt_display": _format_ptt(int(r["rating_ptt"])) if r["rating_ptt"] is not None else None,
+                    "is_mutual": bool(r["is_mutual"]),
+                }
+                for r in rows
+            ]
+            return jsonify({"items": items, "max_friend": Constant.MAX_FRIEND_COUNT})
+        finally:
+            if not _ro_pooled:
+                conn.close()
+
+    @bp.post("/account/friends/add")
+    def account_friend_add():
+        ip = _client_ip()
+        db_path = _get_game_db()
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
+        try:
+            sess, _ = _current_viewer(conn)
+        finally:
+            if not _ro_pooled:
+                conn.close()
+        if sess is None:
+            return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+        if not verify_csrf(sess):
+            return jsonify({"error": "csrf_invalid", "message": "安全校验失败，请刷新页面重试"}), 403
+        if not friend_limiter.hit(f"user:{sess.user_id}:{ip}"):
+            return jsonify({"error": "rate_limited", "message": "操作过于频繁，请稍后再试"}), 429
+
+        body = request.get_json(silent=True) or {}
+        code = str(body.get("friend_code") or "").strip()
+        if not USER_CODE_RE.match(code):
+            return jsonify({"error": "invalid_code", "message": "请输入 9 位数字好友码"}), 400
+
+        rw = open_game_rw(db_path)
+        try:
+            rw.execute("BEGIN IMMEDIATE")
+            target = rw.execute("SELECT user_id FROM user WHERE user_code = ?", (code,)).fetchone()
+            if target is None:
+                rw.rollback()
+                return jsonify({"error": "not_found", "message": "未找到该好友码对应的玩家"}), 404
+            other = int(target[0])
+            if other == sess.user_id:
+                rw.rollback()
+                return jsonify({"error": "self_add", "message": "不能添加自己为好友"}), 400
+            if rw.execute("SELECT 1 FROM friend WHERE user_id_me = ? AND user_id_other = ?", (sess.user_id, other)).fetchone():
+                rw.rollback()
+                return jsonify({"error": "already_friend", "message": "对方已经是你的好友"}), 409
+            count = rw.execute("SELECT count(*) FROM friend WHERE user_id_me = ?", (sess.user_id,)).fetchone()[0]
+            if count >= Constant.MAX_FRIEND_COUNT:
+                rw.rollback()
+                return jsonify({"error": "friend_list_full", "message": "好友列表已满"}), 409
+            rw.execute("INSERT INTO friend (user_id_me, user_id_other) VALUES (?, ?)", (sess.user_id, other))
+            row = rw.execute("SELECT name, user_code FROM user WHERE user_id = ?", (other,)).fetchone()
+            rw.commit()
+            return jsonify({"ok": True, "friend": {"user_id": other, "name": str(row[0]), "user_code": str(row[1])}})
+        except sqlite3.Error:
+            rw.rollback()
+            return jsonify({"error": "db_error", "message": "操作失败，请稍后重试"}), 500
+        finally:
+            rw.close()
+
+    @bp.post("/account/friends/remove")
+    def account_friend_remove():
+        db_path = _get_game_db()
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
+        try:
+            sess, _ = _current_viewer(conn)
+        finally:
+            if not _ro_pooled:
+                conn.close()
+        if sess is None:
+            return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+        if not verify_csrf(sess):
+            return jsonify({"error": "csrf_invalid", "message": "安全校验失败，请刷新页面重试"}), 403
+
+        body = request.get_json(silent=True) or {}
+        try:
+            other = int(body.get("user_id"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "invalid_user", "message": "无效的玩家编号"}), 400
+        if other <= 0 or other == sess.user_id:
+            return jsonify({"error": "invalid_user", "message": "无效的玩家编号"}), 400
+
+        rw = open_game_rw(db_path)
+        try:
+            cur = rw.execute("DELETE FROM friend WHERE user_id_me = ? AND user_id_other = ?", (sess.user_id, other))
+            rw.commit()
+            if not cur.rowcount:
+                return jsonify({"error": "not_found", "message": "对方不是你的好友"}), 404
+            return jsonify({"ok": True})
+        except sqlite3.Error:
+            rw.rollback()
+            return jsonify({"error": "db_error", "message": "操作失败，请稍后重试"}), 500
         finally:
             rw.close()
 

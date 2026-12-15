@@ -5,6 +5,7 @@ import {
   formatTime,
   portalApi,
   setCsrfToken,
+  type FriendItem,
   type GameSessionItem,
   type OwnedCharacterItem,
   type PresentInboxItem,
@@ -26,6 +27,14 @@ const redeemErr = ref('')
 
 const presents = ref<PresentInboxItem[]>([])
 const presentsLoading = ref(false)
+
+const friends = ref<FriendItem[]>([])
+const friendsLoading = ref(false)
+const friendErr = ref('')
+const friendMsg = ref('')
+const maxFriend = ref(0)
+const newFriendCode = ref('')
+const friendBusy = ref(false)
 
 const sessions = ref<GameSessionItem[]>([])
 const sessionsLoading = ref(false)
@@ -77,11 +86,26 @@ async function loadProfile() {
 }
 
 const presentErr = ref('')
+async function loadFriends() {
+  friendsLoading.value = true
+  friendErr.value = ''
+  try {
+    const res = await portalApi.getMyFriends()
+    friends.value = res.items
+    maxFriend.value = res.max_friend
+  } catch {
+    friendErr.value = '好友列表加载失败'
+  } finally {
+    friendsLoading.value = false
+  }
+}
+
 async function loadSelfServiceData() {
   presentsLoading.value = sessionsLoading.value = true
   presentErr.value = sessionErr.value = ''
   await Promise.all([
     loadProfile(),
+    loadFriends(),
     portalApi.getMyPresents().then(res => { presents.value = res.items })
       .catch(() => { presentErr.value = '礼物加载失败' })
       .finally(() => { presentsLoading.value = false }),
@@ -132,6 +156,42 @@ async function onRedeem() {
     redeemErr.value = err?.message || '兑换失败'
   } finally {
     redeemSubmitting.value = false
+  }
+}
+
+async function onAddFriend() {
+  friendMsg.value = ''
+  friendErr.value = ''
+  const code = newFriendCode.value.trim()
+  if (!/^[0-9]{9}$/.test(code)) {
+    friendErr.value = '请输入 9 位数字好友码'
+    return
+  }
+  friendBusy.value = true
+  try {
+    const res = await portalApi.addFriend(code)
+    newFriendCode.value = ''
+    friendMsg.value = `已添加好友：${res.friend.name}`
+    await loadFriends()
+  } catch (err: any) {
+    friendErr.value = err?.message || '添加失败'
+  } finally {
+    friendBusy.value = false
+  }
+}
+
+async function onRemoveFriend(f: FriendItem) {
+  friendMsg.value = ''
+  friendErr.value = ''
+  friendBusy.value = true
+  try {
+    await portalApi.removeFriend(f.user_id)
+    friendMsg.value = `已删除好友：${f.name}`
+    friends.value = friends.value.filter(x => x.user_id !== f.user_id)
+  } catch (err: any) {
+    friendErr.value = err?.message || '删除失败'
+  } finally {
+    friendBusy.value = false
   }
 }
 
@@ -259,6 +319,42 @@ async function onRevokeSessions() {
     </section>
 
     <section class="card">
+      <h3 style="margin: 0 0 6px">好友管理 ({{ friends.length }}<template v-if="maxFriend"> / {{ maxFriend }}</template>)</h3>
+      <p style="margin: 0 0 12px; color: var(--text-dim); font-size: 0.9rem">
+        按好友码添加好友，或删除已有好友；对方也加了你时标记为「互加」。
+      </p>
+      <div v-if="friendErr" class="alert alert-error">{{ friendErr }}</div>
+      <div v-if="friendMsg" role="status" class="alert alert-success">{{ friendMsg }}</div>
+      <form style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px" @submit.prevent="onAddFriend">
+        <input v-model="newFriendCode" class="input" style="max-width: 220px" inputmode="numeric" maxlength="9" placeholder="输入 9 位好友码" aria-label="好友码" />
+        <button class="btn btn-primary" type="submit" :disabled="friendBusy">{{ friendBusy ? '处理中…' : '添加好友' }}</button>
+      </form>
+      <LoadingRows v-if="friendsLoading" />
+      <div v-else-if="!friends.length" style="color: var(--text-dim); font-size: 0.9rem">还没有好友，输入对方好友码添加吧。</div>
+      <div v-else style="display: grid; gap: 8px">
+        <div
+          v-for="f in friends"
+          :key="f.user_id"
+          style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(255,255,255,0.04)"
+        >
+          <div style="display: flex; align-items: center; gap: 10px; min-width: 0">
+            <img :src="charIconUrl(f.character_id, f.is_char_uncapped)" alt="" style="width: 36px" />
+            <div style="font-size: 0.88rem; min-width: 0">
+              <strong>{{ f.name }}</strong>
+              <span v-if="f.is_mutual" class="mutual-tag">互加</span>
+              <div style="color: var(--text-dim); font-size: 0.8rem">
+                {{ f.user_code }} ·
+                <template v-if="f.ptt_display">PTT {{ f.ptt_display }}</template>
+                <template v-else>PTT 已隐藏</template>
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-sm" type="button" :disabled="friendBusy" @click="onRemoveFriend(f)">删除</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
       <h2 style="margin: 0 0 6px">兑换码核销</h2>
       <p style="margin: 0 0 14px; color: var(--text-dim); font-size: 0.9rem">
         在此直接核销兑换码；奖励中的残片会同步发送至你的游戏内邮箱。
@@ -369,6 +465,8 @@ img { width: 52px; aspect-ratio: 1; object-fit: contain; border-radius: 14px; ba
 .visitor strong { font-size: 1.25rem; }
 .visitor span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .save { justify-self: start; }
+.mutual-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: .72rem;
+  background: #7952db33; color: #cbb8ff; border: 1px solid #7952db66; vertical-align: 1px; }
 dialog { width: min(720px, 94vw); max-height: 95dvh; padding: 0; background: var(--surface, #151a30); color: var(--text);
   border: 1px solid var(--border-strong); border-radius: 20px; box-shadow: var(--shadow); }
 dialog::backdrop { background: #06091dcc; backdrop-filter: blur(6px); }

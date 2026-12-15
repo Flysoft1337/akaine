@@ -177,6 +177,17 @@ export interface OwnedCharacterItem {
   is_favorite: boolean
 }
 
+export interface FriendItem {
+  user_id: number
+  name: string
+  user_code: string
+  character_id: number
+  is_char_uncapped: boolean
+  rating_ptt: number | null
+  ptt_display: string | null
+  is_mutual: boolean
+}
+
 export interface MeResponse {
   authenticated: boolean
   csrf?: string
@@ -385,6 +396,21 @@ export const portalApi = {
     return requestJson<{ ok: boolean; user: PlayerSummary | null }>('/portal/api/account/profile', {
       method: 'POST',
       body: JSON.stringify(payload),
+    })
+  },
+  getMyFriends() {
+    return requestJson<{ items: FriendItem[]; max_friend: number }>('/portal/api/account/friends')
+  },
+  addFriend(friend_code: string) {
+    return requestJson<{ ok: boolean; friend: { user_id: number; name: string; user_code: string } }>(
+      '/portal/api/account/friends/add',
+      { method: 'POST', body: JSON.stringify({ friend_code }) },
+    )
+  },
+  removeFriend(user_id: number) {
+    return requestJson<{ ok: boolean }>('/portal/api/account/friends/remove', {
+      method: 'POST',
+      body: JSON.stringify({ user_id }),
     })
   },
 }
