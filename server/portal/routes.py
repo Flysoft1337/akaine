@@ -1720,18 +1720,18 @@ def create_blueprint(
                         if "user_score" in ltables:
                             cutoff_ms = int((time.time() - 30 * 86400) * 1000)
                             s_rows = lconn.execute(
-                                "SELECT time_played FROM user_score WHERE user_id = ? AND time_played >= ?",
-                                (uid, cutoff_ms),
+                                "SELECT time_played FROM user_score WHERE user_id = ? AND time_played >= ? ORDER BY time_played",
+                                (uid, cutoff_ms // 1000),
                             ).fetchall()
                             day_counts: dict[str, int] = {}
                             for sr in s_rows:
                                 sec = _normalize_ts(sr["time_played"])
-                                if sec > 0:
-                                    dkey = datetime.datetime.fromtimestamp(sec, tz=datetime.timezone.utc).strftime("%m-%d")
+                                if sec >= cutoff_ms // 1000:
+                                    dkey = datetime.datetime.fromtimestamp(sec, tz=datetime.timezone(datetime.timedelta(hours=8))).strftime("%m-%d")
                                     day_counts[dkey] = day_counts.get(dkey, 0) + 1
                             recent_activity = [
                                 {"date": k, "count": day_counts[k]}
-                                for k in sorted(day_counts.keys())
+                                for k in day_counts
                             ]
                     finally:
                         lconn.close()
