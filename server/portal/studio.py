@@ -183,6 +183,11 @@ def register(bp, game, log, viewer, cols, limiter, client_ip):
                 params.extend([request.args.get("song"),request.args.get("diff",type=int)])
             return jsonify(plays=db.execute(sql+" ORDER BY time_played",params).fetchall())
 
+    @bp.get("/history")
+    def history():
+        from .telemetry import report
+        return jsonify(days=report())
+
     @bp.get("/health")
     def health():
         from core import maintenance

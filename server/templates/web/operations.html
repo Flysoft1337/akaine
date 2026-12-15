@@ -12,6 +12,10 @@
 .inv-group summary{cursor:pointer;line-height:1.8}
 .inv-group small{display:block}
 </style>
+<details class="inv-group"><summary>阿里云源站流量 · 近 7 天（北京时间）</summary>
+<p>按响应正文统计，不含 CDN 命中、R2 和网络协议开销。仅统计采集开启后的数据。</p>
+<table><thead><tr><th>日期</th>{% for name in ['歌曲','Bundle','APK','游戏 API','门户及后台'] %}<th>{{ name }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in traffic %}<tr><td>{{ row[0] }}</td>{% for size in row[1:] %}<td>{{ size|filesizeformat(true) }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="6">暂无采样</td></tr>{% endfor %}</tbody></table></details>
 <details class="inv-group"><summary>导出单个玩家数据</summary>
 <p>包含成绩、游玩记录、存档、搭档、物品及世界进度，不含登录凭据和权限。仅供存档，不能直接导入。</p>
 <form method="post" class="inv-actions">{{ token() }}<select required name="uid"><option value="">选择玩家</option>{% for uid,name in players %}<option value="{{ uid }}">{{ name }} · {{ uid }}</option>{% endfor %}</select><button name="action" value="export">下载 JSON</button></form></details>

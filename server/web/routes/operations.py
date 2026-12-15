@@ -202,6 +202,7 @@ def register(bp):
         songs, issues = inventory(target)
         if target and target not in songs:
             abort(400)
-        response = render_template("web/operations.html", **dict(players=players, news=news, pending=pending, codes=codes,
+        from portal.telemetry import report
+        response = render_template("web/operations.html", traffic=report(True), **dict(players=players, news=news, pending=pending, codes=codes,
             issued=issued,groups=groups,invite_nonce=secrets.token_hex(16),batches=batches,nonce=secrets.token_hex(16),days=days, flags=flags, stats=system_stats(), songs=songs, issues=issues, target=target))
         return response, 200, {"Cache-Control":"private, no-store"}
