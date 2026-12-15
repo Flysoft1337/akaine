@@ -1,0 +1,9 @@
+{
+  "name":"Arclight 玩家门户","short_name":"Arclight","lang":"zh-CN",
+  "start_url":"/","scope":"/","display":"standalone",
+  "background_color":"#0b0e1a","theme_color":"#171d33",
+  "icons":[
+    {"src":"/assets/app-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"/assets/app-512.png","sizes":"512x512","type":"image/png"}
+  ]
+}
