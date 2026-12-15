@@ -57,7 +57,9 @@
 <input type="hidden" name="invite_nonce" value="{{ invite_nonce }}">
 <input type="hidden" name="action" value="invite">
 <label>生成数量 <input type="number" name="count" min="1" max="100" required value="1"></label>
-<button type="submit">生成邀请码</button><small>每次 1–100 个 · 24 小时有效</small></form>
+<label>批次名称 <input name="label" maxlength="40" placeholder="选填"></label>
+<label>有效小时 <input type="number" name="hours" min="1" max="720" required value="24"></label>
+<button type="submit">生成邀请码</button><small>每次 1–100 个 · 有效期 1–720 小时</small></form>
 <script>
 const issueForm = document.getElementById('issue-invites')
 issueForm.addEventListener('submit', () => { issueForm.querySelector('button').disabled = true })
@@ -68,8 +70,8 @@ window.addEventListener('pageshow', () => { issueForm.querySelector('button').di
 <h3>邀请码记录 · {{ groups|length }} 组</h3>
 {% for batch_id,group in groups.items() %}
 <details class="inv-group">
-<summary>{{ '批次 ' ~ batch_id[:10] if batch_id else '历史单码' }} · 共 {{ group.records|length }} 个{% if batch_id %} · {{ group.expiry }} 到期（北京）{% endif %}
-<small>可用 {{ group.available }}　已使用 {{ group.used }}　已撤销 {{ group.revoked }}　已过期 {{ group.expired }}</small></summary>
+<summary>{% if group.label %}{{ group.label }} · {% endif %}{{ '批次 ' ~ batch_id[:10] if batch_id else '历史单码' }} · 共 {{ group.records|length }} 个{% if batch_id %} · {{ group.expiry }} 到期（北京）{% endif %}
+<small>使用率 {{ (100 * group.used / (group.records|length))|round(1) }}%　可用 {{ group.available }}　已使用 {{ group.used }}　已撤销 {{ group.revoked }}　已过期 {{ group.expired }}</small></summary>
 {% if batch_id and group.available %}
 <form method="post" data-confirm="仅撤销本批剩余的 {{ group.available }} 个有效码？">{{ token() }}
 <input type="hidden" name="batch_id" value="{{ batch_id }}"><button name="action" value="revoke">撤销本批剩余 {{ group.available }} 个</button></form>

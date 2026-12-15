@@ -12,3 +12,4 @@ CREATE TABLE IF NOT EXISTS portal_batch(
 CREATE TABLE IF NOT EXISTS portal_invite_batch(
  digest TEXT PRIMARY KEY, batch_id TEXT NOT NULL, position INTEGER NOT NULL,
  UNIQUE(batch_id, position));
+CREATE TABLE IF NOT EXISTS portal_invite_label(batch_id TEXT PRIMARY KEY,label TEXT NOT NULL);

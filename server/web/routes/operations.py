@@ -95,7 +95,12 @@ def register(bp):
                         if conn.execute("SELECT 1 FROM portal_invite_batch WHERE batch_id=?", (issued,)).fetchone():
                             flash("本批邀请码已生成，未重复发码。请查看批次记录。")
                             return redirect(url_for("index.operations"),code=303)
-                        expires = int(time.time()) + 86400
+                        hours = request.form.get("hours", "24")
+                        label = request.form.get("label", "").strip()
+                        if not hours.isascii() or not hours.isdigit() or len(hours)>3 or not 1 <= int(hours) <= 720 or len(label)>40:
+                            abort(400)
+                        conn.execute("INSERT INTO portal_invite_label VALUES(?,?)", (issued,label))
+                        expires = int(time.time()) + int(hours)*3600
                         for position in range(1,count+1):
                             code = secrets.token_urlsafe(20)
                             digest = hashlib.sha256(code.encode()).hexdigest()
@@ -152,6 +157,7 @@ def register(bp):
             news = conn.execute("SELECT body FROM portal_news WHERE id=1").fetchone()
             signups = dict(conn.execute("""SELECT date(join_date/1000,'unixepoch','+8 hours'),count(*) FROM user GROUP BY 1"""))
             pending = conn.execute("SELECT count(*) FROM portal_invite WHERE expires>?", (int(time.time()),)).fetchone()[0]
+            labels = dict(conn.execute("SELECT batch_id,label FROM portal_invite_label"))
             groups = {}
             rows = conn.execute("""WITH records AS (
                 SELECT digest,expires,CASE WHEN expires>? THEN '可使用' ELSE '已过期' END AS state,
@@ -162,7 +168,7 @@ def register(bp):
                 FROM records r LEFT JOIN portal_invite_batch b ON b.digest=r.digest
                 ORDER BY r.expires DESC,b.batch_id,b.position""",(int(time.time()),))
             for batch_id,pos,digest,expiry,state,account,changed in rows:
-                group = groups.setdefault(batch_id,dict(expiry=expiry,records=[],available=0,used=0,revoked=0,expired=0))
+                group = groups.setdefault(batch_id,dict(label=labels.get(batch_id),expiry=expiry,records=[],available=0,used=0,revoked=0,expired=0))
                 group[{"可使用":"available","已使用":"used","已撤销":"revoked","已过期":"expired"}[state]] += 1
                 group["records"].append((pos,digest,expiry,state,account,changed))
             batches = conn.execute("SELECT datetime(created,'unixepoch','+8 hours'),actor,details FROM portal_batch ORDER BY rowid DESC LIMIT 20").fetchall()
