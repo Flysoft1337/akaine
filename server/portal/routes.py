@@ -1102,7 +1102,8 @@ def create_blueprint(
     @bp.get("/players/<target>/render/b50")
     def render_b30(target: str):
         style = (request.args.get("style") or "wide").strip().lower()
-        if style not in {"wide", "vertical"}:
+        theme = request.args.get("theme", "classic")
+        if theme not in ("classic", "ocean", "plum") or style not in {"wide", "vertical"}:
             return jsonify({"error": "invalid_style", "message": "无效的样式参数"}), 400
         download = request.args.get("download") == "1"
 
@@ -1147,6 +1148,8 @@ def create_blueprint(
         cache = _get_cache()
         cache_key = cache.make_key("b50-v1", sig_payload)
         preview = not download and request.args.get("preview") == "1"
+        if theme != "classic":
+            sig_payload["theme"] = theme
         preview_key = cache.make_key("b50-preview-v1", sig_payload)
         image_bytes = cache.get(preview_key, "jpg") if preview else None
         if image_bytes is None:
@@ -1162,9 +1165,9 @@ def create_blueprint(
             b30n_gen, _, bot_core = _load_renderers(root, assets)
             try:
                 image_bytes = (
-                    b30n_gen.render_b30n2(db_path, uid, show_hidden_ptt=is_self)
+                    b30n_gen.render_b30n2(db_path, uid, show_hidden_ptt=is_self, **({"theme": theme} if theme != "classic" else {}))
                     if style == "wide"
-                    else b30n_gen.render_b30n(db_path, uid, show_hidden_ptt=is_self)
+                    else b30n_gen.render_b30n(db_path, uid, show_hidden_ptt=is_self, **({"theme": theme} if theme != "classic" else {}))
                 )
             except bot_core.ValidationError:
                 return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B50"}), 404

@@ -346,7 +346,14 @@ def _query_b30n_data(game_db_path: Path, user_id: int, show_hidden_ptt: bool = F
     }
 
 
-def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> bytes:
+def _tint(base, theme):
+    if theme == "classic":
+        return base
+    color = (4, 74, 99, 255) if theme == "ocean" else (92, 26, 78, 255)
+    return Image.blend(base, Image.new("RGBA", base.size, color), 0.63)
+
+
+def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False, theme: str = "classic") -> bytes:
     data = _query_b30n_data(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)
 
     bg_path = THEME_DIR / "b30" / "B30.png"
@@ -360,6 +367,7 @@ def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = 
     required = 1000 + (len(data["entries"]) - 1) // 3 * 300
     if base.height < required:
         base = base.resize((w, required), Image.Resampling.LANCZOS)
+    base = _tint(base, theme)
 
     # Partner icon (250x250 at 75, 130)
     icon_path = find_partner_icon_path(data["character_id"], data["is_uncapped"]) or find_partner_icon_path(0, False)
@@ -438,9 +446,9 @@ def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = 
     return out.getvalue()
 
 
-def render_b30n(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> bytes:
+def render_b30n(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False, theme: str = "classic") -> bytes:
     with _B30N_SLOT:
-        return _render_b30n_sync(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)
+        return _render_b30n_sync(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt, theme=theme)
 
 
 def _get_fade_alpha_mask_landscape() -> Image.Image:
@@ -662,12 +670,13 @@ def _make_landscape_backdrop(w: int, h: int, entries: list[dict]) -> Image.Image
     return Image.alpha_composite(bg, glow)
 
 
-def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> bytes:
+def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False, theme: str = "classic") -> bytes:
     data = _query_b30n_data(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)
     entries = data["entries"]
 
     w, h = 2560, 1600
     base = _make_landscape_backdrop(w, h, entries)
+    base = _tint(base, theme)
 
     # Top Glass Header (x=50..2510, y=24..204)
     hx1, hy1, hx2, hy2 = 50, 24, 2510, 204
@@ -797,6 +806,6 @@ def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool =
     return out.getvalue()
 
 
-def render_b30n2(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> bytes:
+def render_b30n2(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False, theme: str = "classic") -> bytes:
     with _B30N_SLOT:
-        return _render_b30n2_sync(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)
+        return _render_b30n2_sync(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt, theme=theme)

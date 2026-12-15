@@ -44,6 +44,7 @@ const b50Items = ref<ScoreItem[]>([])
 const b50Loaded = ref(false)
 const b50Loading = ref(false)
 const b50Error = ref('')
+const pictureTheme = ref('classic')
 const previewOpened = ref(false)
 
 // All scores state
@@ -107,7 +108,7 @@ async function loadPreview() {
   const viewer = authState.user?.user_id
   const style = b50Style.value
   const key = 'arclight.preview.' + style
-  const identity = JSON.stringify([viewer, profile.user_id, profile.is_self, profile.is_hide_rating, profile.is_profile_public])
+  const identity = JSON.stringify([pictureTheme.value, viewer, profile.user_id, profile.is_self, profile.is_hide_rating, profile.is_profile_public])
   b50ImgFailed.value = false
   previewStale.value = false
   const headers = new Headers()
@@ -123,7 +124,7 @@ async function loadPreview() {
   }
   b50ImgLoading.value = !b50PreviewUrl.value
   try {
-    const url = b50RenderUrl(target.value, style) + '&preview=1'
+    const url = b50RenderUrl(target.value, style) + '&preview=1&theme=' + pictureTheme.value
     const res = await fetch(url, { headers, signal, cache: 'no-store' })
     if (signal.aborted || viewer !== authState.user?.user_id) return
     if ([401, 403, 404].includes(res.status)) {
@@ -167,7 +168,7 @@ watch(() => authState.user?.user_id, () => {
   previewOpened.value = false
 })
 
-const b50DownloadUrl = computed(() => b50RenderUrl(target.value, b50Style.value, true))
+const b50DownloadUrl = computed(() => b50RenderUrl(target.value, b50Style.value, true) + '&theme=' + pictureTheme.value)
 
 async function loadSummary() {
   const seq = ++summarySeq
@@ -768,6 +769,9 @@ watch(target, () => {
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px">
             <div style="display: flex; gap: 8px">
               <button
+          <label>图片背景 <select class="input" style="width:auto;margin-bottom:12px" v-model="pictureTheme" @change="resetPreview();loadPreview()">
+            <option value="classic">经典</option><option value="ocean">深海</option><option value="plum">绯夜</option>
+          </select></label>
                 class="btn btn-sm"
                 :class="{ 'btn-primary': b50Style === 'wide' }"
                 type="button"
@@ -791,7 +795,7 @@ watch(target, () => {
                 刷新图片
               </button>
             </div>
-            <a v-if="!b50ImgFailed" class="btn btn-sm" :href="b50RenderUrl(target, b50Style)" target="_blank" rel="noopener">查看原图</a>
+            <a v-if="!b50ImgFailed" class="btn btn-sm" :href="b50RenderUrl(target, b50Style) + '&theme=' + pictureTheme" target="_blank" rel="noopener">查看原图</a>
             <a v-if="!b50ImgFailed" class="btn btn-sm btn-primary" :href="b50DownloadUrl" download>
               下载原图
             </a>
