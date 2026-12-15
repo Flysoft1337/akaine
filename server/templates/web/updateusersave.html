@@ -3,7 +3,27 @@
 {% block title %}{{ tr('更新玩家存档') }}{% endblock %}
 {% block header %}<h1>{{ tr('更新玩家存档') }}</h1>{% endblock %}
 {% block content %}
+{% if preview %}
+<h2>{{ tr('服务器最佳成绩 → 云存档') }} · {{ player.name }} ({{ player.user_code }})</h2>
+<p>{{ tr('新增') }} {{ preview.added }} · {{ tr('覆盖') }} {{ preview.changes|length - preview.added }} · <strong>{{ tr('其中降分') }} {{ preview.lower }}</strong></p>
+<div class="table-wrap" style="max-height:45vh;overflow:auto">
+<table><thead><tr><th>{{ tr('歌曲编号') }}</th><th>{{ tr('难度') }}</th><th>{{ tr('分数变化') }}</th><th>Clear Type</th></tr></thead>
+<tbody>{% for song,diff,old,new,lamp,best in preview.changes %}
+<tr><td>{{ song }}</td><td>{{ ui.levels[diff] }}</td><td>{{ old if old is not none else '—' }} → {{ new }}</td>
+<td>{{ ui.clears[lamp] if lamp is not none else '—' }} → {{ ui.clears[best] }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% call ui.panel(tr('确认反向同步'), 'sync-best-to-cloud', tr('写入云存档'), tr('确认覆盖所列谱面的云端成绩和通关灯？')) %}
+<input type="hidden" name="action" value="apply">
+<input type="hidden" name="user_code" value="{{ player.user_code }}">
+<input type="hidden" name="digest" value="{{ preview.digest }}">
+<a href="{{ url_for('index.update_user_save') }}">{{ tr('取消') }}</a>
+{% endcall %}
+{% else %}
 <div class="panels">
+{% call ui.panel(tr('服务器最佳成绩 → 云存档'), 'sync-best-to-cloud', tr('预览差异')) %}
+    {{ ui.player_fields() }}
+    <p class="hint">{{ tr('仅更新已有存档的成绩和通关灯。保留云端独有谱面，服务器低分也会覆盖云端高分。') }}</p>
+{% endcall %}
 {% call ui.panel(tr('同步单个玩家'), 'updateusersave', tr('覆盖该玩家的成绩'), tr('确认用存档覆盖该玩家的最佳成绩？')) %}
     {{ ui.player_fields() }}
     <p class="hint">{{ tr('上传的存档将直接覆盖最佳成绩，不比较分数。') }}</p>
@@ -12,4 +32,5 @@
     <p class="hint">{{ tr('将所有玩家上传的存档写入最佳成绩表，不比较分数。') }}</p>
 {% endcall %}
 </div>
+{% endif %}
 {% endblock %}

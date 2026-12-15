@@ -563,5 +563,22 @@
   "超级管理员": "Super admin",
   "管理员": "Admin",
   "权限已更新，目标账号需重新登录门户。": "Role updated. The player must sign in again.",
-  "确认修改门户权限？": "Change portal access?"
+  "确认修改门户权限？": "Change portal access?",
+  "服务器最佳成绩 → 云存档": "Server best scores → Cloud save",
+  "预览差异": "Preview changes",
+  "仅更新已有存档的成绩和通关灯。保留云端独有谱面，服务器低分也会覆盖云端高分。": "Only scores and clear lamps in an existing save will change. Cloud-only charts are kept. Lower server scores overwrite higher cloud scores.",
+  "新增": "Added",
+  "覆盖": "Replaced",
+  "其中降分": "Lower scores",
+  "分数变化": "Score change",
+  "确认反向同步": "Confirm sync to cloud",
+  "写入云存档": "Write to cloud save",
+  "确认覆盖所列谱面的云端成绩和通关灯？": "Overwrite cloud scores and clear lamps for these charts?",
+  "请先在游戏内上传一次云存档。": "Upload a cloud save in the game first.",
+  "没有需要写入的成绩。": "No scores to update.",
+  "成绩或存档已变化，请重新预览。": "Data changed. Preview again.",
+  "成绩或存档格式异常，未写入。": "Invalid score or save format. Nothing written.",
+  "数据库写入失败，请稍后重试。": "Database write failed. Try again later.",
+  "已写入云存档，请在游戏内下载存档。": "Cloud save updated. Download it in the game.",
+  "取消": "Cancel"
 }

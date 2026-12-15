@@ -1,0 +1,64 @@
+"""Merge server bests into the two score sections of an existing 7.3.1 save."""
+import hashlib
+import json
+
+
+def _index(section):
+    if not isinstance(section, dict) or not isinstance(section.get(""), list):
+        raise ValueError
+    result = {}
+    for row in section[""]:
+        if not isinstance(row, dict) or not isinstance(row.get("song_id"), str) or type(row.get("difficulty")) is not int:
+            raise ValueError
+        key = row["song_id"], row["difficulty"]
+        if key in result:
+            raise ValueError
+        result[key] = row
+    return result
+
+
+def prepare(conn, uid):
+    save = conn.execute("SELECT scores_data,clearlamps_data FROM user_save WHERE user_id=?", (uid,)).fetchone()
+    if not save:
+        return None
+    scores, lamps = [json.loads(raw or "null") for raw in save]
+    by_score, by_lamp = _index(scores), _index(lamps)
+    rows = conn.execute("""SELECT song_id,difficulty,score,shiny_perfect_count,perfect_count,
+        near_count,miss_count,health,modifier,time_played,coalesce(best_clear_type,clear_type,0) AS lamp
+        FROM best_score WHERE user_id=? ORDER BY song_id,difficulty""", (uid,)).fetchall()
+    changes = []
+    lower = 0
+    added = 0
+    for row in rows:
+        key = row["song_id"], row["difficulty"]
+        fields = dict(row)
+        lamp = fields.pop("lamp")
+        if type(fields["score"]) is not int:
+            raise ValueError
+        fields = {k: v if v is not None else 0 for k,v in fields.items()}
+        if fields["time_played"] > 10**12:
+            fields["time_played"] //= 1000
+        base = dict(song_id=key[0], difficulty=key[1], ct=0)
+        old = by_score.get(key)
+        old_lamp = by_lamp.get(key)
+        score = {**base, "version": 1, **(old or {}), **fields}
+        clear = {**base, **(old_lamp or {}), "clear_type": lamp}
+        if score == old and clear == old_lamp:
+            continue
+        previous = old.get("score") if old else None
+        if old and type(previous) is not int:
+            raise ValueError
+        added += old is None
+        lower += old is not None and previous > score["score"]
+        changes.append((*key, previous, score["score"], old_lamp.get("clear_type") if old_lamp else None, lamp))
+        if old is None:
+            scores[""].append(score)
+        else:
+            old.update(score)
+        if old_lamp is None:
+            lamps[""].append(clear)
+        else:
+            old_lamp.update(clear)
+    payload = json.dumps(scores), json.dumps(lamps)
+    digest = hashlib.sha256(json.dumps([uid, list(save), payload]).encode()).hexdigest()
+    return dict(changes=changes, added=added, lower=lower, digest=digest), payload

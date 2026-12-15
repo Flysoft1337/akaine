@@ -563,5 +563,22 @@
   "超级管理员": "Quản trị viên cấp cao",
   "管理员": "Quản trị viên",
   "权限已更新，目标账号需重新登录门户。": "Đã cập nhật quyền. Người chơi cần đăng nhập lại.",
-  "确认修改门户权限？": "Thay đổi quyền truy cập?"
+  "确认修改门户权限？": "Thay đổi quyền truy cập?",
+  "服务器最佳成绩 → 云存档": "Điểm tốt nhất trên máy chủ → Bản lưu đám mây",
+  "预览差异": "Xem trước thay đổi",
+  "仅更新已有存档的成绩和通关灯。保留云端独有谱面，服务器低分也会覆盖云端高分。": "Chỉ cập nhật điểm và đèn hoàn thành của bản lưu hiện có. Giữ các bản nhạc chỉ có trên đám mây. Điểm thấp hơn trên máy chủ vẫn ghi đè điểm cao hơn.",
+  "新增": "Thêm mới",
+  "覆盖": "Ghi đè",
+  "其中降分": "Điểm giảm",
+  "分数变化": "Thay đổi điểm",
+  "确认反向同步": "Xác nhận đồng bộ lên đám mây",
+  "写入云存档": "Ghi vào bản lưu đám mây",
+  "确认覆盖所列谱面的云端成绩和通关灯？": "Ghi đè điểm và đèn hoàn thành trên đám mây cho các bản nhạc này?",
+  "请先在游戏内上传一次云存档。": "Hãy tải bản lưu lên từ trò chơi trước.",
+  "没有需要写入的成绩。": "Không có điểm cần cập nhật.",
+  "成绩或存档已变化，请重新预览。": "Dữ liệu đã thay đổi. Hãy xem trước lại.",
+  "成绩或存档格式异常，未写入。": "Định dạng điểm hoặc bản lưu không hợp lệ. Chưa ghi dữ liệu.",
+  "数据库写入失败，请稍后重试。": "Ghi dữ liệu thất bại. Hãy thử lại sau.",
+  "已写入云存档，请在游戏内下载存档。": "Đã cập nhật bản lưu. Hãy tải xuống trong trò chơi.",
+  "取消": "Hủy"
 }

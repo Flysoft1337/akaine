@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
+
 from flask import flash, redirect, render_template, request, url_for
 
 import web.admin_ops as admin_ops
@@ -267,6 +270,45 @@ def register(bp) -> None:
         if error:
             flash(error)
         return redirect(url_for('index.change_user_purchase'))
+
+    @bp.post('/sync-best-to-cloud')
+    @login_required
+    def sync_best_to_cloud():
+        from web.cloud_scores import prepare
+
+        def back(message, category="error"):
+            flash(message, category)
+            return redirect(url_for("index.update_user_save"), code=303)
+
+        name = request.form.get("name", "").strip()
+        code = request.form.get("user_code", "").strip()
+        apply = request.form.get("action") == "apply"
+        try:
+            with closing(sqlite3.connect(Constant.SQLITE_DATABASE_PATH)) as db, db:
+                db.row_factory = sqlite3.Row
+                db.execute("BEGIN IMMEDIATE" if apply else "BEGIN")
+                if not name and not code:
+                    return back("请填写查询条件。")
+                uid = find_user_id(db, name, code)
+                if not uid:
+                    return back("玩家不存在")
+                player = db.execute("SELECT name,user_code FROM user WHERE user_id=?", (uid,)).fetchone()
+                result = prepare(db, uid)
+                if result is None:
+                    return back("请先在游戏内上传一次云存档。")
+                preview, payload = result
+                if not preview["changes"]:
+                    return back("没有需要写入的成绩。", "info")
+                if not apply:
+                    return render_template("web/updateusersave.html", preview=preview, player=player), 200, {"Cache-Control":"no-store"}
+                if request.form.get("digest") != preview["digest"]:
+                    return back("成绩或存档已变化，请重新预览。")
+                db.execute("UPDATE user_save SET scores_data=?,clearlamps_data=? WHERE user_id=?", (*payload, uid))
+        except ValueError:
+            return back("成绩或存档格式异常，未写入。")
+        except sqlite3.Error:
+            return back("数据库写入失败，请稍后重试。")
+        return back("已写入云存档，请在游戏内下载存档。", "success")
 
     @bp.route('/updateusersave', methods=['POST', 'GET'])
     @login_required

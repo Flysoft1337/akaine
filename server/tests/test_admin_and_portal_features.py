@@ -275,6 +275,54 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(client.post(path,headers={PORTAL_CSRF_HEADER:csrf}).status_code,200)
         self.assertNotIn(b,[r[0] for r in client.get(url).get_json()["friends"]])
 
+    def test_reverse_cloud_preview_and_write(self):
+        import json
+        client = self._make_web_client()
+        path = "/web/sync-best-to-cloud"
+        uid = self.p1["user_id"]
+        token = self._get_csrf(client)
+        data = {"name":"FeatAlpha","csrf_token":token}
+        self.assertEqual(client.post(path, data={"name":"FeatAlpha"}).status_code,403)
+        self.assertEqual(client.post(path, data=data).status_code,303)
+        other = dict(song_id="local",difficulty=1,score=42)
+        old = dict(song_id="fractureray",difficulty=2,score=9999999,extra=123)
+        with closing(sqlite3.connect(self.game_db)) as db:
+            db.execute("INSERT INTO user_save VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       (uid,json.dumps({"":[other,old]}),json.dumps({"":[]}),"cleared","unlock","install","device","story",123,"final"))
+            db.execute("INSERT INTO best_score(user_id,song_id,difficulty,score,best_clear_type) VALUES(?,?,?,?,?)",
+                       (uid,"extra",1,9000000,4))
+            db.commit()
+            def snapshot():
+                return db.execute("SELECT * FROM user_save WHERE user_id=?",(uid,)).fetchone()
+            def preview():
+                response = client.post(path,data=data)
+                self.assertEqual(response.status_code,200)
+                self.assertIn("9999999 → 9980000",response.text)
+                return re.search('name="digest" value="([a-f0-9]+)"',response.text)[1]
+            before = snapshot()
+            digest = preview()
+            self.assertEqual(snapshot(),before)
+            db.execute("UPDATE best_score SET score=9100000 WHERE song_id='extra'")
+            db.commit()
+            form = dict(action="apply",csrf_token=token,user_code=db.execute("SELECT user_code FROM user WHERE user_id=?",(uid,)).fetchone()[0])
+            client.post(path,data=dict(form,digest=digest))
+            self.assertEqual(snapshot(),before)
+            self.assertEqual(client.post(path,data=dict(form,digest=preview())).status_code,303)
+            after = snapshot()
+            self.assertEqual(after[3:],before[3:])
+            scores = json.loads(after[1])[""]
+            self.assertEqual(scores[0],other)
+            self.assertEqual(scores[1]["score"],9980000)
+            self.assertEqual(scores[1]["extra"],123)
+            self.assertEqual(scores[2]["score"],9100000)
+            self.assertEqual({r["song_id"]:r["clear_type"] for r in json.loads(after[2])[""]}["extra"],4)
+            self.assertEqual(client.post(path,data=data).status_code,303)
+            self.assertEqual(snapshot(),after)
+            db.execute("UPDATE user_save SET scores_data='invalid' WHERE user_id=?",(uid,))
+            db.commit()
+            self.assertEqual(client.post(path,data=data).status_code,303)
+            self.assertEqual(snapshot()[1],"invalid")
+
     def test_operations_invite(self):
         with closing(sqlite3.connect(self.game_db)) as db:
             db.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
