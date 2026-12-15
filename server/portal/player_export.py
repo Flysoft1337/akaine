@@ -18,6 +18,9 @@ SAVE_FIELDS = "user_id,scores_data,clearlamps_data,clearedsongs_data,unlocklist_
 
 def collect_player(conn, uid):
     """Snapshot of one player's exportable data. Caller manages transactions."""
+    # dict(r) below requires named columns; do not rely on the caller setting it.
+    if conn.row_factory is not sqlite3.Row:
+        conn.row_factory = sqlite3.Row
     player = conn.execute("SELECT " + ",".join(USER_FIELDS) + " FROM user WHERE user_id=?", (uid,)).fetchone()
     if not player:
         raise LookupError(f"user {uid} not found")
@@ -47,11 +50,22 @@ def _existing_tables(conn):
 
 
 def download_player(conn, uid):
-    conn.execute("BEGIN")
+    # A savepoint works whether or not the caller already opened a transaction, and
+    # always pairs with RELEASE/ROLLBACK - a bare BEGIN here used to leak the
+    # transaction onto whoever else touched the connection.
+    conn.execute("SAVEPOINT player_export")
+    result: dict = {}
     try:
         result = collect_player(conn, uid)
     except LookupError:
+        conn.execute("ROLLBACK TO player_export")
+        conn.execute("RELEASE player_export")
         abort(404)
+    except Exception:
+        conn.execute("ROLLBACK TO player_export")
+        conn.execute("RELEASE player_export")
+        raise
+    conn.execute("RELEASE player_export")
     return Response(json.dumps(result,ensure_ascii=False,default=lambda b: {"base64":base64.b64encode(b).decode()}),
                     mimetype="application/json", headers={"Cache-Control":"private, no-store",
                     "Content-Disposition":f"attachment; filename=player-{uid}.json"})

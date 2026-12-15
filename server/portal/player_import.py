@@ -16,6 +16,7 @@ from contextlib import closing
 from pathlib import Path
 
 from core.constant import Constant
+from core.util import normalize_time_played
 
 from .player_export import GAME_TABLES, LOG_TABLES, USER_FIELDS, collect_player
 
@@ -24,9 +25,14 @@ SAVE_FIELDS = ("user_id",) + SAVE_TEXT_FIELDS + ("createdAt", "finalestate_data"
 MAX_ROWS_PER_TABLE = 100000
 MAX_FILE_BYTES = 32 * 1024 * 1024
 STAGING_TTL = 3600
+# Hard caps on the staging directory: previews are cheap to issue and each payload
+# may be up to MAX_FILE_BYTES, so bound both the entry count and the total size.
+MAX_STAGED_FILES = 24
+MAX_STAGED_BYTES = 256 * 1024 * 1024
 SONG_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 CODE_RE = re.compile(r"^[0-9]{9}$")
 DIGEST_RE = re.compile(r"^[a-f0-9]{64}$")
+IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 SCORE_TABLES = ("best_score", "recent30", "user_score")
 
 
@@ -44,14 +50,40 @@ def _staging_dir() -> Path:
     return d
 
 
-def _purge_staging(d: Path) -> None:
+def _purge_staging(d: Path, reserve: int = 0) -> None:
     cutoff = time.time() - STAGING_TTL
+    survivors = []
     for p in list(d.glob("*.json")) + list(d.glob(".*.tmp")):
         try:
-            if p.stat().st_mtime < cutoff:
+            st = p.stat()
+        except OSError:
+            continue
+        if st.st_mtime < cutoff:
+            try:
                 p.unlink()
+            except OSError:
+                pass
+            continue
+        survivors.append((st.st_mtime, st.st_size, p))
+    # Drop the oldest entries until both caps are satisfied again. `reserve` keeps
+    # room for the file the caller is about to write, so the cap holds afterwards.
+    survivors.sort()
+    file_limit = max(0, MAX_STAGED_FILES - reserve)
+    total = sum(size for _, size, _ in survivors)
+    while survivors and (len(survivors) > file_limit or total > MAX_STAGED_BYTES):
+        mtime, size, path = survivors.pop(0)
+        total -= size
+        try:
+            path.unlink()
         except OSError:
             pass
+
+
+def _quote_ident(name: str, kind: str) -> str:
+    """Validate and quote a SQL identifier built from payload-supplied names."""
+    if not isinstance(name, str) or not IDENT_RE.match(name):
+        raise PlayerImportError(f"{kind}名称非法：{name!r}")
+    return f'"{name}"'
 
 
 def _columns(conn, table, schema="main"):
@@ -85,10 +117,7 @@ def _check_score_row(row, table):
     if tp is not None:
         if type(tp) is not int or tp < 0:
             raise PlayerImportError(f"{table} 含非法 time_played")
-        if tp > 100_000_000_000:
-            row["time_played"] = tp // 1000
-        elif 1_000_000 <= tp < 100_000_000:
-            row["time_played"] = tp * 1000
+        row["time_played"] = normalize_time_played(tp)
     for key in ("clear_type", "best_clear_type"):
         if key in row and row[key] is not None and (type(row[key]) is not int or not 0 <= row[key] <= 5):
             raise PlayerImportError(f"{table} 含非法 {key}")
@@ -153,9 +182,13 @@ def validate(conn, payload):
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     log_path = Path(Constant.SQLITE_LOG_DATABASE_PATH).resolve()
     log_tables = set()
+    log_cols: dict[str, set[str]] = {}
     if log_path.is_file():
         with closing(sqlite3.connect(log_path.as_uri() + "?mode=ro", uri=True)) as log:
+            log.row_factory = sqlite3.Row
             log_tables = {r[0] for r in log.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for name in sorted(log_tables):
+                log_cols[name] = {r[1] for r in log.execute(f'PRAGMA table_info("{name}")')}
     for table, rows in payload.items():
         if table in ("version", "created", "user"):
             continue
@@ -167,7 +200,12 @@ def validate(conn, payload):
             raise PlayerImportError(f"当前数据库缺少表 {table}")
         if table in LOG_TABLES and table not in log_tables and rows:
             raise PlayerImportError(f"日志库缺少表 {table}")
-        cols = _columns(conn, table) if table in GAME_TABLES else None
+        if table in GAME_TABLES:
+            cols = _columns(conn, table)
+        else:
+            # Log tables must be whitelisted against the log DB too; otherwise
+            # payload keys would be interpolated straight into the INSERT.
+            cols = log_cols.get(table)
         if table == "user_save" and len(rows) > 1:
             raise PlayerImportError("user_save 至多一行")
         for row in rows:
@@ -205,7 +243,7 @@ def preview_import(conn, payload):
     fingerprint = _fingerprint(conn, uid)
     digest = _digest(uid, fingerprint, payload)
     d = _staging_dir()
-    _purge_staging(d)
+    _purge_staging(d, reserve=1)
     staged = {"uid": uid, "payload": payload, "fingerprint": fingerprint, "staged": int(time.time())}
     tmp = d / f".{digest}.tmp"
     tmp.write_text(json.dumps(staged, ensure_ascii=False), encoding="utf-8")
@@ -280,14 +318,14 @@ def apply_import(conn, digest, uid):
                 _apply_save(conn, uid, rows)
             else:
                 conn.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
-                _insert_rows(conn, table, rows)
+                _insert_rows(conn, rows, table)
             summary["tables"][table] = len(rows)
         for table in LOG_TABLES:
             rows = payload.get(table)
             if rows is None:
                 continue
             conn.execute(f"DELETE FROM logdb.{table} WHERE user_id=?", (uid,))
-            _insert_rows(conn, f"logdb.{table}", rows)
+            _insert_rows(conn, rows, table, schema="logdb")
             summary["tables"][table] = len(rows)
         from web.admin_ops import kick_user_sessions
         summary["kicked"] = kick_user_sessions(conn.cursor(), uid)
@@ -335,10 +373,15 @@ def _apply_save(conn, uid, rows):
                      tuple(ordered.values()))
 
 
-def _insert_rows(conn, table, rows):
+def _insert_rows(conn, rows, table, schema="main"):
+    target = f"{_quote_ident(schema, '库名')}.{_quote_ident(table, '表名')}"
     groups = {}
     for row in rows:
         decoded = _decode_row(row)
-        groups.setdefault(tuple(decoded), []).append(tuple(decoded.values()))
+        quoted = tuple(_quote_ident(col, '字段名') for col in decoded)
+        groups.setdefault(quoted, []).append(tuple(decoded.values()))
     for cols, values in groups.items():
-        conn.executemany(f"INSERT INTO {table} (" + ",".join(cols) + ") VALUES (" + ",".join("?" * len(cols)) + ")", values)
+        # Safe by construction: `target` and every entry of `cols` passed
+        # _quote_ident() (IDENT_RE allowlist + double quoting); only the row
+        # *values* are interpolated-free, bound via placeholders.
+        conn.executemany(f"INSERT INTO {target} (" + ",".join(cols) + ") VALUES (" + ",".join("?" * len(cols)) + ")", values)

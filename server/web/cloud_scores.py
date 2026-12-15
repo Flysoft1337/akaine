@@ -8,18 +8,19 @@ import json
 import time
 
 from core.score import Score
+from core.util import normalize_time_played
 
 
-def _index(section):
+def _index(section, name):
     if not isinstance(section, dict) or not isinstance(section.get(""), list):
-        raise ValueError
+        raise ValueError(f"{name} 应为 {{\"\": [...]}} 结构")
     result = {}
-    for row in section[""]:
+    for pos, row in enumerate(section[""]):
         if not isinstance(row, dict) or not isinstance(row.get("song_id"), str) or type(row.get("difficulty")) is not int:
-            raise ValueError
+            raise ValueError(f"{name} 第 {pos} 项缺少合法的 song_id/difficulty")
         key = row["song_id"], row["difficulty"]
         if key in result:
-            raise ValueError
+            raise ValueError(f"{name} 存在重复谱面 {key[0]}/{key[1]}")
         result[key] = row
     return result
 
@@ -31,13 +32,13 @@ def prepare(conn, uid):
     if not save:
         return None
     scores, lamps = [json.loads(raw or "null") for raw in save[:2]]
-    by_score, by_lamp = _index(scores), _index(lamps)
+    by_score, by_lamp = _index(scores, "scores_data"), _index(lamps, "clearlamps_data")
     cleared_raw = save[2]
     if cleared_raw is None:
         cleared = {"": []}
     else:
         cleared = json.loads(cleared_raw)
-    by_grade = _index(cleared)
+    by_grade = _index(cleared, "clearedsongs_data")
     rows = conn.execute("""SELECT song_id,difficulty,score,shiny_perfect_count,perfect_count,
         near_count,miss_count,health,modifier,time_played,coalesce(best_clear_type,clear_type,0) AS lamp
         FROM best_score WHERE user_id=? ORDER BY song_id,difficulty""", (uid,)).fetchall()
@@ -50,10 +51,9 @@ def prepare(conn, uid):
         fields = dict(row)
         lamp = fields.pop("lamp")
         if type(fields["score"]) is not int:
-            raise ValueError
+            raise ValueError(f"best_score {key[0]}/{key[1]} 的 score 不是整数")
         fields = {k: v if v is not None else 0 for k,v in fields.items()}
-        if fields["time_played"] > 10**12:
-            fields["time_played"] //= 1000
+        fields["time_played"] = normalize_time_played(fields["time_played"])
         base = dict(song_id=key[0], difficulty=key[1], ct=0)
         old = by_score.get(key)
         old_lamp = by_lamp.get(key)
@@ -73,7 +73,7 @@ def prepare(conn, uid):
             continue
         previous = old.get("score") if old else None
         if old and type(previous) is not int:
-            raise ValueError
+            raise ValueError(f"scores_data {key[0]}/{key[1]} 的 score 不是整数")
         added += old is None
         lower += old is not None and previous > score["score"]
         changes.append((*key, previous, score["score"], old_lamp.get("clear_type") if old_lamp else None, lamp))

@@ -196,6 +196,29 @@ class PlayerImportTests(unittest.TestCase):
         with closing(sqlite3.connect(self.game_db)) as db:
             self.assertEqual(db.execute("SELECT name FROM user WHERE user_id=?", (self.uid,)).fetchone()[0], "ImportAlpha")
 
+    def test_rejects_unknown_log_column(self):
+        # Log tables must be whitelisted against the log DB too; payload keys are
+        # interpolated into the INSERT statement as identifiers.
+        payload = self._export()
+        self.assertTrue(payload["user_score"], "fixture should include log rows")
+        payload["user_score"][0]['evil") VALUES(1);--'] = 1
+        self._preview(payload, expect=303)
+        with closing(sqlite3.connect(self.log_db)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM user_score WHERE user_id=?", (self.uid,)).fetchone()[0], 1)
+
+    def test_staging_dir_entry_cap(self):
+        from portal import player_import as PI
+        staging = PI._staging_dir()
+        original = PI.MAX_STAGED_FILES
+        self.addCleanup(setattr, PI, "MAX_STAGED_FILES", original)
+        PI.MAX_STAGED_FILES = 3
+        base = self._export()
+        for i in range(5):
+            payload = json.loads(json.dumps(base))
+            payload["user"]["ticket"] = 100 + i
+            self._preview(payload)
+        self.assertLessEqual(len(list(staging.glob("*.json"))), 3)
+
     def test_stale_preview_and_tamper(self):
         payload = self._export()
         payload["user"]["ticket"] = 5

@@ -28,9 +28,8 @@ def aes_gcm_128_decrypt(key, associated_data, iv, ciphertext, tag):
 
 def md5(code: str) -> str:
     # md5加密算法
-    code = code.encode()
     md5s = hashlib.md5()
-    md5s.update(code)
+    md5s.update(code.encode())
     codes = md5s.hexdigest()
 
     return codes
@@ -72,3 +71,32 @@ def parse_version(s: str) -> 'list[int]':
     '''解析版本号'''
     s_number = "".join(x for x in s if x.isdigit() or x == '.')
     return list(map(int, [x for x in s_number.split('.') if x != '']))
+
+
+# Play-timestamp normalization: the single source of truth for every write path.
+# `best_score` / `recent30` / `arcaea_log.db` store Unix **seconds** (10 digits);
+# `user.time_played` and `user_save.createdAt` store **milliseconds** (13 digits).
+# Client uploads may arrive in either unit, and historical rows may have been
+# divided by 1000 twice, so never inline these thresholds again.
+MS_TO_SEC_THRESHOLD = 100_000_000_000   # 1e11: anything larger is milliseconds
+OVER_DIVIDED_LOW = 1_000_000            # 1e6
+OVER_DIVIDED_HIGH = 100_000_000         # 1e8
+
+
+def normalize_time_played(raw) -> int:
+    '''Coerce a play timestamp to Unix seconds.
+
+    * `> 1e11` is treated as milliseconds and divided by 1000.
+    * `1e6 <= tp < 1e8` was over-divided once by a buggy path, so it is multiplied
+      back to avoid `1970-01-22` style values.
+    * Anything else (including 0 and unparseable input) becomes int seconds.
+    '''
+    try:
+        tp = int(raw or 0)
+    except (TypeError, ValueError):
+        return 0
+    if tp > MS_TO_SEC_THRESHOLD:
+        return tp // 1000
+    if OVER_DIVIDED_LOW <= tp < OVER_DIVIDED_HIGH:
+        return tp * 1000
+    return tp

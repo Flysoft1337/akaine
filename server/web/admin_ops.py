@@ -1151,7 +1151,7 @@ def update_player_profile(c, user_id: int, data: dict) -> None:
             raise ValueError("Potential 格式无效。")
         if not math.isfinite(ptt_val) or not (0 <= ptt_val <= 20):
             raise ValueError("Potential 需在 0 至 20 之间。")
-        updates["rating_ptt"] = round(ptt_val * 100, 1)
+        updates["rating_ptt"] = stored_potential(ptt_val)
 
     raw_ticket = (data.get("ticket") or "").strip()
     if raw_ticket != "":

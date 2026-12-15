@@ -7,6 +7,7 @@ from .save import SaveData
 from .score import Score
 from .sql import Connect, Sql
 from .user import User
+from .util import normalize_time_played
 from .world import MapParser
 
 
@@ -171,15 +172,8 @@ class SaveUpdateScore(BaseOperation):
 
     @staticmethod
     def _normalize_save_time_played(raw) -> int:
-        try:
-            tp = int(raw or 0)
-        except (TypeError, ValueError):
-            return 0
-        if tp > 100_000_000_000:
-            return tp // 1000
-        if 1_000_000 <= tp < 100_000_000:
-            return tp * 1000
-        return tp
+        # Kept as a thin delegate so the thresholds live in exactly one place.
+        return normalize_time_played(raw)
 
     def _one_user_update(self):
         with Connect() as c:
