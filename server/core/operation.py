@@ -1,3 +1,5 @@
+from typing import Optional
+
 from .bundle import BundleParser
 from .constant import Constant
 from .download import DownloadList
@@ -12,7 +14,7 @@ from .world import MapParser
 
 
 class BaseOperation:
-    _name: str = None
+    _name: Optional[str] = None
 
     def __init__(self, *args, **kwargs):
         pass
@@ -20,8 +22,10 @@ class BaseOperation:
     def __call__(self, *args, **kwargs) -> None:
         return self.run(*args, **kwargs)
 
-    def set_params(self, *args, **kwargs) -> None:
-        pass
+    def set_params(self, *args, **kwargs) -> "BaseOperation":
+        # Subclasses use the builder form `X().set_params(...).run()`, so the base
+        # contract returns self as well.
+        return self
 
     def run(self, *args, **kwargs) -> None:
         raise NotImplementedError
@@ -77,7 +81,7 @@ class RefreshAllScoreRating(BaseOperation):
                             'user_id', 'song_id', 'difficulty'], where_values)
 
             # 更新 recent30
-            song_defum: 'dict[str, list[int]]' = {}
+            song_defum: 'dict[str, list[float]]' = {}
             for i in x:
                 song_defum[i[0]] = []
                 for j in range(0, 5):
@@ -151,12 +155,13 @@ class SaveUpdateScore(BaseOperation):
     _name = 'save_update_score'
 
     def __init__(self, user=None):
-        self.user = user
+        self.user: Optional[User] = user
 
-    def set_params(self, user_id: int = None, *args, **kwargs):
+    def set_params(self, user_id: Optional[int] = None, *args, **kwargs) -> "SaveUpdateScore":
         if user_id is not None:
             self.user = User()
             self.user.user_id = int(user_id)
+        return self
 
     def run(self, user=None):
         '''
@@ -176,6 +181,8 @@ class SaveUpdateScore(BaseOperation):
         return normalize_time_played(raw)
 
     def _one_user_update(self):
+        user = self.user
+        assert user is not None  # narrowed by run() before this is called
         with Connect() as c:
             save = SaveData(c)
             save.select_scores(self.user)
@@ -212,13 +219,13 @@ class SaveUpdateScore(BaseOperation):
                         score_v2 = Score.calculate_score_v2(
                             defnum, i['shiny_perfect_count'], i['perfect_count'], i['near_count'], i['miss_count'])
 
-                new_scores.append((self.user.user_id, i['song_id'], i['difficulty'], i['score'], i['shiny_perfect_count'], i['perfect_count'],
+                new_scores.append((user.user_id, i['song_id'], i['difficulty'], i['score'], i['shiny_perfect_count'], i['perfect_count'],
                                    i['near_count'], i['miss_count'], i['health'], i['modifier'], self._normalize_save_time_played(i.get('time_played')), lamp, clear_type, rating, score_v2))
 
             c.executemany(
                 '''insert or replace into best_score values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', new_scores)
-            new_ptt = stored_potential(best_potential(c, self.user.user_id))
-            c.execute('''update user set rating_ptt = ? where user_id = ?''', (new_ptt, self.user.user_id))
+            new_ptt = stored_potential(best_potential(c, user.user_id))
+            c.execute('''update user set rating_ptt = ? where user_id = ?''', (new_ptt, user.user_id))
 
     def _all_update(self):
         with Connect() as c:
@@ -272,10 +279,10 @@ class UnlockUserItem(BaseOperation):
                    'course_banner', 'world_unlock']
 
     def __init__(self, user=None, method: str = 'unlock', item_types: list = ['single', 'pack']):
-        self.user = user
+        self.user: Optional[User] = user
         self.set_params(method=method, item_types=item_types)
 
-    def set_params(self, user_id: int = None, method: str = 'unlock', item_types: list = ['single', 'pack'], *args, **kwargs):
+    def set_params(self, user_id: Optional[int] = None, method: str = 'unlock', item_types: list = ['single', 'pack'], *args, **kwargs) -> "UnlockUserItem":
         if user_id is not None:
             self.user = User()
             self.user.user_id = int(user_id)
@@ -283,6 +290,7 @@ class UnlockUserItem(BaseOperation):
             self.method = method
         if isinstance(item_types, list) and all(i in self.ALLOW_TYPES for i in item_types):
             self.item_types = item_types
+        return self
 
     def run(self):
         if self.user is not None and self.user.user_id is not None:
@@ -297,15 +305,17 @@ class UnlockUserItem(BaseOperation):
                 self._all_delete()
 
     def _one_user_insert(self):
+        user = self.user
+        assert user is not None  # narrowed by run() before this is called
         with Connect() as c:
             c.execute(
-                '''select exists(select * from user where user_id = ?)''', (self.user.user_id,))
+                '''select exists(select * from user where user_id = ?)''', (user.user_id,))
             if not c.fetchone()[0]:
                 raise NoData(
-                    f'No such user: `{self.user.user_id}`', api_error_code=-110)
+                    f'No such user: `{user.user_id}`', api_error_code=-110)
             c.execute(
                 f'''select item_id, type from item where type in ({','.join(['?'] * len(self.item_types))})''', self.item_types)
-            sql_list = [(self.user.user_id, i[0], i[1])
+            sql_list = [(user.user_id, i[0], i[1])
                         for i in c.fetchall()]
             c.executemany(
                 '''insert or ignore into user_item values (?, ?, ?, 1)''', sql_list)
@@ -323,9 +333,11 @@ class UnlockUserItem(BaseOperation):
                 '''insert or ignore into user_item values (?, ?, ?, 1)''', sql_list)
 
     def _one_user_delete(self):
+        user = self.user
+        assert user is not None  # narrowed by run() before this is called
         with Connect() as c:
             c.execute(
-                f'''delete from user_item where user_id = ? and type in ({','.join(['?'] * len(self.item_types))})''', (self.user.user_id, *self.item_types))
+                f'''delete from user_item where user_id = ? and type in ({','.join(['?'] * len(self.item_types))})''', (user.user_id, *self.item_types))
 
     def _all_delete(self):
         with Connect() as c:
@@ -349,7 +361,7 @@ class DeleteUserScore(BaseOperation):
     def __init__(self, user=None):
         self.user = user
 
-    def set_params(self, user_id: int = None, *args, **kwargs):
+    def set_params(self, user_id: Optional[int] = None, *args, **kwargs) -> "DeleteUserScore":
         if user_id is not None:
             self.user = User()
             self.user.user_id = int(user_id)
@@ -376,7 +388,6 @@ class DeleteOneUser(BaseOperation):
         删除单用户
     '''
     _name = 'delete_one_user'
-
     TABLES = ['songplay_token', 'best_pass_score', 'best_score', 'recent30', 'user_char',
               'user_char_full', 'user_course', 'user_item', 'user_mission', 'user_kvdata',
               'user_present', 'user_redeem', 'user_role', 'user_save', 'user_world', 'user']
@@ -384,7 +395,7 @@ class DeleteOneUser(BaseOperation):
     def __init__(self, user=None):
         self.user = user
 
-    def set_params(self, user_id: int = None, *args, **kwargs):
+    def set_params(self, user_id: Optional[int] = None, *args, **kwargs) -> "DeleteOneUser":
         if user_id is not None:
             self.user = User()
             self.user.user_id = int(user_id)
@@ -400,6 +411,8 @@ class DeleteOneUser(BaseOperation):
             self._data_save(c)
 
     def _data_save(self, c):
+        user = self.user
+        assert user is not None  # narrowed by run() before this is called
         deleted_tables = {
             r[0] for r in c.execute("select name from db_deleted.sqlite_master where type='table'").fetchall()
         }
@@ -409,23 +422,25 @@ class DeleteOneUser(BaseOperation):
         if 'friend' in deleted_tables:
             c.execute(
                 '''insert or replace into db_deleted.friend select * from friend where user_id_me = ? or user_id_other = ?''',
-                (self.user.user_id, self.user.user_id))
+                (user.user_id, user.user_id))
         c.execute('''delete from friend where user_id_me = ? or user_id_other = ?''',
-                  (self.user.user_id, self.user.user_id))
+                  (user.user_id, user.user_id))
 
         for x in self.TABLES:
             if x in main_tables:
-                _delete_one_table(c, x, self.user.user_id, deleted_tables)
+                _delete_one_table(c, x, user.user_id, deleted_tables)
 
     def _clear_login(self, c):
+        user = self.user
+        assert user is not None  # narrowed by run() before this is called
         c.execute('''delete from login where user_id = ?''',
-                  (self.user.user_id,))
+                  (user.user_id,))
         c.execute('''delete from api_login where user_id = ?''',
-                  (self.user.user_id,))
+                  (user.user_id,))
         c.execute('''delete from songplay_token where user_id = ?''',
-                  (self.user.user_id,))
+                  (user.user_id,))
         try:
             from .user import UserAuth
-            UserAuth.invalidate_user_tokens(self.user.user_id)
+            UserAuth.invalidate_user_tokens(user.user_id)
         except ImportError:
             pass
