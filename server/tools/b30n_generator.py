@@ -5,7 +5,6 @@ import io
 import os
 import sqlite3
 import threading
-import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -38,6 +37,11 @@ _B30N_SLOT = threading.BoundedSemaphore(2)
 _FADE_MASK_CACHE: Optional[Image.Image] = None
 _FADE_MASK_LANDSCAPE_CACHE: Optional[Image.Image] = None
 _TILE_MASK_LANDSCAPE_CACHE: Optional[Image.Image] = None
+
+
+def _b30_footer() -> str:
+    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    return f"Arclight · B30 // {now:%Y-%m-%d %H:%M} UTC+8"
 
 
 @lru_cache(maxsize=256)
@@ -444,8 +448,7 @@ def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = 
 
     draw = ImageDraw.Draw(base)
     f_footer = _get_font("Exo-Regular.ttf", 26)
-    ts_str = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
-    draw.text((w - 60, final_h - 38), f"Demiurge · Akaine // {ts_str}", fill=(210, 218, 242, 185), font=f_footer, anchor="rb")
+    draw.text((w - 60, final_h - 38), _b30_footer(), fill=(210, 218, 242, 185), font=f_footer, anchor="rb")
 
     out = io.BytesIO()
     base.convert("RGB").save(out, format="JPEG", quality=92, optimize=True)
@@ -804,8 +807,7 @@ def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool =
         lx += 54
 
     f_footer = _get_font("Exo-Regular.ttf", 20)
-    ts_str = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
-    draw.text((2506, 1575), f"Demiurge · Akaine // 16:10 B30 // {ts_str}", fill=(205, 215, 240, 195), font=f_footer, anchor="rm")
+    draw.text((2506, 1575), _b30_footer(), fill=(205, 215, 240, 195), font=f_footer, anchor="rm")
 
     out = io.BytesIO()
     base.convert("RGB").save(out, format="JPEG", quality=92, optimize=True)

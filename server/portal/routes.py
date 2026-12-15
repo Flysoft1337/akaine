@@ -1150,7 +1150,7 @@ def create_blueprint(
                 conn.close()
 
         cache = _get_cache()
-        cache_key = cache.make_key("b30", sig_payload)
+        cache_key = cache.make_key("b30-v2", sig_payload)
         image_bytes = cache.get(cache_key, "jpg")
         if image_bytes is None:
             limiter_key = f"user:{viewer_uid}" if viewer_uid is not None else f"ip:{_client_ip()}"
