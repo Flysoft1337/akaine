@@ -25,7 +25,7 @@ from core.config_manager import Config
 from core.constant import Constant
 from core.init import DatabaseInit
 from core.sql import Connect
-from portal.auth import PORTAL_CSRF_HEADER, clear_all_sessions
+from portal.auth import PORTAL_CSRF_HEADER, clear_all_sessions, create_session
 from tools.create_user_cli import create_account
 from web import admin_ops
 
@@ -473,6 +473,33 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
             st = maintenance.load_from_db(conn.cursor())
         self.assertTrue(st["enabled"])
         self.assertEqual(st["message"], "Scheduled upgrade")
+
+    def test_admin_sessions_page_lists_portal_sessions(self):
+        """Guard: the sessions page used to swallow an ImportError for a non-existent
+        `list_active_sessions` symbol, so the portal list was silently always empty."""
+        clear_all_sessions()
+        self.addCleanup(clear_all_sessions)
+        create_session(self.p1["user_id"], "203.0.113.9", "PortalTestUA/1.0")
+
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            data = admin_ops.list_active_sessions(conn, "")
+
+        portal_list = data["portal_sessions"]
+        self.assertEqual(len(portal_list), 1, portal_list)
+        entry = portal_list[0]
+        self.assertEqual(entry["user_id"], self.p1["user_id"])
+        self.assertEqual(entry["name"], "FeatAlpha")
+        self.assertEqual(entry["ip"], "203.0.113.9")
+        self.assertEqual(entry["user_agent"], "PortalTestUA/1.0")
+        self.assertNotEqual(entry["created_at"], "—")
+        self.assertNotEqual(entry["expires_at"], "—")
+
+        # search filter must keep working on the portal rows too
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            hit = admin_ops.list_active_sessions(conn, "203.0.113.9")["portal_sessions"]
+            miss = admin_ops.list_active_sessions(conn, "nosuchneedle")["portal_sessions"]
+        self.assertEqual(len(hit), 1)
+        self.assertEqual(miss, [])
 
     def test_admin_ban_list_temp_ban_random_pwd_sessions_and_broadcast(self):
         client = self._make_web_client()

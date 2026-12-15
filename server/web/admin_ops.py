@@ -735,10 +735,14 @@ def list_active_sessions(c, q: str = "", limit: int = 200) -> dict:
 
     portal_sessions: list[dict] = []
     try:
-        from portal.auth import list_active_sessions as list_portal_sessions
-
+        from portal.auth import list_sessions as list_portal_sessions
+    except ImportError:
+        list_portal_sessions = None
+    if list_portal_sessions is not None:
+        # PortalSession is a dataclass: attribute access, not dict access. Only an
+        # absent portal module may be tolerated here - anything else must surface.
         raw_portal = list_portal_sessions()
-        uids = list({int(s["user_id"]) for s in raw_portal})
+        uids = list({int(s.user_id) for s in raw_portal})
         uname_map: dict[int, tuple[str, str]] = {}
         if uids and "user" in tables:
             ph = ",".join(["?"] * len(uids))
@@ -748,25 +752,23 @@ def list_active_sessions(c, q: str = "", limit: int = 200) -> dict:
             ).fetchall():
                 uname_map[int(uid)] = (name or "", ucode or "")
         for s in raw_portal:
-            uid = int(s["user_id"])
+            uid = int(s.user_id)
             uname, ucode = uname_map.get(uid, (f"#{uid}", ""))
             item = {
-                "sid": s["sid"],
+                "sid": s.sid,
                 "user_id": uid,
                 "name": uname,
                 "user_code": ucode,
-                "ip": s.get("ip") or "—",
-                "user_agent": (s.get("user_agent") or "—")[:64],
-                "created_at": _format_ts(s.get("created_at"), ms=False),
-                "expires_at": _format_ts(s.get("expires_at"), ms=False),
+                "ip": s.ip or "—",
+                "user_agent": (s.user_agent or "—")[:64],
+                "created_at": _format_ts(s.created_at, ms=False),
+                "expires_at": _format_ts(s.expires_at, ms=False),
             }
             if needle:
                 hay = f"{item['name']} {item['user_code']} {item['ip']} {item['user_agent']}".lower()
                 if needle not in hay:
                     continue
             portal_sessions.append(item)
-    except Exception:
-        pass
     return {"game_sessions": game_sessions, "portal_sessions": portal_sessions}
 
 
