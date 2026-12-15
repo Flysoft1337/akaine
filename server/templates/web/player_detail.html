@@ -89,7 +89,7 @@
       </label>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="submit">{{ tr('临时封禁') }}</button>
-        <a href="{{ url_for('index.ban_user') }}">{{ tr('封禁中心') }} ↗</a>
+{% if g.portal_role != 'admin' %}        <a href="{{ url_for('index.ban_user') }}">{{ tr('封禁中心') }} ↗</a>{% endif %}
       </div>
     </form>
   </div>
@@ -114,14 +114,14 @@
         </select>
       </label>
       <label>{{ tr('展示搭档编号') }}<input name="favorite_character" type="number" min="-1" value="{{ player.favorite_character }}"></label>
-      <label>API {{ tr('角色权限') }}
+      {% if g.portal_role != 'admin' %}<label>API {{ tr('角色权限') }}
         <select name="role_id">
           {% for rid in player.all_roles %}
           <option value="{{ rid }}" {% if rid == player.role_id %}selected{% endif %}>{{ rid }}</option>
           {% endfor %}
         </select>
       </label>
-      <label>{{ tr('当前世界地图') }}<input name="current_map" value="{{ player.current_map }}"></label>
+      {% endif %}<label>{{ tr('当前世界地图') }}<input name="current_map" value="{{ player.current_map }}"></label>
       <label>{{ tr('源韵强化') }} (prog_boost)
         <select name="prog_boost">
           <option value="0" {% if player.prog_boost == 0 %}selected{% endif %}>0</option>
@@ -628,6 +628,7 @@
       <button type="submit">{{ tr('封禁玩家') }}</button>
     </form>
 
+    {% if g.portal_role != 'admin' %}
     <form method="post" action="{{ url_for('index.player_clear_scores', user_id=player.user_id) }}" class="panel" data-confirm="{{ tr('删除后无法撤销，确认继续？') }}">
       <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
       <h2>{{ tr('清空玩家成绩') }}</h2>
@@ -635,12 +636,14 @@
       <button type="submit">{{ tr('清空该玩家的成绩') }}</button>
     </form>
 
+    {% if not g.portal_role or player.user_id != g.user.user_id %}
     <form method="post" action="{{ url_for('index.player_delete_account', user_id=player.user_id) }}" class="panel" data-confirm="{{ tr('此操作将彻底删除该玩家及全部成绩、存档、好友数据，无法恢复！确认继续？') }}">
       <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
       <h2>{{ tr('删除玩家账号') }}</h2>
       <p class="hint">{{ tr('彻底移除该玩家账号与关联记录（不可恢复）。') }}</p>
       <button type="submit">{{ tr('永久删除账号') }}</button>
     </form>
+    {% endif %}{% endif %}
   </div>
 </details>
 

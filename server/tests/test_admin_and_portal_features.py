@@ -193,6 +193,64 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         assert m is not None
         return m.group(1)
 
+    def test_portal_admin_access(self):
+        uid = self.p1["user_id"]
+        other = self.p2["user_id"]
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.executescript((SERVER_ROOT / "portal/admin.sql").read_text())
+            conn.execute("INSERT INTO portal_admin VALUES (?, 'super')", (uid,))
+            conn.commit()
+        db_patch = patch("web.index.Connect", side_effect=lambda: Connect(str(self.game_db)))
+        db_patch.start()
+        self.addCleanup(db_patch.stop)
+        app = Flask("combined", template_folder=str(SERVER_ROOT / "templates"),
+                    static_folder=str(SERVER_ROOT / "static"))
+        app.config.update(TESTING=True, SECRET_KEY=Config.SECRET_KEY)
+        app.register_blueprint(web.login.bp)
+        app.register_blueprint(web.index.bp)
+        app.register_blueprint(portal.create_blueprint(game_db_path=self.game_db))
+        path = "/portal/api/admin/web/"
+        client = app.test_client()
+        self.assertEqual(client.get(path).status_code, 401)
+        self.assertEqual(client.get(path+"login").status_code, 404)
+
+        def login(c, name, password):
+            return c.post("/portal/api/auth/login", json={"username": name, "password": password}).get_json()
+
+        data = login(client, "FeatAlpha", self.pw1)
+        self.assertEqual(data["user"]["portal_role"], "super")
+        csrf = data["csrf"]
+        home = client.get(path)
+        self.assertEqual(home.status_code, 200)
+        self.assertIn(path+"permissions", home.text)
+        for route in ["permissions", "allplayer", "allsong", "create-player", "allredeem", "status"]:
+            result = client.get(path+route)
+            self.assertEqual(result.status_code, 200, route)
+            self.assertNotIn('action="/web/', result.text)
+        self.assertIn(csrf, client.get(path+"create-player").text)
+        self.assertIn(path+"player/", client.get(path+"quick-jump?q=FeatBeta").location)
+        self.assertNotIn('href="/web/', home.text)
+        self.assertIn(csrf, client.get(path+f"player/{other}").text)
+        self.assertEqual(client.get("/web/").status_code, 302)
+        staff = app.test_client()
+        login(staff, "FeatBeta", self.pw2)
+        self.assertEqual(staff.get(path).status_code, 403)
+        url = path+"permissions"
+        self.assertEqual(client.post(url, data={"role":"admin", "user_id":other}).status_code, 403)
+        form = {"csrf_token":csrf, "role":"admin", "user_id":other}
+        self.assertEqual(client.post(url, data=form).status_code, 303)
+        self.assertEqual(staff.get(path).status_code, 401)
+        token = login(staff, "FeatBeta", self.pw2)["csrf"]
+        self.assertEqual(staff.get(path).status_code, 200)
+        for target in ["permissions", "status", f"player/{uid}"]:
+            self.assertEqual(staff.get(path+target).status_code, 403)
+        self.assertEqual(staff.post(path+f"player/{uid}/password", data={"csrf_token":token}).status_code, 403)
+        self.assertEqual(staff.post(path+f"player/{self.p3['user_id']}/profile",
+                                    data={"csrf_token":token, "role_id":"system"}).status_code, 403)
+        self.assertEqual(client.post(url, data={**form, "role":"player"}).status_code, 303)
+        self.assertEqual(staff.get(path).status_code, 401)
+        self.assertEqual(client.post(url, data={**form, "user_id":uid}).status_code, 400)
+
     def test_maintenance_mode_blocks_game_and_allows_admin_and_portal(self):
         with closing(sqlite3.connect(self.game_db)) as conn:
             maintenance.set_state(conn.cursor(), True, "Scheduled upgrade")

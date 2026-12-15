@@ -468,6 +468,10 @@ watch(target, () => {
           </div>
 
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+            <template v-if="authState.user?.portal_role && (authState.user.portal_role === 'super' || !player.is_self)">
+              <a v-for="(label, section) in { profile: '编辑资料', items: '发放物品', scores: '管理成绩', security: '封禁管理' }"
+                :key="section" class="btn btn-sm" :href="`/portal/api/admin/web/player/${player.user_id}#${section}`">{{ label }}</a>
+            </template>
             <span v-if="copiedTip" :style="{ fontSize: '0.85rem', color: copiedIsError ? 'var(--danger)' : 'var(--success)' }">{{ copiedTip }}</span>
             <button v-if="player.is_profile_public" class="btn btn-sm" type="button" @click="copyProfileLink">
               复制主页链接

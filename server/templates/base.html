@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ tr('管理后台') }}{% endblock %} · Arclight</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=8) }}">
+  {% if g.portal_role %}<link rel="stylesheet" href="{{ url_for('static', filename='portal-admin.css', v=1) }}">{% endif %}
 </head>
 <body class="{{ 'login' if not g.user else 'console' }}">
 {% if not g.user %}
@@ -38,7 +39,10 @@
     <button type="submit">{{ tr('直达') }}</button>
   </form>
   <div class="topbar-actions">
-    {% if portal_enabled %}
+    {% if g.portal_role %}
+    <a class="topbar-link" href="/">← {{ tr('玩家门户') }}</a>
+    <a class="topbar-link" href="/me">{{ g.user.username }}</a>
+    {% elif portal_enabled %}
     <a class="topbar-link" href="https://portal.flysoft.top" target="_blank" rel="noopener">{{ tr('玩家门户') }} ↗</a>
     {% endif %}
     <select id="language" aria-label="{{ tr('语言') }}">
@@ -46,7 +50,7 @@
       <option value="{{ code }}" {% if admin_language() == code %}selected{% endif %}>{{ label }}</option>
       {% endfor %}
     </select>
-    <a class="topbar-link" href="{{ url_for('login.logout') }}">{{ tr('退出登录') }}</a>
+    {% if not g.portal_role %}<a class="topbar-link" href="{{ url_for('login.logout') }}">{{ tr('退出登录') }}</a>{% endif %}
   </div>
 </header>
 
@@ -82,10 +86,13 @@
         ('index.audit_log', tr('操作审计日志'), ['index.audit_log']),
       ]),
     ] %}
-    {% for sec_title, items in primary_groups %}
+    {% if g.portal_role == 'super' %}
+      <a class="nav-item {{ 'active' if ep == 'index.permissions' else '' }}" href="{{ url_for('index.permissions') }}">{{ tr('权限管理') }}</a>
+    {% endif %}
+    {% for sec_title, items in primary_groups if g.portal_role != 'admin' or sec_title != tr('系统与安全') %}
     <div class="nav-group">
       <div class="nav-group-title">{{ sec_title }}</div>
-      {% for target_ep, label, match_eps in items %}
+      {% for target_ep, label, match_eps in items if g.portal_role != 'admin' or target_ep.split('.')[-1] in staff_routes %}
       <a class="nav-item {{ 'active' if ep in match_eps else '' }}" href="{{ url_for(target_ep) }}">{{ label }}</a>
       {% endfor %}
     </div>
@@ -128,7 +135,7 @@
       <div class="nav-more-body">
         {% for sub_title, sub_items in more_sections %}
         <div class="nav-more-sub">{{ sub_title }}</div>
-        {% for target_ep, label in sub_items %}
+        {% for target_ep, label in sub_items if g.portal_role != 'admin' or target_ep.split('.')[-1] in staff_routes %}
         <a class="nav-item nav-item-sub {{ 'active' if ep == target_ep else '' }}" href="{{ url_for(target_ep) }}">{{ label }}</a>
         {% endfor %}
         {% endfor %}
@@ -154,7 +161,7 @@
 
 <script>
 document.getElementById('language').addEventListener('change', function () {
-  document.cookie = 'arclight_lang=' + this.value + '; Path=/web; Max-Age=31536000; SameSite=Lax'
+  document.cookie = 'arclight_lang=' + this.value + '; Path={{ request.script_root }}/web; Max-Age=31536000; SameSite=Lax'
     + (location.protocol === 'https:' ? '; Secure' : '');
   location.replace(location.pathname + location.search);
 });

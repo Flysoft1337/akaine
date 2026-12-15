@@ -64,9 +64,9 @@
         <td class="num col-nowrap">{{ p.join_date }}</td>
         <td class="col-nowrap">
           <a href="{{ url_for('index.player_detail', user_id=p.user_id) }}">{{ tr('详情') }}</a> ·
-          <a href="{{ url_for('index.user_items', user_code=p.user_code, name=p.name) }}">{{ tr('道具') }}</a> ·
+          <a href="{{ url_for('index.player_detail', user_id=p.user_id, _anchor='items') if g.portal_role else url_for('index.user_items', user_code=p.user_code, name=p.name) }}">{{ tr('道具') }}</a> ·
           <a href="{{ url_for('index.play_log', user_code=p.user_code) }}">{{ tr('流水') }}</a> ·
-          <a href="{{ url_for('index.ban_user', user_code=p.user_code, name=p.name) }}">{{ tr('封禁') }}</a>
+          <a href="{{ url_for('index.player_detail', user_id=p.user_id, _anchor='security') if g.portal_role else url_for('index.ban_user', user_code=p.user_code, name=p.name) }}">{{ tr('封禁') }}</a>
         </td>
       </tr>
       {% endfor %}

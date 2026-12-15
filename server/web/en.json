@@ -556,5 +556,12 @@
   "角色 / 商城 / 奖励": "Partners / Shop / Presents",
   "Potential 详情": "Potential Details",
   "购买记录": "Purchases",
-  "同步云存档": "Sync Cloud Save"
+  "同步云存档": "Sync Cloud Save",
+  "权限管理": "Permissions",
+  "管理员可管理普通玩家、礼物和兑换码。超级管理员另有系统维护和授权权限。变更后目标账号需要重新登录门户。": "Admins manage players, gifts and codes. Super admins also maintain the system and assign roles. Affected players must sign in again.",
+  "超级管理员 · 当前账号": "Super admin · You",
+  "超级管理员": "Super admin",
+  "管理员": "Admin",
+  "权限已更新，目标账号需重新登录门户。": "Role updated. The player must sign in again.",
+  "确认修改门户权限？": "Change portal access?"
 }

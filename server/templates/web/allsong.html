@@ -3,7 +3,7 @@
 {% block title %}{{ tr('谱面列表') }}{% endblock %}
 {% block header %}
 <h1>{{ tr('谱面列表') }} {% if posts %}<small class="badge badge-info">{{ posts|length }}</small>{% endif %}</h1>
-<a class="primary" href="{{ url_for('index.change_song') }}">{{ tr('＋ 添加/编辑歌曲') }}</a>
+{% if g.portal_role != 'admin' %}<a class="primary" href="{{ url_for('index.change_song') }}">{{ tr('＋ 添加/编辑歌曲') }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 {% if posts %}
@@ -31,7 +31,7 @@
           </div>
         </td>
         <td class="col-nowrap">
-          <a href="{{ url_for('index.change_song', sid=p.song_id) }}">{{ tr('编辑') }}</a> ·
+{% if g.portal_role != 'admin' %}          <a href="{{ url_for('index.change_song', sid=p.song_id) }}">{{ tr('编辑') }}</a> ·{% endif %}
           <a href="{{ url_for('index.single_chart_top', sid=p.song_id) }}">{{ tr('排行榜') }}</a>
         </td>
       </tr>

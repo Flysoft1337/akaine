@@ -556,5 +556,12 @@
   "角色 / 商城 / 奖励": "Partners / Shop / Presents",
   "Potential 详情": "Potential Details",
   "购买记录": "Purchases",
-  "同步云存档": "Sync Cloud Save"
+  "同步云存档": "Sync Cloud Save",
+  "权限管理": "Phân quyền",
+  "管理员可管理普通玩家、礼物和兑换码。超级管理员另有系统维护和授权权限。变更后目标账号需要重新登录门户。": "Quản trị viên quản lý người chơi, quà và mã đổi thưởng. Quản trị viên cấp cao còn được bảo trì và phân quyền. Tài khoản được thay đổi phải đăng nhập lại.",
+  "超级管理员 · 当前账号": "Quản trị viên cấp cao · Bạn",
+  "超级管理员": "Quản trị viên cấp cao",
+  "管理员": "Quản trị viên",
+  "权限已更新，目标账号需重新登录门户。": "Đã cập nhật quyền. Người chơi cần đăng nhập lại.",
+  "确认修改门户权限？": "Thay đổi quyền truy cập?"
 }

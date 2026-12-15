@@ -48,6 +48,7 @@ async function onLogout() {
           <router-link class="nav-link" to="/linkplay">联机</router-link>
           <template v-if="authState.user">
             <router-link class="nav-link" to="/me">我的</router-link>
+            <a v-if="authState.user.portal_role" class="nav-link" href="/portal/api/admin/web/">管理中心</a>
             <router-link class="nav-link" to="/settings">设置</router-link>
             <button class="btn btn-sm" type="button" @click="onLogout">退出 ({{ authState.user.name }})</button>
           </template>

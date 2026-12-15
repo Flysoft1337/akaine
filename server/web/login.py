@@ -42,6 +42,8 @@ def get_csrf_token() -> str:
 def enforce_web_guard():
     if not getattr(Config, 'ENABLE_WEB_ADMIN', False):
         abort(404)
+    if g.get('portal_role'):
+        return None
     if not Config.USERNAME or not Config.PASSWORD or not Config.SECRET_KEY:
         abort(503)
     if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.endpoint != 'login.login':
@@ -115,6 +117,8 @@ def login_required(view):
     # 登录验证，写成了修饰器
     @functools.wraps(view)
     def wrapped_view(**kwargs):
+        if g.get('portal_role'):
+            return view(**kwargs)
         now = time.time()
         sid = session.get('web_sid')
         with _WEB_SESSION_LOCK:

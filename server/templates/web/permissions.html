@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}{{ tr('权限管理') }}{% endblock %}
+{% block header %}<h1>{{ tr('权限管理') }}</h1>{% endblock %}
+{% block content %}
+<p class="hint">{{ tr('管理员可管理普通玩家、礼物和兑换码。超级管理员另有系统维护和授权权限。变更后目标账号需要重新登录门户。') }}</p>
+{% for p in players %}
+<form class="panel role-line" method="post" data-confirm="{{ tr('确认修改门户权限？') }} · {{ p.name }}">
+  <input type="hidden" name="csrf_token" value="{{ g.portal_csrf }}">
+  <input type="hidden" name="user_id" value="{{ p.user_id }}">
+  <strong>{{ p.name }} · {{ p.user_id }}</strong>
+  {% if p.user_id == g.user.user_id %}<span>{{ tr('超级管理员 · 当前账号') }}</span>{% else %}
+  <select name="role" aria-label="{{ p.name }}">
+    {% for key, label in [('player','玩家'), ('admin','管理员'), ('super','超级管理员')] %}
+      <option value="{{ key }}" {{ 'selected' if key == p.role else '' }}>{{ tr(label) }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">{{ tr('保存') }}</button>
+  {% endif %}
+</form>
+{% endfor %}
+{% endblock %}

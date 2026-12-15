@@ -11,6 +11,7 @@ export interface PlayerSummary {
   user_code: string
   join_date: number
   rating_ptt: number
+  portal_role?: "admin" | "super" | null
   ptt_display: string
   is_hide_rating: boolean
   is_profile_public: boolean

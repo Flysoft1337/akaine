@@ -37,6 +37,7 @@ from .auth import (
     set_session_cookie,
     verify_csrf,
 )
+from . import admin as portal_admin
 from .render_cache import RenderDiskCache
 
 USER_CODE_RE = re.compile(r"^[0-9]{9}$")
@@ -255,6 +256,10 @@ def create_blueprint(
             return None, None
         return sess, row
 
+    @bp.record_once
+    def _install_admin(state):
+        portal_admin.install(state.app, _get_game_db, _current_viewer)
+
     def _resolve_target(
         conn: sqlite3.Connection,
         target: str,
@@ -413,6 +418,8 @@ def create_blueprint(
                 "ex_plus_count": ex_plus_count,
             },
         }
+        if include_private_meta and "portal_admin" in tables and getattr(Config, "ENABLE_WEB_ADMIN", False):
+            summary["portal_role"] = portal_admin.role_for(conn, uid)
         if include_private_meta:
             active_sessions = 0
             if "login" in tables:

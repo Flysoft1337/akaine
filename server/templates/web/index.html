@@ -31,7 +31,7 @@
   <div class="kpi-card {{ 'kpi-ok' if overview.linkplay_status == 'online' else 'kpi-warn' }}">
     <div class="kpi-label">Link Play</div>
     <div class="kpi-val">{{ overview.linkplay_rooms }} {{ tr('房间') }}</div>
-    <div class="kpi-sub">{{ overview.linkplay_status }} · <a href="{{ url_for('index.linkplay_monitor') }}">{{ tr('房间监控') }}</a></div>
+    <div class="kpi-sub">{{ overview.linkplay_status }} {% if g.portal_role != 'admin' %}· <a href="{{ url_for('index.linkplay_monitor') }}">{{ tr('房间监控') }}</a>{% endif %}</div>
   </div>
   <div class="kpi-card {{ 'kpi-warn' if overview.disk.used_pct > 85 else '' }}">
     <div class="kpi-label">{{ tr('磁盘可用空间') }}</div>
@@ -42,14 +42,14 @@
 
 <div class="quick-pills">
   <a href="{{ url_for('index.all_player') }}">{{ tr('玩家列表') }}</a>
-  <a href="{{ url_for('index.ban_user') }}">{{ tr('封禁中心') }}</a>
-  <a href="{{ url_for('index.active_sessions') }}">{{ tr('活跃会话') }}</a>
+{% if g.portal_role != 'admin' %}  <a href="{{ url_for('index.ban_user') }}">{{ tr('封禁中心') }}</a>{% endif %}
+{% if g.portal_role != 'admin' %}  <a href="{{ url_for('index.active_sessions') }}">{{ tr('活跃会话') }}</a>{% endif %}
   <a href="{{ url_for('index.broadcast_present') }}">{{ tr('全服发礼物') }}</a>
   <a href="{{ url_for('index.leaderboard') }}">{{ tr('全服排行榜') }}</a>
   <a href="{{ url_for('index.play_log') }}">{{ tr('游玩记录') }}</a>
-  <a href="{{ url_for('index.system_status') }}">{{ tr('系统状态与维护') }}</a>
-  <a href="{{ url_for('index.portal_ops') }}">{{ tr('玩家门户运维') }}</a>
-  <a href="{{ url_for('index.audit_log') }}">{{ tr('操作审计日志') }}</a>
+{% if g.portal_role != 'admin' %}  <a href="{{ url_for('index.system_status') }}">{{ tr('系统状态与维护') }}</a>{% endif %}
+{% if g.portal_role != 'admin' %}  <a href="{{ url_for('index.portal_ops') }}">{{ tr('玩家门户运维') }}</a>{% endif %}
+{% if g.portal_role != 'admin' %}  <a href="{{ url_for('index.audit_log') }}">{{ tr('操作审计日志') }}</a>{% endif %}
 </div>
 
 <div class="dash-grid">
@@ -110,6 +110,7 @@
     </section>
   </div>
 
+  {% if g.portal_role != 'admin' %}
   <div class="dash-col">
     <section class="dash-card">
       <h2>{{ tr('最近后台操作审计') }} <a href="{{ url_for('index.audit_log') }}">{{ tr('查看全部') }} ↗</a></h2>
@@ -138,11 +139,12 @@
       <div style="display:grid;gap:6px">
         <a href="{{ url_for('index.all_song') }}">{{ tr('谱面列表与快捷编辑') }} →</a>
         <a href="{{ url_for('index.change_user') }}">{{ tr('编辑玩家信息 / 发残片') }} →</a>
-        <a href="{{ url_for('index.ban_user') }}">{{ tr('封禁管理 / 解除封禁') }} →</a>
+{% if g.portal_role != 'admin' %}        <a href="{{ url_for('index.ban_user') }}">{{ tr('封禁管理 / 解除封禁') }} →</a>{% endif %}
         <a href="{{ url_for('index.api_keys') }}">{{ tr('查分 API Key 管理') }} →</a>
         <a href="{{ url_for('index.update_database') }}">{{ tr('刷新曲库 / Bundle / 世界地图缓存') }} →</a>
       </div>
     </section>
   </div>
+  {% endif %}
 </div>
 {% endblock %}

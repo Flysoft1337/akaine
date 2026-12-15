@@ -11,10 +11,10 @@
  'redeem_amount':tr('随机生成数量（最多 1000 个）'),'file':tr('数据库文件（arcaea_database.db）')} %}
 
 {% macro panel(title, path, submit, warning='') %}
-<form method="post" class="panel" {% if path %}action="/web/{{ path }}"{% endif %}
+<form method="post" class="panel" {% if path %}action="{{ request.script_root }}/web/{{ path }}"{% endif %}
       {% if path == 'updatedatabase' %}enctype="multipart/form-data"{% endif %}
       {% if warning %}data-confirm="{{ warning }}"{% endif %}>
-    <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+    <input type="hidden" name="csrf_token" value="{{ g.portal_csrf or session['_csrf_token'] }}">
     <h2>{{ title }}</h2>
     {{ caller() }}
     <button type="submit">{{ submit }}</button>

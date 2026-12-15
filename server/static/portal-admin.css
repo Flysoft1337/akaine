@@ -1,0 +1,34 @@
+:root { color-scheme:dark; background:#0b0e1a; --line:#303859; --dim:#adb6d9; --surface:#181e34; }
+body.console { color:#eef1ff; background:radial-gradient(ellipse at 75% 0,#182744,transparent 56%),#0b0e1a; }
+.console .topbar { background:#0d1120; box-shadow:none; border-bottom:1px solid var(--line); }
+.console .sidebar { background:#101529; border-right:1px solid var(--line); }
+.console .content { background:#11162a; color:inherit; box-shadow:none; border:1px solid var(--line); }
+.console .content :is(.panel,.record,.dash-card,.detail-section,.toolbar,.kpi-card,.anchor-bar,.token-box) {
+  background:var(--surface); border-color:var(--line);
+}
+.console .kpi-card { border-left-color:#9a7afa; }
+.console .kpi-card.kpi-ok { border-left-color:#35d5bc; }
+.console .kpi-card.kpi-warn { border-left-color:#fbbf24; }
+.console .content :is(h1,h2,h3,summary,.kpi-val,label,strong,td,code,legend) { color:#eef1ff; }
+.console .content :is(.hint,small,.mini-field,.kpi-label,.kpi-sub,.line span,output,th) { color:var(--dim); }
+.console .content :is(td,th,.line,header) { border-color:var(--line); }
+.console .content :is(th,tbody tr:hover,.quick-pills a,.anchor-bar a,.token-box code) { background:#242c4a; }
+.console .content a:not(.primary,.danger-btn) { color:#b9b8ff; }
+.console .content a:not(.primary):hover { color:#91dcff; }
+.console .content :is(input:not([type=submit],[type=checkbox],[type=radio]),select,textarea) {
+  color:#eef1ff; background:#0d1120 !important; border-color:#39436b;
+}
+.console .content :is(input,select,textarea):focus { outline:2px solid #9981ff; }
+.console .content .primary,.console .role-line button[type=submit] { color:white; background:linear-gradient(110deg,#7142ea,#365feb); }
+.console .content .role-line { display:flex; flex-flow:row wrap; align-items:center; max-width:none; padding:14px; }
+.console .role-line strong { margin-right:auto; }
+.console .role-line select { width:auto; margin:0; }
+.console .detail-section { scroll-margin-top:145px; }
+.console :is(.quick-jump input,#language) { background:#181e34; border-color:#39436b; }
+.console .nav-group:not(:has(a)),.console .nav-more-sub:not(:has(+ a)) { display:none; }
+* { scrollbar-width:thin; scrollbar-color:#505b86 transparent; }
+@media(max-width:680px) {
+  .console .content { padding:14px; }
+  .console .anchor-bar { position:static; }
+  .console .pair { grid-template-columns:1fr; }
+}

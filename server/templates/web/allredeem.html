@@ -7,7 +7,7 @@
 {% for p in posts %}
 <article class="record"><h3>{{ p.code }}</h3>
 <p>{{ tr('全服仅一次') if p.type|int == 0 else tr('每人一次') }}</p>
-{{ ui.contents(p) }}<a href="/web/redeem/{{ p.code|urlencode }}">{{ tr('查看兑换记录') }}</a></article>
+{{ ui.contents(p) }}<a href="{{ request.script_root }}/web/redeem/{{ p.code|urlencode }}">{{ tr('查看兑换记录') }}</a></article>
 {% else %}{% if not get_flashed_messages() %}<p class="hint">{{ tr('暂无记录。') }}</p>{% endif %}{% endfor %}
 </div>
 {% endblock %}
