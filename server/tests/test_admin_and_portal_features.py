@@ -211,7 +211,10 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
             db.commit()
         self.assertFalse(client.get(url).get_json()["friends"])
         self.assertTrue(data["charts"])
-        self.assertTrue(data["plays"])
+        self.assertNotIn("plays",data)
+        self.assertTrue(client.get(url+"/log?mode=export").get_json()["plays"])
+        self.assertTrue(client.get(url+"/log?mode=count").get_json()["count"])
+        self.assertEqual(client.get(url+"/log?mode=report&period=2026").status_code,200)
         sim = client.get(url+"?score=10000000&simulate=1").get_json()
         for c in sim["charts"]:
             self.assertAlmostEqual(c["predicted"], c["cc"]+2.2)

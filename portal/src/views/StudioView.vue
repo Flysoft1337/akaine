@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { requestJson } from '../api'
 
 type Chart = { id:string; title:string; diff:number; cc:number; high:number|null; ct:number|null; predicted:number; after:number }
 type Play = [string,number,number,number]
 type Studio = {
-  current:number; charts:Chart[]; plays:Play[]; history:[number,number][]
+  current:number; charts:Chart[]
   friends:{name:string;user_code:string;ptt:number|null;recent:number|null}[]
   profile:{bio?:string;palette?:string;badge?:string}
 }
@@ -22,8 +22,10 @@ const matches = computed(()=>charts.value.filter(c=>(label(c)+' '+c.id).toLowerC
 const chosen = computed(()=>charts.value.find(c=>key(c)===selected.value))
 const picks = computed(()=>matches.value.filter(c=>c.after>data.value!.current && c.high!=null)
   .sort((a,b)=>(b.high!-a.high!) || b.after-a.after).slice(0,6))
-const plays = computed(()=>data.value?.plays || [])
-const trend = computed(()=>plays.value.filter(p=>p[0]===chosen.value?.id && p[1]===chosen.value?.diff))
+type Report = {days:Record<string,number>;top:{k:string;gain:number}[];change:number|null}
+const trend=ref<Play[]>([]), total=ref(0)
+const summary=ref<Report>(), loading=ref(false)
+const logUrl='/portal/api/studio/log?mode='
 const low = computed(()=>Math.min(...trend.value.slice(-60).map(p=>p[3])))
 const high = computed(()=>Math.max(...trend.value.slice(-60).map(p=>p[3])))
 const points = computed(()=>trend.value.slice(-60).map((p,i,list)=>({
@@ -32,24 +34,35 @@ const points = computed(()=>trend.value.slice(-60).map((p,i,list)=>({
 function date(t:number){return new Date((t>1e11?t:t*1000)+28800000).toISOString().slice(0,10)}
 const month = ref(date(Date.now()).slice(0,7)), annual = ref(false)
 const period = computed(()=>month.value.slice(0,annual.value?4:7))
+watch([tab,selected,period],async (_,__,cleanup)=>{
+  if (!data.value) return
+  const ctrl=new AbortController()
+  cleanup(()=>ctrl.abort())
+  const init={signal:ctrl.signal}
+  error.value=''
+  loading.value=true
+  try{
+    if(tab.value===0){
+      trend.value=[]
+      const c=chosen.value
+      if(c)trend.value=(await requestJson<{plays:Play[]}>(logUrl+'chart&song='+encodeURIComponent(c.id)+'&diff='+c.diff,init)).plays
+    }else if(tab.value===1){
+      total.value=(await requestJson<{count:number}>(logUrl+'count',init)).count
+    }else if(tab.value===2){
+      summary.value=undefined
+      if(period.value)summary.value=await requestJson<Report>(logUrl+'report&period='+period.value,init)
+    }
+  }catch(e){if(!ctrl.signal.aborted)error.value=(e as Error).message}
+  finally{if(!ctrl.signal.aborted)loading.value=false}
+})
 const report = computed(()=>{
-  const days = new Map<string,number>(), scores = new Map<string,number[]>()
-  let count=0
-  for(const [id,d,t,s] of plays.value){
-    const day=date(t)
-    if(!period.value || !day.startsWith(period.value)) continue
-    days.set(day,(days.get(day)||0)+1)
-    const k=id+':'+d, [first,best]=scores.get(k)||[s,s]
-    scores.set(k,[first,Math.max(best,s)])
-    count++
-  }
-  const gains = [...scores].map(([k,[first,best]])=>({k,gain:best-first})).sort((a,b)=>b.gain-a.gain)
-  const history = data.value?.history.filter(([t])=>date(t).startsWith(period.value)) || []
-  const change = history.length>1 ? (history[history.length-1][1]-history[0][1]).toFixed(3) : '—'
+  const days=new Map(Object.entries(summary.value?.days||{}))
+  const count=[...days.values()].reduce((a,b)=>a+b,0)
+  const change=summary.value?.change?.toFixed(3) ?? '—'
   const start = Date.parse(period.value+(annual.value?'-01-01':'-01')+'T00:00:00Z')
   const cells:string[]=[]
   for(let t=start;Number.isFinite(t) && date(t).startsWith(period.value);t+=86400000) cells.push(date(t))
-  return {days,count,change,cells,top:gains.filter(g=>g.gain>0).slice(0,3)}
+  return {days,count,change,cells,top:summary.value?.top||[]}
 })
 const stats = computed(()=>diffs.map((name,d)=>{
   const all=charts.value.filter(c=>c.diff===d), played=all.filter(c=>c.high!=null)
@@ -73,8 +86,11 @@ async function save(){
     saved.value='已保存，访问我的主页可查看'
   } catch(e){saved.value=(e as Error).message}
 }
-function download(csv:boolean){
-  const body=csv?['song_id,difficulty,time_played,score',...plays.value.map(([id,d,t,s])=>[id.replace(/[^a-zA-Z0-9_]/g,''),diffs[d],t,s].join(','))].join('\r\n'):JSON.stringify(plays.value.map(([song_id,difficulty,time_played,score])=>({song_id,difficulty,time_played,score})))
+async function download(csv:boolean){
+  let plays:Play[]
+  try{plays=(await requestJson<{plays:Play[]}>(logUrl+'export')).plays}
+  catch(e){error.value=(e as Error).message;return}
+  const body=csv?['song_id,difficulty,time_played,score',...plays.map(([id,d,t,s])=>[id.replace(/[^a-zA-Z0-9_]/g,''),diffs[d],t,s].join(','))].join('\r\n'):JSON.stringify(plays.map(([song_id,difficulty,time_played,score])=>({song_id,difficulty,time_played,score})))
   const a=document.createElement('a')
   a.href=URL.createObjectURL(new Blob([body],{type:csv?'text/csv':'application/json'}))
   a.download='Arclight.'+(csv?'csv':'json')
@@ -96,6 +112,7 @@ onMounted(async()=>{
     <nav class="row"><button v-for="(t,i) in tabs" :key="t" class="btn" :class="{'btn-primary':tab===i}" @click="tab=i">{{ t }}</button></nav>
     <p v-if="error" class="alert alert-error">{{ error }}</p>
     <p v-else-if="!data">正在读取成绩…</p>
+    <p v-if="loading" role="status">读取记录中…</p>
     <template v-if="data">
       <section v-if="tab===0" class="card">
         <form class="row" @submit.prevent="simulate">
@@ -134,7 +151,7 @@ onMounted(async()=>{
         <h3>定数谱面完成情况</h3>
         <table><thead><tr><th v-for="h in ['难度','已玩 / 总数','通关率','PM','FR','EX+ 以上']" :key="h">{{ h }}</th></tr></thead>
         <tbody><tr v-for="r in stats" :key="r[0]"><td v-for="(v,i) in r" :key="i">{{ v }}</td></tr></tbody></table>
-        <p>通关率按已通关谱面占全部谱面的比例计算，PM 与 FR 分开统计。导出包含全部 {{ plays.length }} 条游玩日志。</p>
+        <p>通关率按已通关谱面占全部谱面的比例计算，PM 与 FR 分开统计。导出包含全部 {{ total }} 条游玩日志。</p>
         <div class="row"><button class="btn" @click="download(true)">导出 CSV</button><button class="btn" @click="download(false)">导出 JSON</button></div>
       </section>
       <section v-else-if="tab===2" class="card">

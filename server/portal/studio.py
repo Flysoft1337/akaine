@@ -30,6 +30,7 @@ def analysis(conn, uid, cols, score, clear):
     ratings = {k: best[k][1] or 0 for k in top}
     current = stored_potential(potential_v7(ratings.values())) / 100
     charts = []
+    predictions = {}
     for row in conn.execute("SELECT song_id,name," + ",".join(cols) + " FROM chart ORDER BY name"):
         for diff, raw in enumerate(row[2:]):
             if not raw or raw <= 0:
@@ -37,10 +38,15 @@ def analysis(conn, uid, cols, score, clear):
             key = row[0], diff
             high, rating, ct = best.get(key, (None, 0, None))
             cc = raw / 10
-            predicted = Score.calculate_rating(cc, score, clear)
-            values = ratings.copy()
-            values[key] = max(predicted, rating or 0)
-            after = stored_potential(potential_v7(values.values())) / 100
+            # Outside the top 50, equal constants produce the same replacement.
+            group = (raw, ratings.get(key))
+            if group not in predictions:
+                predicted = Score.calculate_rating(cc, score, clear)
+                values = ratings.copy()
+                values[key] = max(predicted, rating or 0)
+                after = stored_potential(potential_v7(values.values())) / 100
+                predictions[group] = predicted, after
+            predicted, after = predictions[group]
             charts.append(dict(id=row[0], title=row[1] or row[0], diff=diff, cc=cc, high=high,
                                ct=ct, rating=rating, predicted=round(predicted, 4), after=round(after, 3)))
     return dict(current=round(current, 3), charts=charts)
@@ -109,10 +115,51 @@ def register(bp, game, log, viewer, cols, limiter, client_ip):
                 FROM friend f JOIN user u ON u.user_id=f.user_id_other WHERE f.user_id_me=?
                 AND u.is_profile_public=1 AND coalesce(u.ban_flag,0)=0 ORDER BY ptt DESC""", (uid,))
             result["friends"] = [dict(r) for r in friends]
-        result["history"] = []
-        result["plays"] = []
-        if log().is_file():
-            with closing(sqlite3.connect(log().as_uri() + "?mode=ro", uri=True)) as db:
-                result["history"] = db.execute("SELECT time,rating_ptt FROM user_rating WHERE user_id=? ORDER BY time", (uid,)).fetchall()
-                result["plays"] = db.execute("SELECT song_id,difficulty,time_played,score FROM user_score WHERE user_id=? ORDER BY time_played", (uid,)).fetchall()
         return jsonify(result)
+
+    @bp.get("/studio/log")
+    def records():
+        with game_ro_session(game()) as conn:
+            sess, _ = viewer(conn)
+            if not sess:
+                return jsonify(message="请先登录"), 401
+            uid = sess.user_id
+            mode = request.args.get("mode", "chart")
+        if not log().is_file():
+            return jsonify(message="暂无日志"), 404
+        with closing(sqlite3.connect(log().resolve().as_uri()+"?mode=ro", uri=True)) as db:
+            if mode == "report":
+                from datetime import datetime, timezone, timedelta
+                period = request.args.get("period","")
+                try:
+                    dt = datetime.strptime(period, "%Y" if len(period)==4 else "%Y-%m").replace(
+                        tzinfo=timezone(timedelta(hours=8)))
+                    end = dt.replace(year=dt.year+1,month=1) if len(period)==4 or dt.month==12 else dt.replace(month=dt.month+1)
+                except ValueError:
+                    return jsonify(message="无效日期"),400
+                start, stop = int(dt.timestamp()),int(end.timestamp())
+                args = (uid,start,stop,start*1000,stop*1000)
+                rows = db.execute("""SELECT song_id,difficulty,time_played,score FROM user_score WHERE user_id=?
+                    AND ((time_played>=? AND time_played<?) OR (time_played>=? AND time_played<?))
+                    ORDER BY CASE WHEN time_played>100000000000 THEN time_played/1000 ELSE time_played END""", args)
+                days, gains = {}, {}
+                for song,diff,t,score in rows:
+                    day = time.strftime("%Y-%m-%d", time.gmtime((t//1000 if t>10**11 else t)+28800))
+                    days[day] = days.get(day,0)+1
+                    key = f"{song}:{diff}"
+                    first,best = gains.get(key,(score,score))
+                    gains[key] = first,max(best,score)
+                top = sorted(((b-a,k) for k,(a,b) in gains.items() if b>a),reverse=True)[:3]
+                history = db.execute("""SELECT rating_ptt FROM user_rating WHERE user_id=? AND
+                    ((time>=? AND time<?) OR (time>=? AND time<?))
+                    ORDER BY CASE WHEN time>100000000000 THEN time/1000 ELSE time END""", args).fetchall()
+                return jsonify(days=days,top=[dict(k=k,gain=g) for g,k in top],
+                               change=round(history[-1][0]-history[0][0],3) if len(history)>1 else None)
+            if mode == "count":
+                return jsonify(count=db.execute("SELECT count(*) FROM user_score WHERE user_id=?", (uid,)).fetchone()[0])
+            sql = "SELECT song_id,difficulty,time_played,score FROM user_score WHERE user_id=?"
+            params = [uid]
+            if mode != "export":
+                sql += " AND song_id=? AND difficulty=?"
+                params.extend([request.args.get("song"),request.args.get("diff",type=int)])
+            return jsonify(plays=db.execute(sql+" ORDER BY time_played",params).fetchall())
