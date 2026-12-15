@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { portalApi, type LinkPlayRoomItem } from '../api'
 
 const status = ref('loading')
@@ -8,23 +8,29 @@ const rooms = ref<LinkPlayRoomItem[]>([])
 const loading = ref(false)
 const errorMsg = ref('')
 const copiedCode = ref('')
-let seq = 0
+let timer: number | undefined
+let pending: AbortController | undefined
 
 async function loadRooms() {
-  const mySeq = ++seq
+  if (document.hidden || pending) return
+  const controller = new AbortController()
+  pending = controller
   loading.value = true
-  errorMsg.value = ''
   try {
-    const res = await portalApi.getLinkPlayRooms()
-    if (mySeq !== seq) return
+    const res = await portalApi.getLinkPlayRooms(controller.signal)
+    if (controller.signal.aborted) return
+    errorMsg.value = ''
     status.value = res.status
     displayHost.value = res.display_host
     rooms.value = res.rooms
   } catch (err: any) {
-    if (mySeq !== seq) return
+    if (controller.signal.aborted) return
     errorMsg.value = err?.message || '获取房间列表失败'
   } finally {
-    if (mySeq === seq) loading.value = false
+    if (pending === controller) {
+      pending = undefined
+      loading.value = false
+    }
   }
 }
 
@@ -46,7 +52,29 @@ function stateLabel(state: number): string {
   return '等待中'
 }
 
-onMounted(loadRooms)
+function stopPolling() {
+  window.clearInterval(timer)
+  pending?.abort()
+  pending = undefined
+  loading.value = false
+}
+
+function syncPolling() {
+  stopPolling()
+  if (document.hidden) return
+  void loadRooms()
+  timer = window.setInterval(loadRooms, 3000)
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', syncPolling)
+  syncPolling()
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', syncPolling)
+  stopPolling()
+})
 </script>
 
 <template>
@@ -55,18 +83,23 @@ onMounted(loadRooms)
       <div>
         <h2 style="margin: 0 0 4px">Link Play 实时房间大厅</h2>
         <p style="margin: 0; color: var(--text-dim); font-size: 0.9rem">
-          联机节点：<code>{{ displayHost || '未配置' }}</code> · 状态：
-          <strong :style="status === 'online' ? 'color: #7ee787' : 'color: #ff9c7a'">{{ status }}</strong>
+          <template v-if="displayHost">联机节点：<code>{{ displayHost }}</code> · </template>
+          <span v-if="errorMsg">状态获取失败</span>
+          <span v-else-if="status === 'loading'">正在查询联机节点…</span>
+          <strong v-else-if="status === 'online'" style="color: #7ee787">在线</strong>
+          <strong v-else style="color: #ff9c7a">{{ status === 'disabled' ? '未启用' : '离线' }}</strong>
+          · 每 3 秒自动刷新
         </p>
       </div>
       <button class="btn btn-sm" type="button" :disabled="loading" @click="loadRooms">
-        {{ loading ? '刷新中...' : '刷新房间' }}
+        刷新房间
       </button>
     </div>
 
     <div v-if="errorMsg" class="alert alert-error" style="margin-top: 12px">{{ errorMsg }}</div>
+    <div v-else-if="status === 'loading'" class="skeleton" style="height: 80px; margin-top: 12px" role="status" aria-label="正在获取房间列表"></div>
     <div v-else-if="status !== 'online'" style="padding: 28px; text-align: center; color: var(--text-dim)">
-      当前 Link Play 服务未上线或未启用
+      {{ status === 'disabled' ? '当前服务器未启用 Link Play' : '暂时无法连接 Link Play 节点' }}
     </div>
     <div v-else-if="!rooms.length" style="padding: 28px; text-align: center; color: var(--text-dim)">
       当前暂无活跃联机房间，快去游戏里开一间吧！

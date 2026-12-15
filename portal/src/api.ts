@@ -350,9 +350,10 @@ export const portalApi = {
     const params = new URLSearchParams({ a, b })
     return requestJson<CompareResult>(`/portal/api/compare?${params}`)
   },
-  getLinkPlayRooms() {
+  getLinkPlayRooms(signal?: AbortSignal) {
     return requestJson<{ status: string; display_host: string; rooms: LinkPlayRoomItem[] }>(
       '/portal/api/linkplay/rooms',
+      { signal },
     )
   },
   redeemCode(code: string) {
