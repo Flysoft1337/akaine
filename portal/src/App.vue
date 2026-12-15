@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, watchEffect, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { authState, logoutUser } from './store/auth'
 import ProfileSkeleton from './components/ProfileSkeleton.vue'
 
 const router = useRouter()
+const route = useRoute()
 const more = ref(false)
 watch(router.currentRoute, () => more.value = false)
 const theme = ref(localStorage.getItem('arclight.mode') || 'auto')
@@ -21,6 +22,27 @@ const themeLabel = computed(() => THEME_LABEL[theme.value] || '跟随系统')
 function cycleTheme() {
   const i = THEME_ORDER.indexOf(theme.value as typeof THEME_ORDER[number])
   theme.value = THEME_ORDER[(i + 1) % THEME_ORDER.length]
+}
+
+type NavItem = { to?: string; href?: string; name: string }
+const groups = computed<{ label: string; items: NavItem[] }[]>(() => {
+  const g: { label: string; items: NavItem[] }[] = [
+    { label: '社区', items: [{ to: '/', name: '广场' }, { to: '/leaderboard', name: '排行榜' }, { to: '/charts', name: '曲库' }] },
+    { label: '工具', items: [{ to: '/compare', name: '对比' }, { to: '/linkplay', name: '联机' }] },
+  ]
+  const u = authState.user
+  if (u) {
+    const items: NavItem[] = [{ to: '/studio', name: '分析' }, { to: '/me', name: '我的' }, { to: '/messages', name: '消息' }, { to: '/settings', name: '设置' }]
+    if (u.portal_role) items.push({ href: '/portal/api/admin/web/', name: '管理中心' })
+    g.push({ label: '我的', items })
+  }
+  return g
+})
+function isActive(to: string) {
+  return to === '/' ? route.path === '/' : route.path === to || route.path.startsWith(to + '/')
+}
+function groupActive(items: NavItem[]) {
+  return items.some(it => it.to && isActive(it.to))
 }
 const openingProfile = window.location.pathname.replace(/\/$/, '') === '/me'
 const navQuery = ref('')
@@ -64,21 +86,23 @@ async function onLogout() {
           <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
         </button>
         <nav class="nav-links" :class="{expanded:more}" @keydown.esc="more=false">
-          <router-link class="nav-link" to="/">广场</router-link>
-          <router-link class="nav-link" to="/leaderboard">排行榜</router-link>
-          <router-link class="nav-link" to="/charts">曲库</router-link>
-          <router-link class="nav-link" to="/compare">对比</router-link>
-          <router-link class="nav-link" to="/linkplay">联机</router-link>
+          <div v-for="g in groups" :key="g.label" class="nav-group" :class="{active:groupActive(g.items)}">
+            <button class="nav-group-btn" type="button" :aria-label="'展开 ' + g.label">
+              {{ g.label }}
+              <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div class="nav-menu">
+              <template v-for="it in g.items" :key="it.name">
+                <router-link v-if="it.to" :to="it.to" @click="more=false">{{ it.name }}</router-link>
+                <a v-else :href="it.href" @click="more=false">{{ it.name }}</a>
+              </template>
+            </div>
+          </div>
           <template v-if="authState.user">
-            <router-link class="nav-link" to="/studio">分析</router-link>
-            <router-link class="nav-link" to="/me">我的</router-link>
-            <a v-if="authState.user.portal_role" class="nav-link" href="/portal/api/admin/web/">管理中心</a>
-            <router-link class="nav-link" to="/messages">消息</router-link>
-            <router-link class="nav-link" to="/settings">设置</router-link>
-            <button class="btn btn-sm" type="button" @click="onLogout">退出 ({{ authState.user.name }})</button>
+            <button class="btn btn-sm nav-logout" type="button" @click="onLogout">退出 ({{ authState.user.name }})</button>
           </template>
           <template v-else-if="authState.loaded">
-            <router-link class="btn btn-sm btn-primary" to="/login">登录</router-link>
+            <router-link class="btn btn-sm btn-primary" to="/login" @click="more=false">登录</router-link>
           </template>
         </nav>
       </div>

@@ -123,7 +123,6 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
   flex-wrap: wrap;
 }
 
@@ -140,6 +139,39 @@ select {
   background: rgba(139, 92, 246, 0.16);
   color: var(--text);
 }
+
+/* Navbar category dropdowns (PC: hover to expand) */
+.nav-group { position: relative; }
+.nav-group-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border-radius: 9px; font: inherit; font-size: 0.9rem;
+  color: var(--text-dim); background: none; border: 0; cursor: pointer;
+  transition: background 0.16s, color 0.16s;
+}
+.nav-group-btn:hover,
+.nav-group:hover .nav-group-btn,
+.nav-group:focus-within .nav-group-btn,
+.nav-group.active .nav-group-btn { background: rgba(139, 92, 246, 0.16); color: var(--text); }
+.nav-group-btn .caret { width: 14px; height: 14px; transition: transform 0.15s; }
+.nav-group:hover .caret, .nav-group:focus-within .caret { transform: rotate(180deg); }
+.nav-menu {
+  position: absolute; top: calc(100% + 4px); left: 0; min-width: 150px;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; margin: 0; list-style: none;
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow);
+  opacity: 0; visibility: hidden; transform: translateY(-6px);
+  transition: opacity 0.14s, transform 0.14s, visibility 0.14s; z-index: 60;
+}
+.nav-menu::before { content: ""; position: absolute; top: -8px; left: 0; right: 0; height: 8px; }
+.nav-group:hover .nav-menu, .nav-group:focus-within .nav-menu { opacity: 1; visibility: visible; transform: none; }
+.nav-menu a {
+  display: block; padding: 8px 12px; border-radius: 8px;
+  color: var(--text-dim); font-size: 0.9rem; text-decoration: none;
+  transition: background 0.14s, color 0.14s;
+}
+.nav-menu a:hover { background: var(--bg-hover); color: var(--text); }
+.nav-menu a.router-link-active { background: rgba(139, 92, 246, 0.16); color: var(--text); font-weight: 600; }
+.nav-logout { margin-left: 2px; }
 
 /* Buttons & Inputs */
 .btn {
@@ -721,6 +753,14 @@ html[data-mode=light] {
   .navbar{position:static;backdrop-filter:none}
   .nav-links{display:none}
   .nav-links.expanded{display:flex;position:fixed;z-index:49;bottom:calc(66px + env(safe-area-inset-bottom));left:12px;right:12px;padding:16px;border-radius:16px;background:var(--bg);border:1px solid var(--border);box-shadow:var(--shadow);max-height:65vh;overflow:auto}
+  .nav-links.expanded{flex-direction:column;align-items:stretch;gap:4px}
+  .nav-group{position:static}
+  .nav-group-btn{width:100%;color:var(--text);font-weight:700;cursor:default}
+  .nav-group-btn:hover,.nav-group:hover .nav-group-btn,.nav-group.active .nav-group-btn{background:none}
+  .nav-group-btn .caret{display:none}
+  .nav-menu{position:static;opacity:1;visibility:visible;transform:none;box-shadow:none;border:0;background:transparent;padding:2px 0 8px 6px;min-width:0}
+  .nav-menu::before{display:none}
+  .nav-links.expanded .btn,.nav-logout{width:100%;justify-content:center;margin-top:4px}
   .dock{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;z-index:50;bottom:0;left:0;right:0;background:var(--bg);border-top:1px solid var(--border);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
   .dock a,.dock button{background:none;border:0;font:inherit;color:var(--text-dim);display:grid;place-items:center;min-height:44px;white-space:nowrap;font-size:.9rem}
   .dock .router-link-active,.dock button[aria-expanded=true]{color:var(--text);background:var(--bg-hover);border-radius:12px;font-weight:700}
