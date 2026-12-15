@@ -42,6 +42,7 @@ class WebChangeUserTests(unittest.TestCase):
 
         Constant.SQLITE_DATABASE_PATH = str(self.game_db)
         Config.ENABLE_WEB_ADMIN = True
+        Config.ENABLE_LEGACY_WEB_ADMIN = True
         Config.USERNAME = "admin"
         Config.PASSWORD = "Adm1nTestPass!"
         Config.SECRET_KEY = "unit-test-secret-key"

@@ -133,6 +133,7 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         Constant.SQLITE_DATABASE_PATH = str(self.game_db)
         Constant.SQLITE_LOG_DATABASE_PATH = str(self.log_db)
         Config.ENABLE_WEB_ADMIN = True
+        Config.ENABLE_LEGACY_WEB_ADMIN = True
         Config.ENABLE_PLAYER_PORTAL = True
         Config.USERNAME = "admin"
         Config.PASSWORD = "test-only-admin-pw"

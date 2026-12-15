@@ -85,6 +85,7 @@ class WebAdminV2Tests(unittest.TestCase):
         Constant.SQLITE_DATABASE_PATH = str(self.game_db)
         Constant.SQLITE_LOG_DATABASE_PATH = str(self.log_db)
         Config.ENABLE_WEB_ADMIN = True
+        Config.ENABLE_LEGACY_WEB_ADMIN = True
         Config.ENABLE_PLAYER_PORTAL = True
         Config.PORTAL_RENDER_CACHE_DIR = str(self.render_cache)
         Config.USERNAME = "admin"
