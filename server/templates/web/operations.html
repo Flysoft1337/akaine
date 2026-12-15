@@ -26,9 +26,11 @@
 <h2>歌曲资源 · 清单 {{ songs|length }} 首</h2>
 <form method="get"><select name="song"><option value="">全库缺失与空文件检查</option>
 {% for song in songs %}<option {% if song==target %}selected{% endif %}>{{ song }}</option>{% endfor %}</select>
-<button>检查所选曲目 MD5</button></form>
+<button>开始检查（单曲含 MD5）</button></form>
+{% if target is none and not issues %}<p>选择范围后点击检查，默认不扫描磁盘。</p>{% else %}
 {% for issue in issues %}<p>{{ issue }}</p>{% else %}<p>{{ target or '清单文件存在性' }} 检查通过</p>{% endfor %}
 <h2>近 30 天 · 北京时间</h2>
 <table><tr><th>日期</th><th>活跃玩家</th><th>注册</th><th>游玩次数</th></tr>
 {% for day,active,signup,total in days %}<tr><td>{{day}}</td><td>{{active}}</td><td>{{signup}}</td><td><meter min="0" max="{{ [1, days|map(attribute=3)|max]|max }}" value="{{total}}"></meter> {{total}}</td></tr>{% endfor %}</table>
 {% endblock %}
+{% endif %}

@@ -51,6 +51,8 @@ def inventory(target):
     if not manifest.is_file():
         return [], ["缺少 song_metadata.json"]
     catalog = json.loads(manifest.read_text("utf8"))
+    if target is None:
+        return sorted(catalog), []
     issues = []
     for song, entry in catalog.items():
         if target and target != song:
@@ -134,7 +136,7 @@ def register(bp):
                     day = time.strftime("%Y-%m-%d", time.gmtime(time.time()+28800-i*86400))
                     active, n = counts.get(day, (set(),0))
                     days.append((day,len(active),signups.get(day,0),n))
-        target = request.args.get("song","")
+        target = request.args.get("song")
         songs, issues = inventory(target)
         if target and target not in songs:
             abort(400)
