@@ -31,7 +31,7 @@ async function onLogout() {
     <header class="navbar">
       <div class="navbar-inner">
         <router-link class="brand" to="/">
-          <span class="brand-mark">A</span>
+          <img class="brand-mark" src="/assets/arclight-70.png" alt="" width="28" height="28" />
           <span>Arclight Portal</span>
         </router-link>
 

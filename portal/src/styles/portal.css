@@ -92,11 +92,7 @@ select {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #8b5cf6, #38bdf8);
-  display: grid;
-  place-items: center;
-  font-size: 0.86rem;
-  color: #fff;
+  display: block;
   box-shadow: 0 4px 14px rgba(139, 92, 246, 0.45);
 }
 

@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" sizes="96x96" href="https://portal.flysoft.top/assets/arclight-70.png">
   <title>{% block title %}{{ tr('管理后台') }}{% endblock %} · Arclight</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=8) }}">
   {% if g.portal_role %}<link rel="stylesheet" href="{{ url_for('static', filename='portal-admin.css', v=1) }}">{% endif %}
@@ -11,7 +12,7 @@
 {% if not g.user %}
 <nav>
   <a class="brand" href="{{ url_for('login.login') }}">
-    <svg width="36" height="36" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M2 35 20 3l4 7-14 25zm13 0 11-20 12 20h-8l-4-7-4 7z"/></svg>
+    <img width="36" height="36" src="https://portal.flysoft.top/assets/arclight-70.png" alt="">
     Arclight
   </a>
   <span>{{ tr('服务端   /   7.3.1') }}</span>
@@ -31,7 +32,7 @@
 <header class="topbar">
   <button id="nav-toggle" class="icon-btn" type="button" aria-label="{{ tr('切换导航菜单') }}" aria-expanded="false">☰</button>
   <a class="brand" href="{{ url_for('index.index') }}">
-    <svg width="28" height="28" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M2 35 20 3l4 7-14 25zm13 0 11-20 12 20h-8l-4-7-4 7z"/></svg>
+    <img width="28" height="28" src="https://portal.flysoft.top/assets/arclight-70.png" alt="">
     Arclight
   </a>
   <form class="quick-jump" method="get" action="{{ url_for('index.quick_jump') }}">
