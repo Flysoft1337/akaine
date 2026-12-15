@@ -1344,12 +1344,12 @@ def upsert_user_score(
         score_v2 = Score.calculate_score_v2(defnum, shiny_perfect_count, perfect_count, near_count, miss_count)
 
     existing = c.execute(
-        "SELECT health, modifier, time_played FROM best_score WHERE user_id = ? AND song_id = ? AND difficulty = ?",
+        "SELECT health, modifier FROM best_score WHERE user_id = ? AND song_id = ? AND difficulty = ?",
         (uid, sid, diff),
     ).fetchone()
     health = int(existing[0]) if existing and existing[0] is not None else 100
     modifier = int(existing[1]) if existing and existing[1] is not None else 0
-    time_played = int(existing[2]) if existing and existing[2] else int(time.time())
+    time_played = int(time.time())
 
     c.execute(
         "INSERT OR REPLACE INTO best_score("
@@ -1360,7 +1360,8 @@ def upsert_user_score(
          health, modifier, time_played, best_ct, int(clear_type), rating, score_v2),
     )
 
-    if "best_pass_score" in _existing_tables(c):
+    tables = _existing_tables(c)
+    if "best_pass_score" in tables:
         if Score.get_song_state(best_ct) > 0:
             c.execute(
                 "INSERT OR REPLACE INTO best_pass_score(user_id, song_id, difficulty, score) VALUES (?, ?, ?, ?)",
@@ -1371,6 +1372,60 @@ def upsert_user_score(
                 "DELETE FROM best_pass_score WHERE user_id = ? AND song_id = ? AND difficulty = ?",
                 (uid, sid, diff),
             )
+
+    if "recent30" in tables:
+        r30_rows = c.execute(
+            "SELECT r_index, song_id, difficulty, time_played FROM recent30 WHERE user_id = ?",
+            (uid,),
+        ).fetchall()
+        matched = [int(r[0]) for r in r30_rows if r[1] == sid and int(r[2]) == diff]
+        if matched:
+            r_index = matched[0]
+        else:
+            used = {int(r[0]) for r in r30_rows if r[0] is not None}
+            free = [idx for idx in range(30) if idx not in used]
+            if free:
+                r_index = free[0]
+            else:
+                oldest = min(
+                    r30_rows,
+                    key=lambda r: (int(r[3] or 0), int(r[0] or 0)),
+                )
+                r_index = int(oldest[0])
+        c.execute(
+            "INSERT OR REPLACE INTO recent30("
+            "user_id, r_index, time_played, song_id, difficulty, score, shiny_perfect_count, "
+            "perfect_count, near_count, miss_count, health, modifier, clear_type, rating) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                uid, r_index, time_played, sid, diff, int(score), int(shiny_perfect_count),
+                int(perfect_count), int(near_count), int(miss_count), health, modifier,
+                int(best_ct), rating,
+            ),
+        )
+
+    user_cols = {str(r[1]) for r in c.execute("PRAGMA table_info(user)").fetchall()}
+    latest_updates = [
+        ("song_id", sid),
+        ("difficulty", diff),
+        ("score", int(score)),
+        ("shiny_perfect_count", int(shiny_perfect_count)),
+        ("perfect_count", int(perfect_count)),
+        ("near_count", int(near_count)),
+        ("miss_count", int(miss_count)),
+        ("health", health),
+        ("modifier", modifier),
+        ("time_played", time_played * 1000),
+        ("clear_type", int(best_ct)),
+        ("rating", rating),
+    ]
+    present = [(col, val) for col, val in latest_updates if col in user_cols]
+    if present:
+        assign_sql = ", ".join(f"{col} = ?" for col, _ in present)
+        c.execute(
+            f"UPDATE user SET {assign_sql} WHERE user_id = ?",
+            tuple(val for _, val in present) + (uid,),
+        )
 
     recalc_player_ptt_and_rank(c, uid)
     return rating

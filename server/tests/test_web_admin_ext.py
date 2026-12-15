@@ -580,6 +580,111 @@ class WebAdminExtTests(unittest.TestCase):
         )
         self.assertIn("已重置密码并解除封禁", r_unban.get_data(as_text=True))
 
+    def test_score_save_syncs_recent30_and_invalidates_b50_cache(self) -> None:
+        import io
+        from PIL import Image
+        import portal
+        from web import admin_ops
+
+        def fake_jpeg(color: tuple[int, int, int]) -> bytes:
+            buf = io.BytesIO()
+            Image.new("RGB", (64, 64), color).save(buf, format="JPEG")
+            return buf.getvalue()
+
+        uid = self.p1["user_id"]
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO chart (song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr) "
+                "VALUES ('sayonarahatsukoi', 'Sayonara Hatsukoi', 10, 40, 88, -1, -1)"
+            )
+            conn.execute(
+                "UPDATE best_score SET time_played = 1797266, perfect_count = 800, shiny_perfect_count = 700, near_count = 5, miss_count = 2 "
+                "WHERE user_id = ? AND song_id = 'sayonarahatsukoi' AND difficulty = 2",
+                (uid,),
+            )
+            conn.commit()
+
+            cur = conn.cursor()
+            admin_ops.upsert_user_score(
+                cur,
+                user_id=uid,
+                song_id="sayonarahatsukoi",
+                difficulty=2,
+                score=10000799,
+                shiny_perfect_count=799,
+                perfect_count=877,
+                near_count=0,
+                miss_count=0,
+                clear_type=3,
+                best_clear_type=3,
+            )
+            conn.commit()
+
+            bs = conn.execute(
+                "SELECT time_played, score FROM best_score WHERE user_id = ? AND song_id = 'sayonarahatsukoi' AND difficulty = 2",
+                (uid,),
+            ).fetchone()
+            self.assertGreaterEqual(int(bs[0]), 1_000_000_000)
+            self.assertEqual(int(bs[1]), 10000799)
+
+            r30 = conn.execute(
+                "SELECT r_index, song_id, difficulty, score, shiny_perfect_count, perfect_count, clear_type, time_played "
+                "FROM recent30 WHERE user_id = ? AND song_id = 'sayonarahatsukoi' AND difficulty = 2",
+                (uid,),
+            ).fetchall()
+            self.assertEqual(len(r30), 1)
+            self.assertEqual(r30[0][3:7], (10000799, 799, 877, 3))
+
+            urow = conn.execute(
+                "SELECT song_id, difficulty, score, clear_type, time_played FROM user WHERE user_id = ?",
+                (uid,),
+            ).fetchone()
+            self.assertEqual(urow[:4], ("sayonarahatsukoi", 2, 10000799, 3))
+            self.assertGreaterEqual(int(urow[4]), 1_000_000_000_000)
+
+        cache_dir = Path(self.temp.name) / "portal_cache"
+        portal_app = Flask(__name__)
+        portal_app.secret_key = "test-portal-secret"
+        with patch.object(Config, "ENABLE_PLAYER_PORTAL", True), patch.object(
+            Config, "PORTAL_RENDER_CACHE_DIR", str(cache_dir)
+        ):
+            portal_app.register_blueprint(portal.create_blueprint())
+            pclient = portal_app.test_client()
+            from types import SimpleNamespace
+            fake_gen = SimpleNamespace(
+                render_b30n2=unittest.mock.MagicMock(side_effect=[fake_jpeg((10, 20, 30)), fake_jpeg((40, 50, 60))]),
+                render_b30n=unittest.mock.MagicMock(),
+            )
+            fake_core = SimpleNamespace(ValidationError=ValueError)
+            with patch("portal.routes._load_renderers", return_value=(fake_gen, None, fake_core)):
+                r1 = pclient.get("/portal/api/players/AdminTestOne/render/b50?style=wide&preview=1")
+                self.assertEqual(r1.status_code, 200)
+                self.assertEqual(r1.headers.get("X-Render-Cache"), "MISS")
+                etag1 = r1.headers.get("ETag")
+
+                with closing(sqlite3.connect(self.game_db)) as conn:
+                    admin_ops.upsert_user_score(
+                        conn.cursor(),
+                        user_id=uid,
+                        song_id="sayonarahatsukoi",
+                        difficulty=2,
+                        score=10000799,
+                        shiny_perfect_count=850,
+                        perfect_count=877,
+                        near_count=0,
+                        miss_count=0,
+                        clear_type=3,
+                        best_clear_type=3,
+                    )
+                    conn.commit()
+
+                r2 = pclient.get(
+                    "/portal/api/players/AdminTestOne/render/b50?style=wide&preview=1",
+                    headers={"If-None-Match": etag1} if etag1 else {},
+                )
+                self.assertEqual(r2.status_code, 200)
+                self.assertEqual(r2.headers.get("X-Render-Cache"), "MISS")
+
 
 if __name__ == "__main__":
     unittest.main()

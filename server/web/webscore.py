@@ -73,8 +73,9 @@ def get_user(c, user_id):
             join_date = time.strftime('%Y-%m-%d %H:%M:%S',
                                       time.localtime(int(col('join_date')) // 1000))
         if col('time_played'):
-            time_played = time.strftime('%Y-%m-%d %H:%M:%S',
-                                        time.localtime(int(col('time_played')) // 1000))
+            raw_tp = int(col('time_played'))
+            sec_tp = raw_tp // 1000 if raw_tp > 100_000_000_000 else raw_tp
+            time_played = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(sec_tp))
 
         ban_info = admin_ops.parse_ban_status(col('password'), col('ban_flag'))
         max_stam_ts = col('max_stamina_ts', 0)

@@ -169,6 +169,18 @@ class SaveUpdateScore(BaseOperation):
         else:
             self._all_update()
 
+    @staticmethod
+    def _normalize_save_time_played(raw) -> int:
+        try:
+            tp = int(raw or 0)
+        except (TypeError, ValueError):
+            return 0
+        if tp > 100_000_000_000:
+            return tp // 1000
+        if 1_000_000 <= tp < 100_000_000:
+            return tp * 1000
+        return tp
+
     def _one_user_update(self):
         with Connect() as c:
             save = SaveData(c)
@@ -207,7 +219,7 @@ class SaveUpdateScore(BaseOperation):
                             defnum, i['shiny_perfect_count'], i['perfect_count'], i['near_count'], i['miss_count'])
 
                 new_scores.append((self.user.user_id, i['song_id'], i['difficulty'], i['score'], i['shiny_perfect_count'], i['perfect_count'],
-                                   i['near_count'], i['miss_count'], i['health'], i['modifier'], i['time_played'], lamp, clear_type, rating, score_v2))
+                                   i['near_count'], i['miss_count'], i['health'], i['modifier'], self._normalize_save_time_played(i.get('time_played')), lamp, clear_type, rating, score_v2))
 
             c.executemany(
                 '''insert or replace into best_score values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', new_scores)
@@ -247,7 +259,7 @@ class SaveUpdateScore(BaseOperation):
                                 defnum, i['shiny_perfect_count'], i['perfect_count'], i['near_count'], i['miss_count'])
 
                     new_scores.append((user.user_id, i['song_id'], i['difficulty'], i['score'], i['shiny_perfect_count'], i['perfect_count'],
-                                       i['near_count'], i['miss_count'], i['health'], i['modifier'], i['time_played'], lamp, clear_type, rating, score_v2))
+                                       i['near_count'], i['miss_count'], i['health'], i['modifier'], self._normalize_save_time_played(i.get('time_played')), lamp, clear_type, rating, score_v2))
 
                 c.executemany(
                     '''insert or replace into best_score values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', new_scores)

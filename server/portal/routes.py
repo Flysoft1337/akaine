@@ -1123,9 +1123,21 @@ def create_blueprint(
             if "best_score" not in tables:
                 return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B50"}), 404
             sig_scores = [
-                (r[0], r[1], r[2], round(float(r[3] or 0), 4), r[4])
+                (
+                    r[0],
+                    r[1],
+                    r[2],
+                    round(float(r[3] or 0), 4),
+                    r[4],
+                    int(r[5] or 0),
+                    int(r[6] or 0),
+                    int(r[7] or 0),
+                    int(r[8] or 0),
+                    int(r[9] or 0),
+                )
                 for r in conn.execute(
-                    "SELECT song_id, difficulty, score, rating, COALESCE(best_clear_type, clear_type) "
+                    "SELECT song_id, difficulty, score, rating, COALESCE(best_clear_type, clear_type), "
+                    "perfect_count, shiny_perfect_count, near_count, miss_count, time_played "
                     "FROM best_score WHERE user_id = ? AND rating > 0 ORDER BY rating DESC, score DESC, song_id, difficulty LIMIT 50",
                     (uid,),
                 ).fetchall()
