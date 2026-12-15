@@ -42,6 +42,9 @@ def get_csrf_token() -> str:
 def enforce_web_guard():
     if not getattr(Config, 'ENABLE_WEB_ADMIN', False):
         abort(404)
+    if not getattr(Config, 'ENABLE_LEGACY_WEB_ADMIN', True) and not request.environ.get('portal.admin'):
+        # 旧的直连 /web 入口已停用：后台仅可通过 /portal/api/admin/web/（门户挂载）访问。
+        abort(404)
     if g.get('portal_role'):
         return None
     if not Config.USERNAME or not Config.PASSWORD or not Config.SECRET_KEY:

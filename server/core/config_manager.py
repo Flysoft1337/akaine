@@ -10,6 +10,10 @@ class Config:
     USE_PROXY_FIX = False
     USE_CORS = False
     ENABLE_WEB_ADMIN = False
+    # 是否允许旧的直连 /web/* 登录入口（不走门户鉴权体系）。
+    # 设为 False 后，仅 /portal/api/admin/web/*（门户挂载，携带 portal.admin 标记）可访问后台，
+    # 包括本地隧道直连 127.0.0.1:18080/web 也会返回 404。
+    ENABLE_LEGACY_WEB_ADMIN = True
     ENABLE_PLAYER_PORTAL = False
     PORTAL_LOGIN_RATE_LIMIT = '15/5 minutes'
     PORTAL_RENDER_CACHE_DIR = ''
