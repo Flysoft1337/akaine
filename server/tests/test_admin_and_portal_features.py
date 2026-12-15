@@ -235,6 +235,46 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(client.post(url+"/profile",json=form,headers={"X-Portal-CSRF":csrf}).status_code,200)
         self.assertEqual(client.get(url).get_json()["profile"],form)
 
+    def test_inbox_export_and_batches(self):
+        from core.sql import MemoryDatabase
+        MemoryDatabase()
+        a, b = self.p1["user_id"], self.p2["user_id"]
+        with closing(sqlite3.connect(self.game_db)) as db, db:
+            db.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
+            db.execute("INSERT OR IGNORE INTO friend VALUES(?,?)",(b,a))
+            db.execute("DELETE FROM friend WHERE user_id_me=? AND user_id_other=?",(a,b))
+        web = self._make_web_client()
+        token = self._get_csrf(web)
+        def post(action, **fields):
+            return web.post("/web/operations",data=dict(csrf_token=token,action=action,**fields))
+        self.assertEqual(post("invite",count=1,invite_nonce="a"*32,hours=721).status_code,400)
+        issued = post("invite",count=2,invite_nonce="a"*32,hours=2,label="测试组")
+        self.assertIn("测试组",issued.text)
+        with closing(sqlite3.connect(self.game_db)) as db:
+            self.assertAlmostEqual(db.execute("SELECT expires FROM portal_invite").fetchone()[0],time.time()+7200,delta=5)
+        export = post("export",uid=a).get_json()
+        self.assertEqual(export["user"]["user_id"],a)
+        self.assertNotIn("password",export["user"])
+        self.assertTrue(all(r["user_id"]==a for r in export["user_score"]))
+        post("notice",body="测试通知")
+        client = self._make_portal_client()
+        url = "/portal/api/messages"
+        self.assertEqual(client.get(url).status_code,401)
+        csrf = client.post("/portal/api/auth/login",json={"username":"FeatAlpha","password":self.pw1}).get_json()["csrf"]
+        with Connect(in_memory=True) as c:
+            c.execute("INSERT INTO notification VALUES(?,900,'room_inv','secret',?,?,?)",(a,b,"Beta",int(time.time()*1000)))
+        for _ in range(2):
+            result = client.get(url).get_json()
+            self.assertEqual(result["notices"][0][1],"测试通知")
+            self.assertEqual(result["invites"][0][0],"Beta")
+            self.assertIn(b,[r[0] for r in result["friends"]])
+        with Connect(in_memory=True) as c:
+            c.execute("DELETE FROM notification WHERE id=900 AND user_id=?",(a,))
+        path = url+"/follow/"+str(b)
+        self.assertEqual(client.post(path).status_code,403)
+        self.assertEqual(client.post(path,headers={PORTAL_CSRF_HEADER:csrf}).status_code,200)
+        self.assertNotIn(b,[r[0] for r in client.get(url).get_json()["friends"]])
+
     def test_operations_invite(self):
         with closing(sqlite3.connect(self.game_db)) as db:
             db.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
