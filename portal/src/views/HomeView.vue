@@ -53,6 +53,9 @@ onMounted(() => {
 </script>
 
 <template>
+  <div style="display:flex;justify-content:flex-end;gap:14px;margin-bottom:12px">
+    <router-link class="btn btn-sm" to="/status">服务状态</router-link>
+  </div>
   <aside class="card" v-if="news" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:18px"><strong>公告</strong><p>{{ news }}</p></aside>
   <div>
     <section class="card hero">

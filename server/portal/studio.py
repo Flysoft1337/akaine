@@ -179,3 +179,13 @@ def register(bp, game, log, viewer, cols, limiter, client_ip):
                 sql += " AND song_id=? AND difficulty=?"
                 params.extend([request.args.get("song"),request.args.get("diff",type=int)])
             return jsonify(plays=db.execute(sql+" ORDER BY time_played",params).fetchall())
+
+    @bp.get("/health")
+    def health():
+        from core import maintenance
+        try:
+            with game_ro_session(game()) as conn:
+                database = bool(conn.execute("SELECT 1 FROM chart LIMIT 1").fetchone())
+        except sqlite3.Error:
+            database = False
+        return jsonify(database=database, maintenance=maintenance.is_enabled())

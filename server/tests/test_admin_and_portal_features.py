@@ -223,6 +223,7 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertTrue(client.get(url+"/log?mode=count").get_json()["count"])
         self.assertEqual(client.get(url+"/log?mode=friends").get_json()["feed"],[])
         self.assertEqual(client.get(url+"/log?mode=report&period=2026").status_code,200)
+        self.assertTrue(client.get("/portal/api/health").get_json()["database"])
         sim = client.get(url+"?score=10000000&simulate=1").get_json()
         for c in sim["charts"]:
             self.assertAlmostEqual(c["predicted"], c["cc"]+2.2)
