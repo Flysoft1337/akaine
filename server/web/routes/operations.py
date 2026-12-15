@@ -75,7 +75,8 @@ def register(bp):
     @bp.route("/operations", methods=["GET", "POST"])
     @login_required
     def operations():
-        code = None
+        codes = []
+        issued = None
         with closing(open_game_rw(Constant.SQLITE_DATABASE_PATH)) as conn:
             if request.method == "POST":
                 action = request.form.get("action")
@@ -86,11 +87,35 @@ def register(bp):
                             abort(400)
                         conn.execute("INSERT OR REPLACE INTO portal_news VALUES(1,?)", (body,))
                     elif action == "invite":
-                        code = secrets.token_urlsafe(20)
-                        conn.execute("DELETE FROM portal_invite WHERE expires<=?", (int(time.time()),))
-                        conn.execute("INSERT INTO portal_invite VALUES(?,?)", (hashlib.sha256(code.encode()).hexdigest(), int(time.time())+86400))
+                        issued = request.form.get("invite_nonce","")
+                        count = request.form.get("count",type=int)
+                        if not count or not 1 <= count <= 100 or len(issued)!=32 or any(c not in "0123456789abcdef" for c in issued):
+                            abort(400)
+                        conn.execute("BEGIN IMMEDIATE")
+                        if conn.execute("SELECT 1 FROM portal_invite_batch WHERE batch_id=?", (issued,)).fetchone():
+                            flash("本批邀请码已生成，未重复发码。请查看批次记录。")
+                            return redirect(url_for("index.operations"),code=303)
+                        expires = int(time.time()) + 86400
+                        for position in range(1,count+1):
+                            code = secrets.token_urlsafe(20)
+                            digest = hashlib.sha256(code.encode()).hexdigest()
+                            conn.execute("INSERT INTO portal_invite VALUES(?,?)", (digest,expires))
+                            conn.execute("INSERT INTO portal_invite_batch VALUES(?,?,?)", (digest,issued,position))
+                            codes.append(code)
                     elif action == "revoke":
-                        conn.execute("DELETE FROM portal_invite")
+                        digest = request.form.get("digest")
+                        batch_id = request.form.get("batch_id")
+                        now = int(time.time())
+                        if batch_id and not digest:
+                            where = "expires>? AND digest IN (SELECT digest FROM portal_invite_batch WHERE batch_id=?)"
+                            args = (now,batch_id)
+                        elif digest and not batch_id:
+                            where = "expires>? AND (digest=? OR ?='all')"
+                            args = (now,digest,digest)
+                        else:
+                            abort(400)
+                        conn.execute("INSERT INTO portal_invite_history SELECT digest,expires,'已撤销',?,NULL FROM portal_invite WHERE "+where, (now,*args))
+                        conn.execute("DELETE FROM portal_invite WHERE "+where,args)
                     elif action in ("gift","kick"):
                         ids = set(request.form.getlist("players", type=int))
                         amount = request.form.get("amount", type=int)
@@ -119,7 +144,7 @@ def register(bp):
                         conn.execute("UPDATE portal_batch SET details=? WHERE nonce=?", ("\n".join(details),nonce))
                     else:
                         abort(400)
-                if not code:
+                if not codes:
                     flash("操作完成")
                     return redirect(url_for("index.operations"), code=303)
             players = conn.execute("SELECT user_id,name FROM user ORDER BY name").fetchall()
@@ -127,6 +152,19 @@ def register(bp):
             news = conn.execute("SELECT body FROM portal_news WHERE id=1").fetchone()
             signups = dict(conn.execute("""SELECT date(join_date/1000,'unixepoch','+8 hours'),count(*) FROM user GROUP BY 1"""))
             pending = conn.execute("SELECT count(*) FROM portal_invite WHERE expires>?", (int(time.time()),)).fetchone()[0]
+            groups = {}
+            rows = conn.execute("""WITH records AS (
+                SELECT digest,expires,CASE WHEN expires>? THEN '可使用' ELSE '已过期' END AS state,
+                    NULL AS account,NULL AS changed FROM portal_invite
+                UNION ALL SELECT digest,expires,state,account,changed FROM portal_invite_history)
+                SELECT b.batch_id,b.position,r.digest,datetime(r.expires,'unixepoch','+8 hours'),r.state,
+                       r.account,datetime(r.changed,'unixepoch','+8 hours')
+                FROM records r LEFT JOIN portal_invite_batch b ON b.digest=r.digest
+                ORDER BY r.expires DESC,b.batch_id,b.position""",(int(time.time()),))
+            for batch_id,pos,digest,expiry,state,account,changed in rows:
+                group = groups.setdefault(batch_id,dict(expiry=expiry,records=[],available=0,used=0,revoked=0,expired=0))
+                group[{"可使用":"available","已使用":"used","已撤销":"revoked","已过期":"expired"}[state]] += 1
+                group["records"].append((pos,digest,expiry,state,account,changed))
             batches = conn.execute("SELECT datetime(created,'unixepoch','+8 hours'),actor,details FROM portal_batch ORDER BY rowid DESC LIMIT 20").fetchall()
         days, flags = [], []
         path = Path(Constant.SQLITE_LOG_DATABASE_PATH).resolve()
@@ -155,6 +193,6 @@ def register(bp):
         songs, issues = inventory(target)
         if target and target not in songs:
             abort(400)
-        response = render_template("web/operations.html", **dict(players=players, news=news, pending=pending, code=code,
-            batches=batches,nonce=secrets.token_hex(16),days=days, flags=flags, stats=system_stats(), songs=songs, issues=issues, target=target))
+        response = render_template("web/operations.html", **dict(players=players, news=news, pending=pending, codes=codes,
+            issued=issued,groups=groups,invite_nonce=secrets.token_hex(16),batches=batches,nonce=secrets.token_hex(16),days=days, flags=flags, stats=system_stats(), songs=songs, issues=issues, target=target))
         return response, 200, {"Cache-Control":"private, no-store"}

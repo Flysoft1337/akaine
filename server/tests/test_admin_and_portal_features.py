@@ -243,9 +243,16 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         ops = "/web/operations"
         csrf = self._get_csrf(web_client)
         self.assertEqual(web_client.post(ops,data={"action":"invite"}).status_code,403)
-        response = web_client.post(ops,data={"action":"invite","csrf_token":csrf})
+        form = {"action":"invite","csrf_token":csrf,"invite_nonce":"b"*32,"count":3}
+        for invalid in (0,101,"1.5","abc"):
+            self.assertEqual(web_client.post(ops,data={**form,"count":invalid}).status_code,400)
+        response = web_client.post(ops,data=form)
+        self.assertEqual(web_client.post(ops,data=form).status_code,303)
         self.assertEqual(response.status_code,200)
-        code = re.search(r"<code>([A-Za-z0-9_-]+)</code>",response.text).group(1)
+        codes = re.search(r'id="invite-codes"[^>]*>([^<]+)</textarea>',response.text).group(1).splitlines()
+        self.assertEqual(len(set(codes)),3)
+        self.assertIn("no-store",response.headers["Cache-Control"])
+        code = codes[0]
         data = {"code":code,"name":"TestJoined","password":"x"}
         self.assertEqual(client.post("/portal/api/join",json=data).status_code,400)
         data["password"] = self.pw2
@@ -254,6 +261,18 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(client.post("/portal/api/join",json=data).status_code,400)
         self.assertEqual(web_client.post(ops,data={"action":"news","body":"Hello","csrf_token":csrf}).status_code,303)
         self.assertEqual(client.get("/portal/api/news").get_json()["body"],"Hello")
+        self.assertIn("TestJoined", web_client.get(ops).text)
+        other = web_client.post(ops,data={**form,"invite_nonce":"c"*32,"count":100})
+        self.assertIn("已生成 100 个",other.text)
+        self.assertNotIn(code,other.text)
+        self.assertEqual(web_client.post(ops,data={"action":"revoke","batch_id":"b"*32,"csrf_token":csrf}).status_code,303)
+        with closing(sqlite3.connect(self.game_db)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM portal_invite").fetchone()[0],100)
+            self.assertEqual(db.execute("SELECT count(*) FROM portal_invite_history WHERE state='已撤销'").fetchone()[0],2)
+        self.assertIn("已使用 1",web_client.get(ops).text)
+        digest = re.search(r'name="digest" value="([a-f0-9]{64})"',other.text).group(1)
+        self.assertEqual(web_client.post(ops,data={"action":"revoke","digest":digest,"csrf_token":csrf}).status_code,303)
+        self.assertIn("已撤销",web_client.get(ops).text)
         form = {"action":"gift","nonce":"a"*32,"csrf_token":csrf,"players":[self.p1["user_id"],self.p2["user_id"]],"amount":3,"confirm":1}
         for _ in range(2):
             self.assertEqual(web_client.post(ops,data=form).status_code,303)

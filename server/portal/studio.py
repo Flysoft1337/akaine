@@ -69,13 +69,16 @@ def register(bp, game, log, viewer, cols, limiter, client_ip):
         digest = hashlib.sha256(data["code"].strip().encode()).hexdigest()
         try:
             with closing(open_game_rw(game())) as conn, conn:
-                if not ready(conn) or not conn.execute("DELETE FROM portal_invite WHERE digest=? AND expires>?",
-                                                       (digest, int(time.time()))).rowcount:
+                invite = conn.execute("DELETE FROM portal_invite WHERE digest=? AND expires>? RETURNING expires",
+                                      (digest, int(time.time()))).fetchone() if ready(conn) else None
+                if not invite:
                     return jsonify(message="邀请码无效或已过期"), 400
                 if conn.execute("SELECT 1 FROM user WHERE name=? COLLATE NOCASE OR user_code=?",
                                 (data["name"].strip(), data["name"].strip())).fetchone():
                     raise ValueError("name taken")
                 provision_account(conn.cursor(), data["name"], data["password"])
+                conn.execute("INSERT INTO portal_invite_history VALUES(?,?,?,?,?)",
+                             (digest, invite[0], "已使用", int(time.time()), data["name"].strip()))
         except (ValidationError, ValueError, sqlite3.IntegrityError):
             return jsonify(message="请检查用户名是否可用及密码格式"), 400
         return jsonify(ok=True)

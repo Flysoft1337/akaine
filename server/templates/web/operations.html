@@ -3,22 +3,92 @@
 {% block header %}<h1>运营工具</h1>{% endblock %}
 {% macro token() %}<input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">{% endmacro %}
 {% block content %}
-{% if code %}<p class="flash">一次性邀请码 · 24 小时有效，请立即复制 <code>{{ code }}</code></p>{% endif %}
+<style>
+.inv-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0}
+.inv-actions input[type=number]{width:92px}
+.inv-result{padding:16px;border:1px solid #8575de;border-radius:14px;margin-bottom:20px}
+.inv-result textarea{display:block;width:100%;font:15px/1.65 monospace}
+.inv-group{border-bottom:1px solid #8388ae55;padding:12px 0}
+.inv-group summary{cursor:pointer;line-height:1.8}
+.inv-group small{display:block}
+</style>
+{% if codes %}
+<section class="inv-result">
+<h2>已生成 {{ codes|length }} 个邀请码 · 批次 {{ issued[:10] }}</h2>
+<p>24 小时内有效，每码限用一次。离开页面后无法再次查看原码，请先复制或下载。</p>
+<textarea aria-label="本批邀请码" id="invite-codes" readonly spellcheck="false" rows="{{ [codes|length,8]|min }}">{{ codes|join('\n') }}</textarea>
+<div class="inv-actions">
+<button type="button" class="primary" id="copy-invites">复制全部</button>
+<button type="button" class="primary" id="save-invites">下载 TXT</button>
+<span role="status" id="invite-feedback"></span>
+</div>
+</section>
+<script>
+{
+  const box = document.getElementById('invite-codes')
+  const feedback = document.getElementById('invite-feedback')
+  document.getElementById('copy-invites').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(box.value)
+      feedback.textContent = '已复制全部 {{ codes|length }} 个邀请码'
+    } catch {
+      box.focus()
+      box.select()
+      feedback.textContent = '已全选，请手动复制'
+    }
+  }
+  document.getElementById('save-invites').onclick = () => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([box.value.replaceAll('\n','\r\n')],{type:'text/plain;charset=utf-8'}))
+    a.download = 'Arclight-invites-{{ issued[:10] }}.txt'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href),1000)
+  }
+}
+</script>
+{% endif %}
 <div class="kpi-grid">{% for k,v in stats.items() %}<div class="kpi-card">{{ k }}<h3>{{ v }}</h3></div>{% endfor %}</div>
 <h2>门户公告</h2>
 <form method="post">{{ token() }}
 <textarea style="width:100%" name="body" rows="3" maxlength="1000" placeholder="留空保存即可撤下">{{ news[0] if news else '' }}</textarea>
 <button name="action" value="news">保存公告</button></form>
 <h2>邀请注册 · {{ pending }} 个有效码</h2>
-<form method="post">{{ token() }}
-<button name="action" value="invite">生成一次性邀请码</button>
-<button name="action" value="revoke">撤销全部未使用邀请码</button></form>
+<form method="post" class="inv-actions" id="issue-invites">{{ token() }}
+<input type="hidden" name="invite_nonce" value="{{ invite_nonce }}">
+<input type="hidden" name="action" value="invite">
+<label>生成数量 <input type="number" name="count" min="1" max="100" required value="1"></label>
+<button type="submit">生成邀请码</button><small>每次 1–100 个 · 24 小时有效</small></form>
+<script>
+const issueForm = document.getElementById('issue-invites')
+issueForm.addEventListener('submit', () => { issueForm.querySelector('button').disabled = true })
+window.addEventListener('pageshow', () => { issueForm.querySelector('button').disabled = false })
+</script>
+<form method="post" data-confirm="撤销所有批次的有效邀请码？">{{ token() }}
+<input type="hidden" name="digest" value="all"><button name="action" value="revoke">撤销全部未使用邀请码</button></form>
+<h3>邀请码记录 · {{ groups|length }} 组</h3>
+{% for batch_id,group in groups.items() %}
+<details class="inv-group">
+<summary>{{ '批次 ' ~ batch_id[:10] if batch_id else '历史单码' }} · 共 {{ group.records|length }} 个{% if batch_id %} · {{ group.expiry }} 到期（北京）{% endif %}
+<small>可用 {{ group.available }}　已使用 {{ group.used }}　已撤销 {{ group.revoked }}　已过期 {{ group.expired }}</small></summary>
+{% if batch_id and group.available %}
+<form method="post" data-confirm="仅撤销本批剩余的 {{ group.available }} 个有效码？">{{ token() }}
+<input type="hidden" name="batch_id" value="{{ batch_id }}"><button name="action" value="revoke">撤销本批剩余 {{ group.available }} 个</button></form>
+{% endif %}
+<div class="table-wrap"><table><tr><th>序号 / 摘要</th><th>到期 · 北京时间</th><th>状态</th><th>账号 / 操作时间</th></tr>
+{% for pos,digest,expiry,state,account,changed in group.records %}
+<tr><td>{{ pos or '—' }} · {{ digest[:10] }}</td><td>{{ expiry }}</td><td>{{ state }}</td><td>
+{% if state=='可使用' %}<form method="post">{{ token() }}<input type="hidden" name="digest" value="{{ digest }}"><button name="action" value="revoke">单独撤销</button></form>
+{% else %}{{ account or '' }} {{ changed or '' }}{% endif %}</td></tr>{% endfor %}</table></div></details>
+{% else %}<p>暂无邀请码</p>{% endfor %}
 <details><summary>批量管理玩家</summary>
 <form method="post">{{ token() }}
+<input type="hidden" name="nonce" value="{{ nonce }}">
 {% for uid,name in players %}<label><input type="checkbox" name="players" value="{{ uid }}">{{ name }}</label> {% endfor %}
 <p>每人 <input type="number" min="1" max="9999" name="amount"> 残片 · 最多 100 人</p>
 <label><input type="checkbox" name="confirm" required>已核对人选和数量</label>
 <button name="action" value="gift">发放礼物</button> <button name="action" value="kick">结束所选玩家的游戏与门户会话</button></form></details>
+<h3>最近执行记录</h3>
+{% for stamp,actor,details in batches %}<details {{ 'open' if loop.first else '' }}><summary>{{ stamp }} · {{ actor }}</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ details }}</p></details>{% else %}<p>暂无批量操作</p>{% endfor %}
 <h2>成绩复核 · 近 30 天</h2>
 <p>仅提示负分、超过 10,100,000 分或两次提交间隔不足 15 秒的记录，最多 100 条。不会自动封禁。</p>
 <table><tr><th>北京时间</th><th>玩家</th><th>歌曲</th><th>分数</th><th>原因</th></tr>
@@ -29,11 +99,8 @@
 <button>开始检查（单曲含 MD5）</button></form>
 {% if target is none and not issues %}<p>选择范围后点击检查，默认不扫描磁盘。</p>{% else %}
 {% for issue in issues %}<p>{{ issue }}</p>{% else %}<p>{{ target or '清单文件存在性' }} 检查通过</p>{% endfor %}
+{% endif %}
 <h2>近 30 天 · 北京时间</h2>
 <table><tr><th>日期</th><th>活跃玩家</th><th>注册</th><th>游玩次数</th></tr>
 {% for day,active,signup,total in days %}<tr><td>{{day}}</td><td>{{active}}</td><td>{{signup}}</td><td><meter min="0" max="{{ [1, days|map(attribute=3)|max]|max }}" value="{{total}}"></meter> {{total}}</td></tr>{% endfor %}</table>
 {% endblock %}
-{% endif %}
-<input type="hidden" name="nonce" value="{{ nonce }}">
-<h3>最近执行记录</h3>
-{% for stamp,actor,details in batches %}<details {{ 'open' if loop.first else '' }}><summary>{{ stamp }} · {{ actor }}</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ details }}</p></details>{% else %}<p>暂无批量操作</p>{% endfor %}
