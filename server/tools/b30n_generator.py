@@ -41,7 +41,7 @@ _TILE_MASK_LANDSCAPE_CACHE: Optional[Image.Image] = None
 
 def _b30_footer() -> str:
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
-    return f"Arclight · B30 // {now:%Y-%m-%d %H:%M} UTC+8"
+    return f"Arclight · B50 // {now:%Y-%m-%d %H:%M} UTC+8"
 
 
 @lru_cache(maxsize=256)
@@ -274,7 +274,7 @@ def _query_b30n_data(game_db_path: Path, user_id: int, show_hidden_ptt: bool = F
         server_rank = (int(rank_row[0]) + 1) if raw_ptt >= 0 else None
 
         if "best_score" not in tables:
-            raise ValidationError("The account does not have enough score data for B30.")
+            raise ValidationError("The account does not have enough score data for B50.")
 
         has_chart = "chart" in tables
         chart_join = "LEFT JOIN chart c ON c.song_id = b.song_id" if has_chart else ""
@@ -292,23 +292,14 @@ def _query_b30n_data(game_db_path: Path, user_id: int, show_hidden_ptt: bool = F
             FROM best_score b
             {chart_join}
             WHERE b.user_id = ? AND b.rating > 0
-            ORDER BY b.rating DESC, b.score DESC
+            ORDER BY b.rating DESC, b.score DESC, b.song_id, b.difficulty
             LIMIT 50
             """,
             (int(user_id),),
         ).fetchall()
         if not score_rows:
-            raise ValidationError("The account does not have enough score data for B30.")
+            raise ValidationError("The account does not have enough score data for B50.")
 
-        r10_avg = 0.0
-        if "recent30" in tables:
-            r10 = conn.execute(
-                "SELECT MAX(rating) AS rating FROM recent30 WHERE user_id = ? AND rating > 0 "
-                "GROUP BY song_id, difficulty ORDER BY rating DESC LIMIT 10",
-                (int(user_id),),
-            ).fetchall()
-            if r10:
-                r10_avg = sum(float(r["rating"]) for r in r10) / len(r10)
     finally:
         conn.close()
 
@@ -338,8 +329,6 @@ def _query_b30n_data(game_db_path: Path, user_id: int, show_hidden_ptt: bool = F
             }
         )
 
-    top30 = entries[:30]
-    b30_avg = sum(e["rating"] for e in top30) / 30.0
     b50_ratings = [e["rating"] for e in entries[:50]]
     theory_max = (2.0 * sum(b50_ratings[:10]) + sum(b50_ratings[10:50])) / 60.0
     return {
@@ -350,10 +339,10 @@ def _query_b30n_data(game_db_path: Path, user_id: int, show_hidden_ptt: bool = F
         "server_rank": server_rank,
         "character_id": int(row["character_id"]) if row["character_id"] is not None else 0,
         "is_uncapped": bool(row["is_char_uncapped"]) and not bool(row["is_char_uncapped_override"]),
-        "b30_avg": b30_avg,
-        "r10_avg": r10_avg,
+        "b50_avg": sum(b50_ratings) / 50,
+        "b10_avg": sum(b50_ratings[:10]) / 10,
         "theory_max": theory_max,
-        "entries": entries[:39],
+        "entries": entries,
     }
 
 
@@ -368,6 +357,9 @@ def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = 
         base = Image.new("RGBA", (2000, 4700), (26, 28, 52, 255))
 
     w, _ = base.size
+    required = 1000 + (len(data["entries"]) - 1) // 3 * 300
+    if base.height < required:
+        base = base.resize((w, required), Image.Resampling.LANCZOS)
 
     # Partner icon (250x250 at 75, 130)
     icon_path = find_partner_icon_path(data["character_id"], data["is_uncapped"]) or find_partner_icon_path(0, False)
@@ -403,12 +395,12 @@ def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = 
 
     # Right sub-banner & Akaine rank/max (cleanly below baked "Player Info" box)
     rank_line = f"Rank: #{data['server_rank']}" if data["server_rank"] else "Rank: Hidden"
-    b30_txt = "--" if data["hide_ptt"] else f"{data['b30_avg']:.4f}"
-    r10_txt = "--" if data["hide_ptt"] else f"{data['r10_avg']:.4f}"
+    b50_txt = "--" if data["hide_ptt"] else f"{data['b50_avg']:.4f}"
+    b10_txt = "--" if data["hide_ptt"] else f"{data['b10_avg']:.4f}"
     max_txt = "--" if data["hide_ptt"] else f"{data['theory_max']:.3f}"
-    draw.text((100, 540), f"Best 30: {b30_txt}", fill=(255, 255, 255, 255), font=f_stat, anchor="lb")
-    draw.text((760, 540), f"Recent 10: {r10_txt}", fill=(255, 255, 255, 255), font=f_stat, anchor="lb")
-    draw.text((1900, 540), f"{rank_line}  ·  Max: {max_txt}", fill=(205, 222, 255, 245), font=f_right_sm, anchor="rb")
+    draw.text((100, 540), f"Best 50: {b50_txt}", fill=(255, 255, 255, 255), font=f_stat, anchor="lb")
+    draw.text((760, 540), f"Best 10: {b10_txt}", fill=(255, 255, 255, 255), font=f_stat, anchor="lb")
+    draw.text((1900, 540), f"{rank_line}  ·  PTT: {max_txt}", fill=(205, 222, 255, 245), font=f_right_sm, anchor="rb")
 
     # Load tile mask & overlay once (cached)
     mask_path = THEME_DIR / "b30" / "mask.png"
@@ -416,32 +408,23 @@ def _render_b30n_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = 
     if mask is None:
         mask = Image.new("L", (560, 270), 255)
     table_img = _open_rgba_cached(str(THEME_DIR / "b30" / "table.png"))
-    divider_img = _open_rgba_cached(str(THEME_DIR / "b30" / "Divider.png"))
 
     entries = data["entries"]
     y = 640
     x = 100
     last_bottom = y
     for idx, entry in enumerate(entries):
-        if idx >= 39:
-            break
         if idx > 0 and idx % 3 == 0:
             y += 300
             x = 100
         elif idx > 0:
             x += 620
 
-        if idx == 30:
-            y += 100
-            if divider_img is not None:
-                div_x = (w - divider_img.width) // 2
-                base.alpha_composite(divider_img, (div_x, y - 68))
-
         tile = _draw_tile(entry, idx + 1, mask, table_img)
         base.alpha_composite(tile, (x, y))
         last_bottom = y + 270
 
-    # Trim excess blank height if player has fewer than 39 scores, keeping neat footer margin
+    # Trim excess blank height if player has fewer than 50 scores, keeping neat footer margin
     final_h = min(base.height, max(1200, last_bottom + 90))
     if final_h < base.height:
         base = base.crop((0, 0, w, final_h))
@@ -681,7 +664,7 @@ def _make_landscape_backdrop(w: int, h: int, entries: list[dict]) -> Image.Image
 
 def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool = False) -> bytes:
     data = _query_b30n_data(game_db_path, user_id, show_hidden_ptt=show_hidden_ptt)
-    entries = data["entries"][:30]
+    entries = data["entries"]
 
     w, h = 2560, 1600
     base = _make_landscape_backdrop(w, h, entries)
@@ -752,7 +735,7 @@ def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool =
     f_tag = _get_font("Exo-SemiBold.ttf", 17)
     f_name = _get_font("Exo-Medium.ttf", 52)
     f_id = _get_font("Exo-Regular.ttf", 25)
-    draw.text((262, 52), "AKAINE // BEST 30 · 16:10", fill=(204, 172, 255, 235), font=f_tag)
+    draw.text((262, 52), "ARCLIGHT // BEST 50 · 16:10", fill=(204, 172, 255, 235), font=f_tag)
     uname = _text_fit(draw, data["username"], 740, f_name)
     draw.text((262, 76), uname, fill=(255, 255, 255, 255), font=f_name)
     draw.text((264, 142), f"ID: {data['user_code']}", fill=(208, 218, 245, 230), font=f_id)
@@ -762,9 +745,9 @@ def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool =
     f_st_val = _get_font("Exo-Medium.ttf", 44)
     rank_val = f"#{data['server_rank']}" if data["server_rank"] else "Hidden"
     stats = [
-        ("BEST 30", "--" if data["hide_ptt"] else f"{data['b30_avg']:.4f}"),
-        ("RECENT 10", "--" if data["hide_ptt"] else f"{data['r10_avg']:.4f}"),
-        ("MAX THEORY", "--" if data["hide_ptt"] else f"{data['theory_max']:.4f}"),
+        ("BEST 50", "--" if data["hide_ptt"] else f"{data['b50_avg']:.4f}"),
+        ("BEST 10", "--" if data["hide_ptt"] else f"{data['b10_avg']:.4f}"),
+        ("PTT", "--" if data["hide_ptt"] else f"{data['theory_max']:.4f}"),
         ("SERVER RANK", rank_val),
     ]
     sx1, sx2 = 1090, 2290
@@ -777,17 +760,17 @@ def _render_b30n2_sync(game_db_path: Path, user_id: int, show_hidden_ptt: bool =
         draw.text((cx, 74), lbl, fill=(190, 206, 244, 225), font=f_st_lbl, anchor="mm")
         draw.text((cx, 128), val, fill=(255, 255, 255, 255), font=f_st_val, anchor="mm")
 
-    # 5x6 Best 30 Grid
+    # Fit all 50 charts into the landscape canvas.
     mask = _get_tile_mask_landscape()
     start_x, start_y = 50, 224
-    tile_w, tile_h = 476, 208
-    gap_x, gap_y = 20, 16
+    tile_w, tile_h = 340, 149
+    gap_x, gap_y = 13, 17
     for idx, entry in enumerate(entries):
-        col = idx % 5
-        row = idx // 5
+        col = idx % 7
+        row = idx // 7
         tx = start_x + col * (tile_w + gap_x)
         ty = start_y + row * (tile_h + gap_y)
-        tile = _draw_landscape_tile(entry, idx + 1, mask)
+        tile = _draw_landscape_tile(entry, idx + 1, mask).resize((tile_w, tile_h), Image.Resampling.LANCZOS)
         base.alpha_composite(tile, (tx, ty))
 
     # Footer legend + timestamp

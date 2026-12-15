@@ -341,7 +341,7 @@ def _render_score_card_sync(card: ScoreCardData) -> bytes:
         lb_fill = (218, 152, 28, 245) if card.chart_rank == 1 else (58, 66, 92, 230)
         px += _draw_pill(draw, px, py, f"#{card.chart_rank} LB", lb_fill, (255, 255, 255, 255), f_pill) + 6
     if card.b30_rank is not None:
-        _draw_pill(draw, px, py, f"B30 #{card.b30_rank}", (72, 108, 178, 235), (255, 255, 255, 255), f_pill)
+        _draw_pill(draw, px, py, f"B50 #{card.b30_rank}", (72, 108, 178, 235), (255, 255, 255, 255), f_pill)
 
     # Song title + Difficulty
     f_title = _get_font("NotoSansCJK-Regular.otf", 26)

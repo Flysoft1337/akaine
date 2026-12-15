@@ -701,7 +701,7 @@ def create_blueprint(
                     chart_rank = int(lb_row["higher_count"] or 0) + 1
             b30_rows = connection.execute(
                 "SELECT song_id, difficulty FROM best_score "
-                "WHERE user_id = ? AND rating > 0 ORDER BY rating DESC LIMIT 30",
+                "WHERE user_id = ? AND rating > 0 ORDER BY rating DESC, score DESC, song_id, difficulty LIMIT 50",
                 (user_id,),
             ).fetchall()
             for idx, b_row in enumerate(b30_rows, 1):
@@ -750,6 +750,7 @@ def create_blueprint(
             raw_ptt=raw_ptt,
         )
 
+    @bp.get("/render/b50")
     @bp.get("/render/b30")
     def render_b30():
         style = (request.args.get("style") or "wide").strip().lower()
