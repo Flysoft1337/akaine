@@ -290,3 +290,15 @@ th,td {padding:9px 10px;border-bottom:1px solid #e4e6f1;text-align:left;vertical
   .console .console-main .content {margin:12px auto;padding:15px;width:96%}
   .console .panel button[type=submit] {width:100%}
 }
+
+@media(max-width:720px){
+ .console .content{min-width:0;overflow-wrap:anywhere}
+ .console .content table:not(.table-wrap table){display:block;max-width:100%;overflow-x:auto;white-space:nowrap}
+ .console .content :is(select,textarea,input:not([type=checkbox],[type=radio]),button){max-width:100%;min-height:44px;font-size:16px}
+ .console .content :is(.inv-actions,.actions,.toolbar){display:flex;flex-wrap:wrap;gap:10px}
+ .console .content .inv-actions label{flex:1 1 100%}
+ .console .content .inv-actions button{width:100%}
+ .console .content summary{padding-block:10px}
+ .console .topbar-actions{flex-wrap:wrap;max-width:100%}
+ .console .sidebar{max-width:90vw;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+}
