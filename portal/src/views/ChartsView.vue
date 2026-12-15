@@ -6,8 +6,8 @@ import { formatScore, formatTime, jacketUrl, portalApi, type ChartCatalogItem, t
 const router = useRouter()
 const q = ref('')
 const difficulty = ref('all')
-const minCc = ref('')
-const maxCc = ref('')
+const minCc = ref<number | ''>('')
+const maxCc = ref<number | ''>('')
 const page = ref(1)
 const perPage = 30
 const total = ref(0)
@@ -26,14 +26,19 @@ let modalSeq = 0
 
 async function loadCharts(newPage = 1) {
   const mySeq = ++listSeq
+  if (minCc.value !== '' && maxCc.value !== '' && minCc.value > maxCc.value) {
+    loading.value = false
+    errorMsg.value = '最小定数不能大于最大定数'
+    return
+  }
   loading.value = true
   errorMsg.value = ''
   try {
     const res = await portalApi.getCharts({
       q: q.value.trim(),
       difficulty: difficulty.value,
-      min_cc: minCc.value.trim(),
-      max_cc: maxCc.value.trim(),
+      min_cc: String(minCc.value),
+      max_cc: String(maxCc.value),
       page: newPage,
       per_page: perPage,
     })
@@ -84,11 +89,11 @@ onMounted(() => loadCharts(1))
       </p>
 
       <form
-        style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center"
+        class="chart-filters"
         @submit.prevent="loadCharts(1)"
       >
-        <input v-model="q" class="input" style="max-width: 240px" placeholder="搜索曲名 / song_id" />
-        <select v-model="difficulty" class="input" style="max-width: 120px">
+        <input v-model="q" class="input" placeholder="搜索曲名 / song_id" />
+        <select v-model="difficulty" class="input" aria-label="难度">
           <option value="all">全部难度</option>
           <option value="0">PST</option>
           <option value="1">PRS</option>
@@ -96,8 +101,8 @@ onMounted(() => loadCharts(1))
           <option value="3">BYD</option>
           <option value="4">ETR</option>
         </select>
-        <input v-model="minCc" class="input" style="max-width: 96px" type="number" step="0.1" placeholder="最小定数" />
-        <input v-model="maxCc" class="input" style="max-width: 96px" type="number" step="0.1" placeholder="最大定数" />
+        <input v-model="minCc" class="input" type="number" min="0" inputmode="decimal" step="0.1" aria-label="最小定数" placeholder="最小定数" />
+        <input v-model="maxCc" class="input" type="number" min="0" inputmode="decimal" step="0.1" aria-label="最大定数" placeholder="最大定数" />
         <button class="btn btn-primary btn-sm" type="submit" :disabled="loading">筛选</button>
       </form>
 
@@ -109,7 +114,7 @@ onMounted(() => loadCharts(1))
         未找到匹配的曲目
       </div>
 
-      <div v-else style="display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; margin-top: 16px">
+      <div v-else style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; margin-top: 16px">
         <article
           v-for="ch in items"
           :key="ch.song_id"
@@ -143,7 +148,7 @@ onMounted(() => loadCharts(1))
         </article>
       </div>
 
-      <div v-if="total > perPage" style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px">
+      <div v-if="!errorMsg && total > perPage" style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-top: 16px">
         <span style="color: var(--text-dim); font-size: 0.85rem">共 {{ total }} 首 · 第 {{ page }} 页</span>
         <div style="display: flex; gap: 8px">
           <button class="btn btn-sm" type="button" :disabled="page <= 1 || loading" @click="loadCharts(page - 1)">上一页</button>

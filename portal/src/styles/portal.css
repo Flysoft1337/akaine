@@ -21,11 +21,12 @@
   box-sizing: border-box;
 }
 
-html,
+html { color-scheme: dark; background: var(--bg); }
+
 body {
   margin: 0;
   padding: 0;
-  min-height: 100%;
+  min-height: 100vh;
   background:
     radial-gradient(circle at 12% 8%, rgba(139, 92, 246, 0.2), transparent 36%),
     radial-gradient(circle at 86% 16%, rgba(56, 189, 248, 0.14), transparent 34%),
@@ -112,6 +113,8 @@ select {
 }
 
 .nav-search input {
+  flex: 1;
+  min-width: 0;
   background: transparent;
   border: 0;
   outline: none;
@@ -284,6 +287,9 @@ select {
   max-width: 560px;
   color: var(--text-dim);
 }
+
+.hero-search > .input { min-width: 0; }
+.nav-search .btn, .hero-search .btn { flex: none; white-space: nowrap; }
 
 .hero-search {
   display: flex;
@@ -634,4 +640,26 @@ select {
   .hero-search {
     flex-direction: column;
   }
+}
+
+.chart-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px 110px 110px 80px;
+  gap: 10px;
+}
+.chart-filters .input { min-width: 0; }
+.chart-filters input[type=number] { appearance: textfield; }
+.chart-filters input::-webkit-inner-spin-button,
+.chart-filters input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+@media (max-width: 800px) {
+  .chart-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chart-filters .btn { grid-column: 1 / -1; min-height: 42px; }
+  .chart-filters .input { padding-inline: 8px; }
+  .nav-search { max-width: none; }
+}
+@media (max-width: 480px) {
+  .chart-filters > :first-child, .chart-filters select { grid-column: 1 / -1; }
+  .navbar { position: static; }
+  .nav-links { margin-left: 0; gap: 4px; }
+  .nav-link { padding: 6px 9px; }
 }
