@@ -12,6 +12,9 @@
 .inv-group summary{cursor:pointer;line-height:1.8}
 .inv-group small{display:block}
 </style>
+<details class="inv-group"><summary>导出单个玩家数据</summary>
+<p>包含成绩、游玩记录、存档、搭档、物品及世界进度，不含登录凭据和权限。仅供存档，不能直接导入。</p>
+<form method="post" class="inv-actions">{{ token() }}<select required name="uid"><option value="">选择玩家</option>{% for uid,name in players %}<option value="{{ uid }}">{{ name }} · {{ uid }}</option>{% endfor %}</select><button name="action" value="export">下载 JSON</button></form></details>
 {% if codes %}
 <section class="inv-result">
 <h2>已生成 {{ codes|length }} 个邀请码 · 批次 {{ issued[:10] }}</h2>

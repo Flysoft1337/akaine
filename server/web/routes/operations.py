@@ -81,7 +81,10 @@ def register(bp):
             if request.method == "POST":
                 action = request.form.get("action")
                 with conn:
-                    if action == "news":
+                    if action == "export":
+                        from portal.player_export import download_player
+                        return download_player(conn, request.form.get("uid", type=int))
+                    elif action == "news":
                         body = request.form.get("body", "").strip()
                         if len(body) > 1000:
                             abort(400)
