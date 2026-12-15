@@ -6,6 +6,7 @@ export interface PlayerStats {
 }
 
 export interface PlayerSummary {
+  decoration?: { bio?: string; palette?: string; badge?: string }
   user_id: number
   name: string
   user_code: string
@@ -203,7 +204,7 @@ export function getCsrfToken(): string {
   return currentCsrf
 }
 
-async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers || {})
   const method = (init.method || 'GET').toUpperCase()
   if (method !== 'GET' && method !== 'HEAD') {

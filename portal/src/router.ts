@@ -12,6 +12,7 @@ import SettingsView from './views/SettingsView.vue'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/studio', component: () => import('./views/StudioView.vue'), meta: { requiresAuth: true } },
     { path: '/', name: 'home', component: HomeView },
     { path: '/leaderboard', name: 'leaderboard', component: LeaderboardView },
     { path: '/charts', name: 'charts', component: ChartsView },

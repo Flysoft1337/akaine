@@ -60,6 +60,7 @@ async function onLogout() {
     </header>
 
     <main class="container">
+            <router-link class="nav-link" to="/studio">分析</router-link>
       <ProfileSkeleton v-if="openingProfile && !authState.loaded" />
       <router-view v-else />
     </main>

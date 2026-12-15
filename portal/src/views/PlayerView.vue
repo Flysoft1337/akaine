@@ -439,7 +439,7 @@ watch(target, () => {
 
     <template v-else-if="player">
       <section class="card" style="margin-bottom: 18px">
-        <div class="profile-header">
+        <div class="profile-header" :class="player.decoration?.palette">
           <div class="profile-identity">
             <img
               class="avatar avatar-lg"
@@ -452,6 +452,9 @@ watch(target, () => {
                 <span>{{ player.name }}</span>
                 <PttBadge :raw-ptt="player.rating_ptt" :display="player.ptt_display" />
               </h1>
+              <p v-if="player.decoration?.bio" style="overflow-wrap:anywhere">{{ player.decoration.bio }}</p>
+              <p v-if="player.decoration?.badge">{{ player.decoration.badge }} · {{ player.decoration.badge === 'PM' ? player.stats.pm_count : player.decoration.badge === 'FR' ? player.stats.fr_count : player.stats.ex_plus_count }}</p>
+              <router-link v-if="player.is_self" class="btn btn-sm" to="/studio">成绩分析与好友</router-link>
               <div class="profile-sub">
                 <button
                   class="btn btn-sm num"

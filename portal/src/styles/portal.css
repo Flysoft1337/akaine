@@ -696,3 +696,6 @@ input[role=switch]::before {
 }
 input[role=switch]:checked { background: #7551df; }
 input[role=switch]:checked::before { transform: translateX(19px); }
+
+.profile-header.sky,.profile-header.rose{padding:18px;border-radius:16px;background:linear-gradient(120deg,#0ea5e940,#6366f118)}
+.profile-header.rose{background:linear-gradient(120deg,#f43f5e36,#a855f71c)}

@@ -193,6 +193,36 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         assert m is not None
         return m.group(1)
 
+    def test_studio(self):
+        with closing(sqlite3.connect(self.game_db)) as db:
+            db.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
+            db.execute("INSERT INTO friend(user_id_me,user_id_other) VALUES(?,?)", (self.p1["user_id"],self.p3["user_id"]))
+            db.commit()
+            before = db.execute("SELECT * FROM best_score").fetchall()
+        client = self._make_portal_client()
+        url = "/portal/api/studio"
+        self.assertEqual(client.get(url).status_code,401)
+        csrf = client.post("/portal/api/auth/login",json={"username":"FeatAlpha","password":self.pw1}).get_json()["csrf"]
+        data = client.get(url).get_json()
+        self.assertEqual(len(data["friends"]), 1)
+        self.assertIsNone(data["friends"][0]["ptt"])
+        with closing(sqlite3.connect(self.game_db)) as db:
+            db.execute("UPDATE user SET is_profile_public=0 WHERE user_id=?", (self.p3["user_id"],))
+            db.commit()
+        self.assertFalse(client.get(url).get_json()["friends"])
+        self.assertTrue(data["charts"])
+        self.assertTrue(data["plays"])
+        sim = client.get(url+"?score=10000000&simulate=1").get_json()
+        for c in sim["charts"]:
+            self.assertAlmostEqual(c["predicted"], c["cc"]+2.2)
+            self.assertGreaterEqual(c["after"], sim["current"])
+        with closing(sqlite3.connect(self.game_db)) as db:
+            self.assertEqual(before,db.execute("SELECT * FROM best_score").fetchall())
+        form = {"bio":"Test","palette":"sky","badge":"PM"}
+        self.assertEqual(client.post(url+"/profile",json=form).status_code,403)
+        self.assertEqual(client.post(url+"/profile",json=form,headers={"X-Portal-CSRF":csrf}).status_code,200)
+        self.assertEqual(client.get(url).get_json()["profile"],form)
+
     def test_portal_admin_access(self):
         uid = self.p1["user_id"]
         other = self.p2["user_id"]

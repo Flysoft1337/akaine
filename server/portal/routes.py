@@ -202,6 +202,7 @@ def create_blueprint(
     render_limiter = ArcLimiter("20/1 minute", "portal_render")
     redeem_limiter = ArcLimiter("10/5 minutes", "portal_redeem")
 
+    from . import studio
     bp = Blueprint("portal", __name__, url_prefix="/portal/api")
 
     @bp.before_request
@@ -396,6 +397,7 @@ def create_blueprint(
         b10_avg = sum(float(r["rating"]) for r in b50_rows[:10]) / 10 if b50_avg is not None else None
 
         summary = {
+            "decoration": studio.profile(conn, uid),
             "user_id": uid,
             "name": str(row.get("name") or ""),
             "user_code": str(row.get("user_code") or ""),
@@ -1146,10 +1148,10 @@ def create_blueprint(
                 conn.close()
 
         cache = _get_cache()
-        cache_key = cache.make_key("b50-v1", sig_payload)
-        preview = not download and request.args.get("preview") == "1"
         if theme != "classic":
             sig_payload["theme"] = theme
+        cache_key = cache.make_key("b50-v1", sig_payload)
+        preview = not download and request.args.get("preview") == "1"
         preview_key = cache.make_key("b50-preview-v1", sig_payload)
         image_bytes = cache.get(preview_key, "jpg") if preview else None
         if image_bytes is None:
@@ -2149,4 +2151,5 @@ def create_blueprint(
         finally:
             rw.close()
 
+    studio.register(bp, _get_game_db, _get_log_db, _current_viewer, _CC_COLS)
     return bp
