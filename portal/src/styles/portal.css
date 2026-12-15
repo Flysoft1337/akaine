@@ -417,10 +417,25 @@ select {
   color: var(--text);
 }
 
+.skeleton {
+  background: linear-gradient(100deg, #242e4a 25%, #34405f 45%, #242e4a 65%);
+  background-size: 250% 100%;
+  border-radius: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton { animation: shimmer 1.6s linear infinite; }
+}
+
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -70% 0; }
+}
+
 /* B30 Cards */
 .b30-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 12px;
 }
 

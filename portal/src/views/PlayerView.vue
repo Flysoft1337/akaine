@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
+  ApiError,
   b30RenderUrl,
   charIconUrl,
   formatScore,
@@ -15,11 +16,14 @@ import {
   type ScoreItem,
 } from '../api'
 import PttBadge from '../components/PttBadge.vue'
+import ProfileSkeleton from '../components/ProfileSkeleton.vue'
+import { authState, clearSession, fetchMe, readMyB30, saveMyB30 } from '../store/auth'
 import ScoreCardModal from '../components/ScoreCardModal.vue'
 
 type TabKey = 'b30' | 'scores' | 'recent' | 'stats' | 'b30img'
 
 const route = useRoute()
+const router = useRouter()
 
 const target = computed(() => {
   if (route.meta.isMe) return 'me'
@@ -37,6 +41,7 @@ let copyTimer: ReturnType<typeof setTimeout> | null = null
 // B30 state
 const b30Items = ref<ScoreItem[]>([])
 const b30Loaded = ref(false)
+const b30Loading = ref(false)
 const b30Error = ref('')
 const showOverflow = ref(false)
 
@@ -98,6 +103,7 @@ async function loadSummary() {
   error.value = ''
   player.value = null
   b30Loaded.value = false
+  b30Loading.value = false
   b30Error.value = ''
   recentLoaded.value = false
   recentError.value = ''
@@ -124,11 +130,31 @@ async function loadSummary() {
   copiedTip.value = ''
   copiedIsError.value = false
 
+  if (route.meta.isMe && authState.user) {
+    const user = authState.user
+    player.value = user
+    loading.value = false
+    const cached = readMyB30(user.user_id)
+    if (cached) {
+      b30Items.value = cached
+      b30Loaded.value = true
+    }
+    void loadTabData(activeTab.value)
+    if (Date.now() - authState.refreshedAt > 15_000) {
+      await fetchMe()
+      if (seq !== summarySeq) return
+      if (!authState.user) return redirectToLogin()
+      if (authState.user.user_id !== user.user_id) return void loadSummary()
+      player.value = authState.user
+    }
+    return
+  }
+
   try {
     const res = await portalApi.getSummary(target.value)
     if (seq !== summarySeq) return
     player.value = res.player
-    await loadTabData(activeTab.value)
+    void loadTabData(activeTab.value)
   } catch (err: any) {
     if (seq !== summarySeq) return
     error.value = err?.message || '无法加载玩家主页'
@@ -139,18 +165,41 @@ async function loadSummary() {
   }
 }
 
+function redirectToLogin() {
+  clearSession()
+  player.value = null
+  void router.replace({ name: 'login', query: { redirect: '/me' } })
+}
+
 async function loadB30() {
-  if (b30Loaded.value) return
+  if (b30Loading.value) return
   const seq = ++b30Seq
+  const owner = route.meta.isMe ? player.value : null
+  b30Loading.value = true
   b30Error.value = ''
   try {
     const res = await portalApi.getB30(target.value)
     if (seq !== b30Seq) return
+    if (owner) {
+      if (authState.user?.user_id !== owner.user_id) return
+      if (!res.is_self || res.player_name !== owner.name) {
+        await fetchMe()
+        if (seq === b30Seq) {
+          if (!authState.user || authState.user.name !== res.player_name || !res.is_self) return redirectToLogin()
+          void loadSummary()
+        }
+        return
+      }
+      saveMyB30(res.items)
+    }
     b30Items.value = res.items
     b30Loaded.value = true
   } catch (err: any) {
     if (seq !== b30Seq) return
-    b30Error.value = err?.message || '加载 B30 失败'
+    if (owner && err instanceof ApiError && err.status === 401) return redirectToLogin()
+    b30Error.value = b30Loaded.value ? '刷新失败，当前显示上次的 B30。' : (err?.message || '加载 B30 失败')
+  } finally {
+    if (seq === b30Seq) b30Loading.value = false
   }
 }
 
@@ -247,6 +296,7 @@ async function loadTabData(tab: TabKey) {
 
 function selectTab(tab: TabKey) {
   activeTab.value = tab
+  if (tab === 'b30' && b30Loaded.value && !b30Error.value) return
   loadTabData(tab)
 }
 
@@ -292,6 +342,8 @@ async function copyText(text: string, label: string) {
 }
 
 onBeforeUnmount(() => {
+  summarySeq++
+  b30Seq++
   if (copyTimer) {
     clearTimeout(copyTimer)
     copyTimer = null
@@ -315,9 +367,7 @@ watch(target, () => {
 
 <template>
   <div>
-    <div v-if="loading" class="card" style="text-align: center; padding: 40px; color: var(--text-dim)">
-      正在加载玩家数据...
-    </div>
+    <ProfileSkeleton v-if="loading" />
 
     <div v-else-if="error" class="card">
       <div class="alert alert-error" style="margin-bottom: 14px">{{ error }}</div>
@@ -418,10 +468,14 @@ watch(target, () => {
 
         <!-- B30 Tab -->
         <div v-if="activeTab === 'b30'">
-          <div v-if="b30Error" class="alert alert-error">{{ b30Error }}</div>
-          <div v-else-if="!b30Loaded" style="color: var(--text-dim)">加载 B30 中...</div>
-          <div v-else-if="!b30Items.length" style="color: var(--text-dim)">暂无 B30 成绩记录。</div>
-          <template v-else>
+          <div v-if="b30Error" class="alert alert-error">
+            {{ b30Error }} <button type="button" class="btn btn-sm" @click="loadB30">重试</button>
+          </div>
+          <div v-if="!b30Loaded && b30Loading" class="b30-grid" role="status" aria-label="正在加载 B30">
+            <div v-for="i in 6" :key="i" class="skeleton" style="height: 110px"></div>
+          </div>
+          <div v-else-if="b30Loaded && !b30Items.length" style="color: var(--text-dim)">暂无 B30 成绩记录。</div>
+          <template v-else-if="b30Loaded">
             <div class="b30-grid">
               <div
                 v-for="item in b30Items.slice(0, 30)"

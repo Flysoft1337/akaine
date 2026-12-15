@@ -2,8 +2,10 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { authState, logoutUser } from './store/auth'
+import ProfileSkeleton from './components/ProfileSkeleton.vue'
 
 const router = useRouter()
+const openingProfile = window.location.pathname.replace(/\/$/, '') === '/me'
 const navQuery = ref('')
 
 function submitNavSearch() {
@@ -49,7 +51,7 @@ async function onLogout() {
             <router-link class="nav-link" to="/settings">设置</router-link>
             <button class="btn btn-sm" type="button" @click="onLogout">退出 ({{ authState.user.name }})</button>
           </template>
-          <template v-else>
+          <template v-else-if="authState.loaded">
             <router-link class="btn btn-sm btn-primary" to="/login">登录</router-link>
           </template>
         </nav>
@@ -57,7 +59,8 @@ async function onLogout() {
     </header>
 
     <main class="container">
-      <router-view />
+      <ProfileSkeleton v-if="openingProfile && !authState.loaded" />
+      <router-view v-else />
     </main>
   </div>
 </template>
