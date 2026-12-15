@@ -188,6 +188,46 @@ def register(bp, game, log, viewer, cols, limiter, client_ip):
         from .telemetry import report
         return jsonify(days=report())
 
+    @bp.get("/messages")
+    def messages():
+        from core.sql import Connect
+        from core.config_manager import Config
+        with game_ro_session(game()) as conn:
+            sess, _ = viewer(conn)
+            if not sess:
+                return jsonify(message="请重新登录"), 401
+            uid = sess.user_id
+            friends = conn.execute("""SELECT u.user_id,u.name FROM friend f JOIN user u ON u.user_id=f.user_id_me
+                WHERE f.user_id_other=? AND NOT EXISTS(SELECT 1 FROM friend b
+                WHERE b.user_id_me=? AND b.user_id_other=u.user_id)""",(uid,uid)).fetchall()
+            news = conn.execute("SELECT body FROM portal_news WHERE id=1").fetchone()
+            notices = conn.execute("SELECT id,body,created FROM portal_notice ORDER BY id DESC LIMIT 20").fetchall()
+            gifts = conn.execute("""SELECT count(*) FROM user_present u JOIN present p ON p.present_id=u.present_id
+                WHERE u.user_id=? AND p.expire_ts>?""",(uid,int(time.time()*1000))).fetchone()[0]
+        invites = []
+        with Connect(in_memory=True) as cursor:
+            invites = cursor.execute("""SELECT sender_name,timestamp FROM notification
+                WHERE user_id=? AND type='room_inv' AND timestamp>? ORDER BY timestamp DESC""",
+                (uid,int(time.time()*1000)-Config.NOTIFICATION_EXPIRE_TIME)).fetchall()
+        return jsonify(friends=[list(r) for r in friends],news=news[0] if news else "",
+                       notices=[list(r) for r in notices],gifts=gifts,invites=invites)
+
+    @bp.post("/messages/follow/<int:other>")
+    def follow_back(other):
+        from core.constant import Constant
+        with closing(open_game_rw(game())) as conn, conn:
+            sess, _ = viewer(conn)
+            if not sess or not verify_csrf(sess):
+                return jsonify(message="请重新登录"), 403
+            uid = sess.user_id
+            conn.execute("BEGIN IMMEDIATE")
+            if uid==other or not conn.execute("SELECT 1 FROM friend WHERE user_id_me=? AND user_id_other=?", (other,uid)).fetchone():
+                return jsonify(message="好友关系已变更"), 409
+            if conn.execute("SELECT count(*) FROM friend WHERE user_id_me=?", (uid,)).fetchone()[0]>=Constant.MAX_FRIEND_COUNT:
+                return jsonify(message="好友列表已满"), 409
+            conn.execute("INSERT OR IGNORE INTO friend VALUES(?,?)",(uid,other))
+            return jsonify(ok=True)
+
     @bp.get("/health")
     def health():
         from core import maintenance

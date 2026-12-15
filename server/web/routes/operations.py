@@ -84,6 +84,11 @@ def register(bp):
                     if action == "export":
                         from portal.player_export import download_player
                         return download_player(conn, request.form.get("uid", type=int))
+                    elif action == "notice":
+                        body = request.form.get("body","").strip()
+                        if not 1 <= len(body) <= 500:
+                            abort(400)
+                        conn.execute("INSERT INTO portal_notice(body,created) VALUES(?,?)",(body,int(time.time())))
                     elif action == "news":
                         body = request.form.get("body", "").strip()
                         if len(body) > 1000:

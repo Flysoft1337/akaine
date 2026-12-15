@@ -12,6 +12,7 @@ import SettingsView from './views/SettingsView.vue'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/messages', component: () => import('./views/MessagesView.vue'), meta: { requiresAuth: true } },
     { path: '/status', component: () => import('./views/StatusView.vue') },
     { path: '/download', component: () => import('./views/DownloadView.vue') },
     { path: '/studio', component: () => import('./views/StudioView.vue'), meta: { requiresAuth: true } },
