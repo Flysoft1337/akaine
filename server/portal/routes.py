@@ -342,6 +342,17 @@ def create_blueprint(
 
         char_id = int(row["character_id"]) if row.get("character_id") is not None else 0
         is_uncapped = bool(row.get("is_char_uncapped")) and not bool(row.get("is_char_uncapped_override"))
+        favorite = row.get("favorite_character")
+        if favorite is not None and int(favorite) >= 0:
+            char_tbl = "user_char_full" if getattr(Config, "CHARACTER_FULL_UNLOCK", False) else "user_char"
+            if char_tbl in tables:
+                partner = conn.execute(
+                    f"SELECT is_uncapped, is_uncapped_override FROM {char_tbl} WHERE user_id = ? AND character_id = ?",
+                    (uid, int(favorite)),
+                ).fetchone()
+                if partner:
+                    char_id = int(favorite)
+                    is_uncapped = bool(partner[0]) and not bool(partner[1])
         char_name = ""
         if "character" in tables:
             crow = conn.execute(

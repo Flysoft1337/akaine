@@ -216,6 +216,20 @@ class PortalTests(unittest.TestCase):
             200,
         )
 
+    def test_profile_partner(self):
+        table = "user_char_full" if getattr(Config, "CHARACTER_FULL_UNLOCK", False) else "user_char"
+        uid = self.p2["user_id"]
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute(f"INSERT OR REPLACE INTO {table} (user_id, character_id, is_uncapped, is_uncapped_override) VALUES (?, 0, 1, 0)", (uid,))
+            url = "/portal/api/players/PortalTwo/summary"
+            for favorite, expected in [(0, 0), (-1, 1)]:
+                conn.execute("UPDATE user SET favorite_character = ? WHERE user_id = ?", (favorite, uid))
+                conn.commit()
+                player = self.client.get(url).get_json()["player"]
+                self.assertEqual(player["character_id"], expected)
+                if favorite == 0:
+                    self.assertTrue(player["is_char_uncapped"])
+
     def test_public_lookup_and_privacy_controls(self):
         # Search only returns public accounts
         sr = self.client.get("/portal/api/players/search")

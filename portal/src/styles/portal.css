@@ -663,3 +663,40 @@ select {
   .nav-links { margin-left: 0; gap: 4px; }
   .nav-link { padding: 6px 9px; }
 }
+
+/* Shared form controls */
+* { scrollbar-width: thin; scrollbar-color: #525c85 transparent; }
+html:has(dialog[open]) { overflow: hidden; }
+.btn { white-space: nowrap; }
+:is(button, a, input, select):focus-visible { outline: 2px solid #af9cff; outline-offset: 2px; }
+:is(.input, .select):hover { border-color: var(--border-strong); }
+select:is(.input, .select) {
+  appearance: none;
+  cursor: pointer;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' stroke='%23b7bff3' stroke-width='1.8' fill='none'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+select option { background: #171d33; color: var(--text); }
+@supports (appearance: base-select) {
+  select:is(.input, .select), ::picker(select) { appearance: base-select; }
+  select::picker-icon { display: none; }
+  ::picker(select) { background: #171d33; border: 1px solid var(--border-strong); border-radius: 12px; padding: 5px; box-shadow: var(--shadow); }
+  option { padding: 8px 12px; border-radius: 8px; }
+  option:hover, option:focus { background: var(--bg-hover); }
+  option:checked { background: #38305e; }
+}
+input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+input[type=checkbox] { accent-color: var(--accent); }
+input[role=switch] {
+  appearance: none; flex: none; width: 44px; height: 25px; margin: 0; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 20px; background: #414967;
+}
+input[role=switch]::before {
+  content: ""; display: block; width: 17px; height: 17px; margin: 3px;
+  background: white; border-radius: 50%; transition: transform .16s;
+}
+input[role=switch]:checked { background: #7551df; }
+input[role=switch]:checked::before { transform: translateX(19px); }

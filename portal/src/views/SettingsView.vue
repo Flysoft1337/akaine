@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
+  charIconUrl,
   formatTime,
   portalApi,
   setCsrfToken,
@@ -41,30 +42,53 @@ const revokeSubmitting = ref(false)
 const revokeMsg = ref('')
 const revokeErr = ref('')
 
-async function loadSelfServiceData() {
-  await fetchMe()
-  if (authState.user) {
+const ready = ref(false)
+const picker = ref<HTMLDialogElement>()
+const draft = ref(-1)
+const query = ref('')
+const selected = computed(() => characters.value.find(ch =>
+  favoriteChar.value === -1 ? ch.is_selected : ch.character_id === favoriteChar.value))
+const matches = computed(() => characters.value.filter(ch =>
+  ch.name.toLowerCase().includes(query.value.trim().toLowerCase())))
+
+function openPicker() {
+  draft.value = favoriteChar.value
+  query.value = ''
+  picker.value?.showModal()
+}
+
+watch([favoriteChar, isPublic, isHideRating], () => { profileMsg.value = '' })
+
+async function loadProfile() {
+  ready.value = false
+  profileErr.value = ''
+  try {
+    await fetchMe()
+    const chars = await portalApi.getMyCharacters()
+    if (!authState.user) throw new Error()
     isPublic.value = authState.user.is_profile_public
     isHideRating.value = authState.user.is_hide_rating
-  }
-  presentsLoading.value = true
-  sessionsLoading.value = true
-  try {
-    const [charsRes, presRes, sessRes] = await Promise.all([
-      portalApi.getMyCharacters(),
-      portalApi.getMyPresents(),
-      portalApi.getMySessions(),
-    ])
-    characters.value = charsRes.items
-    favoriteChar.value = charsRes.favorite_character
-    presents.value = presRes.items
-    sessions.value = sessRes.items
+    characters.value = chars.items
+    favoriteChar.value = chars.favorite_character
+    ready.value = true
   } catch {
-    // partial load tolerated
-  } finally {
-    presentsLoading.value = false
-    sessionsLoading.value = false
+    profileErr.value = '无法加载展示设置'
   }
+}
+
+const presentErr = ref('')
+async function loadSelfServiceData() {
+  presentsLoading.value = sessionsLoading.value = true
+  presentErr.value = sessionErr.value = ''
+  await Promise.all([
+    loadProfile(),
+    portalApi.getMyPresents().then(res => { presents.value = res.items })
+      .catch(() => { presentErr.value = '礼物加载失败' })
+      .finally(() => { presentsLoading.value = false }),
+    portalApi.getMySessions().then(res => { sessions.value = res.items })
+      .catch(() => { sessionErr.value = '设备加载失败' })
+      .finally(() => { sessionsLoading.value = false }),
+  ])
 }
 
 onMounted(loadSelfServiceData)
@@ -171,39 +195,67 @@ async function onRevokeSessions() {
 </script>
 
 <template>
-  <div style="max-width: 720px; margin: 12px auto; display: grid; gap: 18px">
+  <div class="settings-page">
     <section class="card">
-      <h2 style="margin: 0 0 6px">主页展示与隐私设置</h2>
-      <p style="margin: 0 0 14px; color: var(--text-dim); font-size: 0.9rem">
-        控制他人能否查看你的门户主页、Potential 数值，以及对外展示的搭档头像。
-      </p>
-      <div v-if="profileErr" class="alert alert-error">{{ profileErr }}</div>
-      <div v-if="profileMsg" class="alert alert-success">{{ profileMsg }}</div>
-
-      <form style="display: grid; gap: 12px" @submit.prevent="onSaveProfile">
-        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer">
-          <input v-model="isPublic" type="checkbox" />
-          <span>允许公开访问我的门户主页与全服榜单</span>
-        </label>
-        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer">
-          <input v-model="isHideRating" type="checkbox" />
-          <span>对外隐藏 Potential（仅自己登录可见）</span>
-        </label>
-        <div class="form-group" style="margin-bottom: 0">
-          <label for="fav-char">对外展示搭档（Favorite Character）</label>
-          <select id="fav-char" v-model.number="favoriteChar" class="input">
-            <option :value="-1">跟随游戏当前选中搭档</option>
-            <option v-for="ch in characters" :key="ch.character_id" :value="ch.character_id">
-              #{{ ch.character_id }} {{ ch.name }} (Lv.{{ ch.level }})
-            </option>
-          </select>
-        </div>
-        <div>
-          <button class="btn btn-primary" type="submit" :disabled="profileSaving">
-            {{ profileSaving ? '保存中...' : '保存设置' }}
-          </button>
-        </div>
+      <h2>主页与隐私</h2>
+      <div v-if="profileErr" class="alert alert-error">{{ profileErr }}
+        <button v-if="!ready" class="btn btn-sm" @click="loadProfile">重试</button>
+      </div>
+      <div v-if="profileMsg" role="status" class="alert alert-success">{{ profileMsg }}</div>
+      <form v-if="ready" class="profile-layout" @submit.prevent="onSaveProfile">
+        <fieldset :disabled="profileSaving">
+          <label class="setting-row">
+            <span>公开个人主页<small>允许其他玩家查看主页及全服排名</small></span>
+            <input v-model="isPublic" type="checkbox" role="switch" />
+          </label>
+          <label class="setting-row">
+            <span>隐藏 Potential<small>开启后仅自己可见</small></span>
+            <input v-model="isHideRating" type="checkbox" role="switch" />
+          </label>
+          <div class="setting-row">
+            <img v-if="selected" :src="charIconUrl(selected.character_id, selected.is_uncapped)" alt="" />
+            <span>{{ selected?.name || '展示搭档' }}
+              <small>{{ favoriteChar === -1 ? '跟随游戏' : '固定展示' }}<template v-if="selected"> · Lv.{{ selected.level }}</template></small>
+            </span>
+            <button class="btn" type="button" @click="openPicker">更换搭档</button>
+          </div>
+        </fieldset>
+        <aside class="visitor" aria-live="polite">
+          <small>访客视角</small>
+          <template v-if="isPublic">
+            <img v-if="selected" :src="charIconUrl(selected.character_id, selected.is_uncapped)" alt="" />
+            <strong>{{ authState.user?.name }}</strong>
+            <span>Potential · {{ isHideRating ? '已隐藏' : authState.user?.ptt_display }}</span>
+          </template>
+          <strong v-else>主页未公开</strong>
+        </aside>
+        <button class="btn btn-primary save" :disabled="profileSaving">{{ profileSaving ? '保存中…' : '保存设置' }}</button>
       </form>
+      <small v-else-if="!profileErr">正在加载展示设置…</small>
+      <dialog ref="picker" aria-labelledby="picker-title">
+        <form method="dialog" class="picker" @submit.prevent="favoriteChar = draft; picker?.close()">
+          <header><h3 id="picker-title">选择展示搭档</h3>
+            <button class="btn" type="button" aria-label="关闭" @click="picker?.close()">×</button>
+          </header>
+          <input v-model="query" autofocus class="input" type="search" aria-label="搜索搭档" placeholder="搜索搭档名称或形态" />
+          <button type="button" class="btn" :aria-pressed="draft === -1" @click="draft = -1">
+            {{ draft === -1 ? '✓ ' : '' }}跟随游戏当前搭档
+          </button>
+          <div :key="query" class="partners">
+            <button v-for="ch in matches" :key="ch.character_id" type="button"
+              :aria-pressed="draft === ch.character_id" @click="draft = ch.character_id">
+              <img loading="lazy" :src="charIconUrl(ch.character_id, ch.is_uncapped)" alt="" />
+              {{ ch.name }}<small>Lv.{{ ch.level }}</small>
+              <b v-if="draft === ch.character_id">✓</b>
+            </button>
+            <small v-if="!matches.length">没有匹配的搭档</small>
+          </div>
+          <footer>
+            <button class="btn" type="button" @click="picker?.close()">取消</button>
+            <button class="btn btn-primary" type="submit">确认选择</button>
+          </footer>
+        </form>
+      </dialog>
     </section>
 
     <section class="card">
@@ -224,6 +276,7 @@ async function onRevokeSessions() {
     <section class="card">
       <h3 style="margin: 0 0 8px">未领取的游戏邮箱礼物 ({{ presents.length }})</h3>
       <div v-if="presentsLoading" style="color: var(--text-dim)">加载中...</div>
+      <div v-else-if="presentErr" class="alert alert-error">{{ presentErr }}</div>
       <div v-else-if="!presents.length" style="color: var(--text-dim); font-size: 0.9rem">
         当前没有待领取的游戏邮箱礼物。
       </div>
@@ -298,3 +351,47 @@ async function onRevokeSessions() {
     </section>
   </div>
 </template>
+
+<style scoped>
+.settings-page { max-width: 960px; margin: 12px auto; display: grid; gap: 18px; overflow-wrap: anywhere; }
+.settings-page > *, fieldset { min-width: 0; }
+fieldset, h2, h3 { margin: 0; padding: 0; border: none; }
+.profile-layout { display: grid; grid-template-columns: 3fr 2fr; gap: 18px 32px; margin-top: 18px; }
+.setting-row { display: flex; align-items: center; gap: 12px; padding: 15px 0; }
+.setting-row + .setting-row { border-top: 1px solid var(--border); }
+.setting-row span { flex: 1; font-weight: 600; }
+label { cursor: pointer; }
+small { display: block; font-size: .82rem; color: var(--text-dim); font-weight: 400; margin-top: 4px; }
+img { width: 52px; aspect-ratio: 1; object-fit: contain; border-radius: 14px; background: #101528; }
+.visitor { display: grid; place-items: center; align-content: center; gap: 10px; border: 1px solid var(--border);
+  background: radial-gradient(ellipse at top, #41377699, transparent 80%), #101529; border-radius: 16px; padding: 20px; }
+.visitor img { width: 88px; border-radius: 50%; box-shadow: 0 0 0 3px #b3a4ff66; }
+.visitor strong { font-size: 1.25rem; }
+.visitor span { color: #c5c3ff; font-variant-numeric: tabular-nums; }
+.save { justify-self: start; }
+dialog { width: min(720px, 94vw); max-height: 95dvh; padding: 0; background: #151a30; color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: 20px; box-shadow: var(--shadow); }
+dialog::backdrop { background: #06091dcc; backdrop-filter: blur(6px); }
+.picker { display: flex; flex-direction: column; max-height: 90dvh; gap: 12px; padding: 20px; }
+.picker > :not(.partners) { flex: none; }
+.picker header, .picker footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.picker footer { justify-content: flex-end; }
+.partners { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(118px,100%),1fr)); gap: 10px;
+  overflow-y: auto; overscroll-behavior: contain; padding: 5px; min-height: 96px; }
+.partners button { display: flex; flex-direction: column; align-items: center; position: relative; padding: 12px 6px;
+  background: #1d2440; color: var(--text); border: 1px solid var(--border); border-radius: 12px; cursor: pointer;
+  font-size: .88rem; overflow-wrap: anywhere; }
+.partners img { width: 68px; margin-bottom: 8px; }
+.partners small { margin-top: auto; padding-top: 5px; }
+.partners b { position: absolute; top: 6px; right: 6px; background: #7952db; width: 22px; line-height: 22px; border-radius: 50%; }
+.partners button:hover { border-color: var(--border-strong); }
+.picker button[aria-pressed=true] { background: #382f65; border-color: #ac93ff; box-shadow: 0 0 9px #8464ff47; }
+@media (max-width: 700px) {
+  .profile-layout { grid-template-columns: 100%; gap: 12px; }
+  .save { justify-self: stretch; }
+  .picker { padding: 12px; }
+  .partners { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+  .partners img { max-width: 100%; }
+  .setting-row { gap: 8px; }
+}
+</style>
