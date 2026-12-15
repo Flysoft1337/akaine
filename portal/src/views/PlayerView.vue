@@ -16,6 +16,7 @@ import {
   type ScoreItem,
 } from '../api'
 import PttBadge from '../components/PttBadge.vue'
+import PttTrend from '../components/PttTrend.vue'
 import ProfileSkeleton from '../components/ProfileSkeleton.vue'
 import { authState, clearSession, fetchMe, readMyB30, saveMyB30 } from '../store/auth'
 import ScoreCardModal from '../components/ScoreCardModal.vue'
@@ -261,22 +262,6 @@ async function loadStats() {
     statsError.value = err?.message || '加载数据分析失败'
   }
 }
-
-const pttSvgPoints = computed(() => {
-  const hist = statsData.value?.ptt_history || []
-  if (hist.length < 2) return ''
-  const vals = hist.map((p) => p.ptt)
-  const minV = Math.min(...vals)
-  const maxV = Math.max(...vals)
-  const span = Math.max(0.05, maxV - minV)
-  return hist
-    .map((p, idx) => {
-      const x = 16 + (idx / (hist.length - 1)) * 568
-      const y = 132 - ((p.ptt - minV) / span) * 108
-      return `${x.toFixed(1)},${y.toFixed(1)}`
-    })
-    .join(' ')
-})
 
 async function loadTabData(tab: TabKey) {
   if (!player.value) return
@@ -685,23 +670,9 @@ watch(target, () => {
           <div v-if="statsError" class="alert alert-error">{{ statsError }}</div>
           <div v-else-if="!statsLoaded" style="color: var(--text-dim)">加载数据分析中...</div>
           <template v-else-if="statsData">
-            <div style="padding: 14px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07)">
-              <h3 style="margin: 0 0 10px">PTT 成长趋势</h3>
-              <div v-if="statsData.is_hide_rating" style="color: var(--text-dim); font-size: 0.9rem">玩家已隐藏 Potential 趋势。</div>
-              <div v-else-if="statsData.ptt_history.length < 2" style="color: var(--text-dim); font-size: 0.9rem">暂无足够的历史 Potential 记录（上传成绩后自动记录）。</div>
-              <svg v-else viewBox="0 0 600 150" style="width: 100%; height: 150px; display: block">
-                <polyline
-                  fill="none"
-                  stroke="#7dd3fc"
-                  stroke-width="2.5"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  :points="pttSvgPoints"
-                />
-              </svg>
-            </div>
+            <PttTrend :history="statsData.ptt_history" :hidden="statsData.is_hide_rating" />
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px">
               <div style="padding: 14px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07)">
                 <h3 style="margin: 0 0 10px">评级分布</h3>
                 <div style="display: grid; gap: 8px">
