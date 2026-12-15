@@ -2151,5 +2151,5 @@ def create_blueprint(
         finally:
             rw.close()
 
-    studio.register(bp, _get_game_db, _get_log_db, _current_viewer, _CC_COLS)
+    studio.register(bp, _get_game_db, _get_log_db, _current_viewer, _CC_COLS, login_ip_limiter, _client_ip)
     return bp

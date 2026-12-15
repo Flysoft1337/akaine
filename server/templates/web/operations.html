@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% block title %}运营工具{% endblock %}
+{% block header %}<h1>运营工具</h1>{% endblock %}
+{% macro token() %}<input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">{% endmacro %}
+{% block content %}
+{% if code %}<p class="flash">一次性邀请码 · 24 小时有效，请立即复制 <code>{{ code }}</code></p>{% endif %}
+<div class="kpi-grid">{% for k,v in stats.items() %}<div class="kpi-card">{{ k }}<h3>{{ v }}</h3></div>{% endfor %}</div>
+<h2>门户公告</h2>
+<form method="post">{{ token() }}
+<textarea style="width:100%" name="body" rows="3" maxlength="1000" placeholder="留空保存即可撤下">{{ news[0] if news else '' }}</textarea>
+<button name="action" value="news">保存公告</button></form>
+<h2>邀请注册 · {{ pending }} 个有效码</h2>
+<form method="post">{{ token() }}
+<button name="action" value="invite">生成一次性邀请码</button>
+<button name="action" value="revoke">撤销全部未使用邀请码</button></form>
+<details><summary>批量管理玩家</summary>
+<form method="post">{{ token() }}
+{% for uid,name in players %}<label><input type="checkbox" name="players" value="{{ uid }}">{{ name }}</label> {% endfor %}
+<p>每人 <input type="number" min="1" max="9999" name="amount"> 残片 · 最多 100 人</p>
+<label><input type="checkbox" name="confirm" required>已核对人选和数量</label>
+<button name="action" value="gift">发放礼物</button> <button name="action" value="kick">结束所选玩家的游戏与门户会话</button></form></details>
+<h2>成绩复核 · 近 30 天</h2>
+<p>仅提示负分、超过 10,100,000 分或两次提交间隔不足 15 秒的记录，最多 100 条。不会自动封禁。</p>
+<table><tr><th>北京时间</th><th>玩家</th><th>歌曲</th><th>分数</th><th>原因</th></tr>
+{% for row in flags %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="5">暂无记录</td></tr>{% endfor %}</table>
+<h2>歌曲资源 · 清单 {{ songs|length }} 首</h2>
+<form method="get"><select name="song"><option value="">全库缺失与空文件检查</option>
+{% for song in songs %}<option {% if song==target %}selected{% endif %}>{{ song }}</option>{% endfor %}</select>
+<button>检查所选曲目 MD5</button></form>
+{% for issue in issues %}<p>{{ issue }}</p>{% else %}<p>{{ target or '清单文件存在性' }} 检查通过</p>{% endfor %}
+<h2>近 30 天 · 北京时间</h2>
+<table><tr><th>日期</th><th>活跃玩家</th><th>注册</th><th>游玩次数</th></tr>
+{% for day,active,signup,total in days %}<tr><td>{{day}}</td><td>{{active}}</td><td>{{signup}}</td><td><meter min="0" max="{{ [1, days|map(attribute=3)|max]|max }}" value="{{total}}"></meter> {{total}}</td></tr>{% endfor %}</table>
+{% endblock %}

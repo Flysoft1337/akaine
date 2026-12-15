@@ -31,6 +31,8 @@ def _allowed_file(filename: str) -> bool:
 
 
 def register(bp) -> None:
+    from . import operations
+    operations.register(bp)
     @bp.route('/index')
     @bp.route('/')
     @login_required

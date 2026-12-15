@@ -1,8 +1,11 @@
+import hashlib
 import sqlite3
+import time
 from contextlib import closing
 
 from flask import jsonify, request
 
+from core.account_provisioning import provision_account, ValidationError
 from core.ptt_v7 import potential_v7, stored_potential
 from .auth import game_ro_session, open_game_rw, verify_csrf
 
@@ -43,7 +46,34 @@ def analysis(conn, uid, cols, score, clear):
     return dict(current=round(current, 3), charts=charts)
 
 
-def register(bp, game, log, viewer, cols):
+def register(bp, game, log, viewer, cols, limiter, client_ip):
+    @bp.get("/news")
+    def news():
+        with game_ro_session(game()) as conn:
+            row = conn.execute("SELECT body FROM portal_news WHERE id=1").fetchone() if ready(conn) else None
+            return jsonify(body=row[0] if row else "")
+
+    @bp.post("/join")
+    def join():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not all(isinstance(data.get(k), str) for k in ("code", "name", "password")):
+            return jsonify(message="请填写完整"), 400
+        if not limiter.hit("join:" + client_ip()):
+            return jsonify(message="尝试过于频繁"), 429
+        digest = hashlib.sha256(data["code"].strip().encode()).hexdigest()
+        try:
+            with closing(open_game_rw(game())) as conn, conn:
+                if not ready(conn) or not conn.execute("DELETE FROM portal_invite WHERE digest=? AND expires>?",
+                                                       (digest, int(time.time()))).rowcount:
+                    return jsonify(message="邀请码无效或已过期"), 400
+                if conn.execute("SELECT 1 FROM user WHERE name=? COLLATE NOCASE OR user_code=?",
+                                (data["name"].strip(), data["name"].strip())).fetchone():
+                    raise ValueError("name taken")
+                provision_account(conn.cursor(), data["name"], data["password"])
+        except (ValidationError, ValueError, sqlite3.IntegrityError):
+            return jsonify(message="请检查用户名是否可用及密码格式"), 400
+        return jsonify(ok=True)
+
     @bp.post("/studio/profile")
     def decorate():
         with closing(open_game_rw(game())) as conn, conn:

@@ -73,5 +73,6 @@ async function onSubmit() {
         {{ submitting ? '正在登录...' : '登录' }}
       </button>
     </form>
+    <p><router-link to="/join">使用邀请码注册</router-link></p>
   </div>
 </template>

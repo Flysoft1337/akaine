@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { charIconUrl, portalApi, type PublicPlayerListItem } from '../api'
+import { requestJson, charIconUrl, portalApi, type PublicPlayerListItem } from '../api'
 import PttBadge from '../components/PttBadge.vue'
 import { authState } from '../store/auth'
 
+const news = ref('')
+onMounted(() => requestJson<{body:string}>('/portal/api/news').then(r => news.value = r.body).catch(() => {}))
 const router = useRouter()
 const query = ref('')
 const players = ref<PublicPlayerListItem[]>([])
@@ -51,6 +53,7 @@ onMounted(() => {
 </script>
 
 <template>
+  <aside class="card" v-if="news" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:18px"><strong>公告</strong><p>{{ news }}</p></aside>
   <div>
     <section class="card hero">
       <h1>Arclight 玩家门户</h1>

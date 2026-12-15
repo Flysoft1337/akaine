@@ -223,6 +223,28 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(client.post(url+"/profile",json=form,headers={"X-Portal-CSRF":csrf}).status_code,200)
         self.assertEqual(client.get(url).get_json()["profile"],form)
 
+    def test_operations_invite(self):
+        with closing(sqlite3.connect(self.game_db)) as db:
+            db.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
+        web_client = self._make_web_client()
+        client = self._make_portal_client()
+        ops = "/web/operations"
+        csrf = self._get_csrf(web_client)
+        self.assertEqual(web_client.post(ops,data={"action":"invite"}).status_code,403)
+        response = web_client.post(ops,data={"action":"invite","csrf_token":csrf})
+        self.assertEqual(response.status_code,200)
+        code = re.search(r"<code>([A-Za-z0-9_-]+)</code>",response.text).group(1)
+        data = {"code":code,"name":"TestJoined","password":"x"}
+        self.assertEqual(client.post("/portal/api/join",json=data).status_code,400)
+        data["password"] = self.pw2
+        self.assertEqual(client.post("/portal/api/join",json=data).status_code,200)
+        data["name"] = "Another"
+        self.assertEqual(client.post("/portal/api/join",json=data).status_code,400)
+        self.assertEqual(web_client.post(ops,data={"action":"news","body":"Hello","csrf_token":csrf}).status_code,303)
+        self.assertEqual(client.get("/portal/api/news").get_json()["body"],"Hello")
+        form = {"action":"gift","csrf_token":csrf,"players":[self.p1["user_id"],self.p2["user_id"]],"amount":3,"confirm":1}
+        self.assertEqual(web_client.post(ops,data=form).status_code,303)
+
     def test_portal_admin_access(self):
         uid = self.p1["user_id"]
         other = self.p2["user_id"]
@@ -272,7 +294,7 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(staff.get(path).status_code, 401)
         token = login(staff, "FeatBeta", self.pw2)["csrf"]
         self.assertEqual(staff.get(path).status_code, 200)
-        for target in ["permissions", "status", f"player/{uid}"]:
+        for target in ["operations", "permissions", "status", f"player/{uid}"]:
             self.assertEqual(staff.get(path+target).status_code, 403)
         self.assertEqual(staff.post(path+f"player/{uid}/password", data={"csrf_token":token}).status_code, 403)
         self.assertEqual(staff.post(path+f"player/{self.p3['user_id']}/profile",

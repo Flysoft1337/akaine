@@ -13,6 +13,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/studio', component: () => import('./views/StudioView.vue'), meta: { requiresAuth: true } },
+    { path: '/join', component: () => import('./views/JoinView.vue') },
     { path: '/', name: 'home', component: HomeView },
     { path: '/leaderboard', name: 'leaderboard', component: LeaderboardView },
     { path: '/charts', name: 'charts', component: ChartsView },
