@@ -81,7 +81,7 @@ async function onLogout() {
     </nav>
     <main class="container" @click="more=false">
       <ProfileSkeleton v-if="openingProfile && !authState.loaded" />
-      <router-view v-else />
+      <div v-else :key="$route.path" class="route-enter"><router-view /></div>
     </main>
   </div>
 </template>

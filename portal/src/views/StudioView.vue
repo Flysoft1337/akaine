@@ -116,7 +116,7 @@ onMounted(async()=>{
     <nav class="row"><button v-for="(t,i) in tabs" :key="t" class="btn" :class="{'btn-primary':tab===i}" @click="tab=i">{{ t }}</button></nav>
     <p v-if="error" class="alert alert-error">{{ error }}</p>
     <p v-else-if="!data">正在读取成绩…</p>
-    <p v-if="loading" role="status">读取记录中…</p>
+    <LoadingRows v-if="loading" />
     <template v-if="data">
       <section v-if="tab===0" class="card">
         <form class="row" @submit.prevent="simulate">

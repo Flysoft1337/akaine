@@ -62,6 +62,7 @@ onMounted(() => {
           {{ loading ? '对比中...' : '开始对比' }}
         </button>
       </form>
+      <LoadingRows v-if="loading" />
       <div v-if="errorMsg" class="alert alert-error" style="margin-top: 12px">{{ errorMsg }}</div>
     </section>
 

@@ -32,6 +32,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
   <section class="card status">
     <header><h2>服务状态</h2><button class="btn btn-sm" :disabled="busy" @click="refresh">{{ busy?'检查中…':'立即刷新' }}</button></header>
     <p>前台每分钟检查一次 <span v-if="stamp">· 上次检查 {{ stamp }}</span></p>
+    <LoadingRows v-if="!stamp" />
     <div v-for="(value,name) in status" :key="name">{{ name }}<strong :class="{ok:['正常','未开启维护'].includes(value)}">{{ value }}</strong></div>
     <p>游戏服务显示维护开关。手机到游戏服务器的直连线路、实际登录和下载速度需在客户端确认。</p>
     <router-link to="/download">客户端下载</router-link>

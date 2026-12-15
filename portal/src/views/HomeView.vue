@@ -87,7 +87,7 @@ onMounted(() => {
       </div>
 
       <div v-if="error" class="alert alert-error">{{ error }}</div>
-      <div v-else-if="loading" style="color: var(--text-dim); padding: 18px 0">加载中...</div>
+      <LoadingRows v-else-if="loading" />
       <div v-else-if="!players.length" class="card" style="color: var(--text-dim)">
         暂无匹配的公开玩家。
       </div>

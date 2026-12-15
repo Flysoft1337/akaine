@@ -107,9 +107,7 @@ onMounted(() => loadCharts(1))
       </form>
 
       <div v-if="errorMsg" class="alert alert-error" style="margin-top: 12px">{{ errorMsg }}</div>
-      <div v-else-if="loading && !items.length" style="padding: 24px; text-align: center; color: var(--text-dim)">
-        正在加载曲库...
-      </div>
+      <LoadingRows v-else-if="loading && !items.length" />
       <div v-else-if="!items.length" style="padding: 24px; text-align: center; color: var(--text-dim)">
         未找到匹配的曲目
       </div>
@@ -173,7 +171,7 @@ onMounted(() => loadCharts(1))
         </div>
 
         <div v-if="modalErr" class="alert alert-error">{{ modalErr }}</div>
-        <div v-else-if="modalLoading" style="padding: 20px; text-align: center; color: var(--text-dim)">加载中...</div>
+        <LoadingRows v-else-if="modalLoading" />
         <div v-else-if="!modalRows.length" style="padding: 20px; text-align: center; color: var(--text-dim)">暂无公开排行成绩</div>
         <table v-else style="width: 100%; border-collapse: collapse">
           <thead>

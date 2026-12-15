@@ -275,7 +275,7 @@ async function onRevokeSessions() {
 
     <section class="card">
       <h3 style="margin: 0 0 8px">未领取的游戏邮箱礼物 ({{ presents.length }})</h3>
-      <div v-if="presentsLoading" style="color: var(--text-dim)">加载中...</div>
+      <LoadingRows v-if="presentsLoading" />
       <div v-else-if="presentErr" class="alert alert-error">{{ presentErr }}</div>
       <div v-else-if="!presents.length" style="color: var(--text-dim); font-size: 0.9rem">
         当前没有待领取的游戏邮箱礼物。
@@ -304,7 +304,7 @@ async function onRevokeSessions() {
       <div v-if="revokeErr" class="alert alert-error">{{ revokeErr }}</div>
       <div v-if="revokeMsg" class="alert alert-success">{{ revokeMsg }}</div>
 
-      <div v-if="sessionsLoading" style="color: var(--text-dim)">加载中...</div>
+      <LoadingRows v-if="sessionsLoading" />
       <div v-else-if="sessions.length" style="display: grid; gap: 8px; margin-bottom: 14px">
         <div
           v-for="s in sessions"

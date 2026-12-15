@@ -56,9 +56,7 @@ onMounted(() => load(0))
       </div>
 
       <div v-if="errorMsg" class="alert alert-error" style="margin-top: 12px">{{ errorMsg }}</div>
-      <div v-else-if="loading && !items.length" style="padding: 28px; text-align: center; color: var(--text-dim)">
-        正在加载排行榜...
-      </div>
+      <LoadingRows v-else-if="loading && !items.length" />
       <div v-else-if="!items.length" style="padding: 28px; text-align: center; color: var(--text-dim)">
         暂无可公开展示的排行玩家
       </div>
