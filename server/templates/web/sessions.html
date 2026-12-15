@@ -1,0 +1,98 @@
+{% extends 'base.html' %}
+{% block title %}{{ tr('全服活跃会话') }}{% endblock %}
+{% block header %}
+<h1>{{ tr('全服活跃会话监控') }}</h1>
+<form class="search" method="get" action="{{ url_for('index.active_sessions') }}">
+  <input name="q" value="{{ q }}" placeholder="{{ tr('搜索玩家名 / 好友码 / IP / 设备') }}">
+  <button type="submit">{{ tr('筛选') }}</button>
+</form>
+{% endblock %}
+{% block content %}
+<div class="stat-grid">
+  <div class="record"><h3>{{ tr('游戏客户端会话') }}</h3><strong>{{ data.game_sessions|length }}</strong></div>
+  <div class="record"><h3>{{ tr('玩家门户网页会话') }}</h3><strong>{{ data.portal_sessions|length }}</strong></div>
+</div>
+
+<div class="record" style="margin-top:12px">
+  <h2>{{ tr('游戏客户端在线会话') }}</h2>
+  {% if data.game_sessions %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>{{ tr('玩家') }}</th>
+          <th>{{ tr('好友码') }}</th>
+          <th>IP</th>
+          <th>{{ tr('设备') }}</th>
+          <th>{{ tr('登录时间') }}</th>
+          <th>{{ tr('操作') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in data.game_sessions %}
+        <tr>
+          <td><a href="{{ url_for('index.player_detail', user_id=s.user_id) }}"><strong>{{ s.name }}</strong></a></td>
+          <td><code>{{ s.user_code }}</code></td>
+          <td><code>{{ s.ip }}</code></td>
+          <td><code>{{ s.device }}</code></td>
+          <td class="num">{{ s.login_time }}</td>
+          <td>
+            <form class="inline-form" method="post" action="{{ url_for('index.kick_game_session_route') }}">
+              <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+              <input type="hidden" name="user_id" value="{{ s.user_id }}">
+              <input type="hidden" name="token_id" value="{{ s.token_id }}">
+              <button type="submit">{{ tr('踢出该设备') }}</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="hint">{{ tr('暂无匹配的游戏客户端会话。') }}</p>
+  {% endif %}
+</div>
+
+<div class="record" style="margin-top:14px">
+  <h2>{{ tr('玩家门户网页会话') }}</h2>
+  {% if data.portal_sessions %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>{{ tr('玩家') }}</th>
+          <th>{{ tr('好友码') }}</th>
+          <th>IP</th>
+          <th>User-Agent</th>
+          <th>{{ tr('创建时间') }}</th>
+          <th>{{ tr('过期时间') }}</th>
+          <th>{{ tr('操作') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in data.portal_sessions %}
+        <tr>
+          <td><a href="{{ url_for('index.player_detail', user_id=s.user_id) }}"><strong>{{ s.name }}</strong></a></td>
+          <td><code>{{ s.user_code }}</code></td>
+          <td><code>{{ s.ip }}</code></td>
+          <td><code>{{ s.user_agent }}</code></td>
+          <td class="num">{{ s.created_at }}</td>
+          <td class="num">{{ s.expires_at }}</td>
+          <td>
+            <form class="inline-form" method="post" action="{{ url_for('index.portal_ops_kick') }}">
+              <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+              <input type="hidden" name="sid" value="{{ s.sid }}">
+              <button type="submit">{{ tr('注销会话') }}</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="hint">{{ tr('暂无匹配的门户网页会话。') }}</p>
+  {% endif %}
+</div>
+{% endblock %}

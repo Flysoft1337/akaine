@@ -44,6 +44,26 @@
 </div>
 
 <h2>{{ tr('维护操作') }}</h2>
+<div class="record" style="margin-bottom:14px">
+  <h3>{{ tr('服务器维护模式开关') }}</h3>
+  <p class="hint">
+    {{ tr('当前状态：') }}
+    <strong>{{ tr('维护中（客户端游戏请求已返回 503 维护提示）') if status.maintenance.enabled else tr('正常运行') }}</strong>
+  </p>
+  <form method="post" action="{{ url_for('index.toggle_maintenance_route') }}" style="margin-top:10px">
+    <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+    <label>{{ tr('维护提示语（可选）') }}
+      <input name="message" value="{{ status.maintenance.message }}" placeholder="{{ tr('服务器正在维护，请稍后再试。') }}">
+    </label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      {% if status.maintenance.enabled %}
+      <button type="submit" name="enabled" value="0">{{ tr('关闭维护模式（恢复服务）') }}</button>
+      {% else %}
+      <button type="submit" name="enabled" value="1" data-confirm="{{ tr('开启后所有游戏客户端请求将被拦截，确认开启维护模式？') }}">{{ tr('开启维护模式') }}</button>
+      {% endif %}
+    </div>
+  </form>
+</div>
 <div class="panels">
 {% call ui.panel(tr('立即执行在线热备份'), 'status/backup', tr('立即备份'), '') %}
     <p class="hint">{{ tr('使用 sqlite3.backup() 在线热备份并做完整性校验，压缩保存至服务器 backup 目录。') }}</p>

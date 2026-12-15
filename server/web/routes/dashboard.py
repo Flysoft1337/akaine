@@ -252,6 +252,69 @@ def register(bp) -> None:
         flash('已强制踢出全服所有在线会话。')
         return redirect(url_for('index.system_status'))
 
+    @bp.route('/status/maintenance', methods=['POST'])
+    @login_required
+    def toggle_maintenance_route():
+        from core import maintenance
+
+        enabled = request.form.get('enabled') == '1'
+        message = request.form.get('message', '').strip()
+        with open_db() as c:
+            state = maintenance.set_state(c, enabled=enabled, message=message)
+        flash('已开启服务器维护模式（客户端游戏请求已拦截）。' if state['enabled'] else '已关闭服务器维护模式（恢复正常服务）。')
+        return redirect(url_for('index.system_status'))
+
+    @bp.route('/sessions', methods=['GET'])
+    @login_required
+    def active_sessions():
+        q = request.args.get('q', '').strip()
+        with open_db() as c:
+            data = admin_ops.list_active_sessions(c, q=q)
+        return render_template('web/sessions.html', data=data, q=q)
+
+    @bp.route('/sessions/kick-game', methods=['POST'])
+    @login_required
+    def kick_game_session_route():
+        token_id = request.form.get('token_id', '').strip()
+        try:
+            uid = int(request.form.get('user_id', ''))
+        except (TypeError, ValueError):
+            flash('无效的玩家编号。')
+            return redirect(url_for('index.active_sessions'))
+        with open_db() as c:
+            ok = admin_ops.kick_single_game_session(c, uid, token_id)
+        flash('已踢出该游戏登录会话。' if ok else '未找到对应的游戏登录会话。')
+        return redirect(url_for('index.active_sessions'))
+
+    @bp.route('/broadcast-present', methods=['GET', 'POST'])
+    @login_required
+    def broadcast_present():
+        if request.method == 'GET':
+            return render_template('web/broadcast_present.html')
+        description = request.form.get('description', '').strip()
+        item_type = request.form.get('item_type', '').strip()
+        item_id = request.form.get('item_id', '').strip()
+        if item_type in ('fragment', 'memory') and not item_id:
+            item_id = item_type
+        include_banned = request.form.get('include_banned') == '1'
+        try:
+            amount = int(request.form.get('amount', '1'))
+            expire_days = int(request.form.get('expire_days', '30'))
+            with open_db() as c:
+                pid, cnt = admin_ops.broadcast_present(
+                    c,
+                    description=description,
+                    item_type=item_type,
+                    item_id=item_id,
+                    amount=amount,
+                    expire_days=expire_days,
+                    include_banned=include_banned,
+                )
+            flash(f'已向 {cnt} 名玩家发送全服邮箱礼物（{pid}）。')
+        except (TypeError, ValueError) as exc:
+            flash(str(exc))
+        return redirect(url_for('index.broadcast_present'))
+
     @bp.route('/linkplay', methods=['GET'])
     @login_required
     def linkplay_monitor():

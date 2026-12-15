@@ -37,6 +37,7 @@ from server.multiplayer import render_room_share_page
 import web.index
 import web.login
 # import webapi
+from core import maintenance
 from core.bundle import BundleDownload
 from core.constant import Constant
 from core.download import UserDownload
@@ -48,6 +49,38 @@ from server.func import error_return
 
 app = Flask(__name__)
 install_fast_json(app)
+
+_MAINTENANCE_BLOCKED_PREFIXES = (
+    '/auth/',
+    '/compose/',
+    '/user/',
+    '/score/',
+    '/world/',
+    '/purchase/',
+    '/serve/',
+    '/multiplayer/',
+    '/present/',
+    '/friend/',
+    '/course/',
+    '/mission/',
+    '/insight/',
+    '/unlock/',
+    '/finale/',
+    '/game/content_bundle',
+    '/account',
+)
+
+
+@app.before_request
+def _check_maintenance_mode():
+    if not maintenance.is_enabled():
+        return None
+    path = request.path or ''
+    if path.startswith(_MAINTENANCE_BLOCKED_PREFIXES):
+        state = maintenance.get_state()
+        msg = state.get('message') or 'Server under maintenance.'
+        return error_return(ArcError(msg, error_code=2, status=503))
+    return None
 
 if Config.USE_PROXY_FIX:
     # 代理修复

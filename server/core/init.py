@@ -370,6 +370,9 @@ class FileChecker:
             self._ensure_user_profile_columns(db_path)
             if init_class is DatabaseInit:
                 self._ensure_performance_indexes(db_path)
+                from . import maintenance
+                with Connect(db_path, logger=self.logger) as c:
+                    maintenance.load_from_db(c)
 
         return True
 

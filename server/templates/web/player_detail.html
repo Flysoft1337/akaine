@@ -68,6 +68,33 @@
   </div>
 </div>
 
+<div class="record" style="margin-top:12px">
+  <h3>{{ tr('账号安全快捷操作（改密 / 封禁）') }}</h3>
+  <div class="panels" style="margin-top:10px">
+    <form method="post" action="{{ url_for('index.player_reset_password', user_id=player.user_id) }}" class="panel">
+      <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+      <div class="pair">
+        <label>{{ tr('新密码（8~32位）') }}<input name="pwd" type="password" autocomplete="new-password"></label>
+        <label>{{ tr('确认新密码') }}<input name="pwd2" type="password" autocomplete="new-password"></label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="submit">{{ tr('修改密码') }}</button>
+        <button type="submit" name="gen_random" value="1">{{ tr('一键生成随机密码') }}</button>
+      </div>
+    </form>
+    <form method="post" action="{{ url_for('index.player_temp_ban', user_id=player.user_id) }}" class="panel">
+      <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+      <label>{{ tr('临时封禁时长（小时）') }}
+        <input name="duration_hours" type="number" step="0.5" min="0.1" max="8760" value="24" required>
+      </label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="submit">{{ tr('临时封禁') }}</button>
+        <a href="{{ url_for('index.ban_user') }}">{{ tr('封禁中心') }} ↗</a>
+      </div>
+    </form>
+  </div>
+</div>
+
 <details id="profile" class="detail-section" open>
   <summary>{{ tr('核心资料与数值') }}</summary>
   <form method="post" action="{{ url_for('index.player_edit_profile', user_id=player.user_id) }}" class="panel">

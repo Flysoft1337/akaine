@@ -5,6 +5,13 @@
 <a class="primary" href="{{ url_for('index.create_player') }}">{{ tr('＋ 创建玩家账号') }}</a>
 {% endblock %}
 {% block content %}
+{% if overview.maintenance and overview.maintenance.enabled %}
+<div class="flash flash-error" style="margin-bottom:14px">
+  <strong>{{ tr('当前处于服务器维护模式') }}</strong>
+  {% if overview.maintenance.message %}：{{ overview.maintenance.message }}{% endif %}
+  · <a href="{{ url_for('index.system_status') }}">{{ tr('前往关闭') }}</a>
+</div>
+{% endif %}
 <div class="kpi-grid">
   <div class="kpi-card">
     <div class="kpi-label">{{ tr('玩家总数') }}</div>
@@ -35,10 +42,12 @@
 
 <div class="quick-pills">
   <a href="{{ url_for('index.all_player') }}">{{ tr('玩家列表') }}</a>
+  <a href="{{ url_for('index.ban_user') }}">{{ tr('封禁中心') }}</a>
+  <a href="{{ url_for('index.active_sessions') }}">{{ tr('活跃会话') }}</a>
+  <a href="{{ url_for('index.broadcast_present') }}">{{ tr('全服发礼物') }}</a>
   <a href="{{ url_for('index.leaderboard') }}">{{ tr('全服排行榜') }}</a>
   <a href="{{ url_for('index.play_log') }}">{{ tr('游玩记录') }}</a>
-  <a href="{{ url_for('index.deliver_present') }}">{{ tr('发放奖励') }}</a>
-  <a href="{{ url_for('index.system_status') }}">{{ tr('系统状态与备份') }}</a>
+  <a href="{{ url_for('index.system_status') }}">{{ tr('系统状态与维护') }}</a>
   <a href="{{ url_for('index.portal_ops') }}">{{ tr('玩家门户运维') }}</a>
   <a href="{{ url_for('index.audit_log') }}">{{ tr('操作审计日志') }}</a>
 </div>

@@ -343,11 +343,13 @@ def register(bp) -> None:
     @login_required
     def ban_user():
         if request.method == 'GET':
-            return render_template('web/banuser.html')
+            with open_db() as c:
+                banned_users = admin_ops.list_banned_users(c)
+            return render_template('web/banuser.html', banned_users=banned_users)
 
         error = None
-        name = request.form['name']
-        user_code = request.form['user_code']
+        name = request.form.get('name', '').strip()
+        user_code = request.form.get('user_code', '').strip()
 
         with open_db() as c:
             if name or user_code:
@@ -364,14 +366,46 @@ def register(bp) -> None:
             flash(error)
         return redirect(url_for('index.ban_user'))
 
+    @bp.route('/banuser/tempban', methods=['POST'])
+    @login_required
+    def tempban_user_route():
+        name = request.form.get('name', '').strip()
+        user_code = request.form.get('user_code', '').strip()
+        raw_hours = request.form.get('duration_hours', '24').strip()
+        try:
+            hours = float(raw_hours)
+        except ValueError:
+            flash('封禁时长格式无效。')
+            return redirect(url_for('index.ban_user'))
+        if not name and not user_code:
+            flash('请填写查询条件。')
+            return redirect(url_for('index.ban_user'))
+        with open_db() as c:
+            uid = find_user_id(c, name, user_code)
+            if not uid:
+                flash('玩家不存在')
+                return redirect(url_for('index.ban_user'))
+            try:
+                until_str = admin_ops.temp_ban_user(c, uid, hours)
+                flash(f'已临时封禁玩家（到期时间：{until_str}）。')
+            except ValueError as exc:
+                flash(str(exc))
+        return redirect(url_for('index.ban_user'))
+
     @bp.route('/banuser/unban', methods=['POST'])
     @login_required
     def unban_user_route():
+        raw_uid = request.form.get('user_id', '').strip()
         name = request.form.get('name', '').strip()
         user_code = request.form.get('user_code', '').strip()
+        gen_random = request.form.get('gen_random') == '1'
         pwd = request.form.get('pwd', '')
         pwd2 = request.form.get('pwd2', '')
-        if not name and not user_code:
+        if gen_random:
+            import secrets as _sec
+            pwd = _sec.token_urlsafe(9)[:12]
+            pwd2 = pwd
+        if not raw_uid and not name and not user_code:
             flash('请填写查询条件。')
             return redirect(url_for('index.ban_user'))
         if pwd or pwd2:
@@ -382,12 +416,19 @@ def register(bp) -> None:
                 flash('密码限 8 至 32 位，首尾不能有空格。')
                 return redirect(url_for('index.ban_user'))
         with open_db() as c:
-            uid = find_user_id(c, name, user_code)
+            if raw_uid.isdigit():
+                uid = int(raw_uid)
+                if not c.execute('SELECT 1 FROM user WHERE user_id = ?', (uid,)).fetchone():
+                    uid = None
+            else:
+                uid = find_user_id(c, name, user_code)
             if not uid:
                 flash('玩家不存在')
                 return redirect(url_for('index.ban_user'))
             try:
                 msg = admin_ops.unban_user(c, uid, pwd or None)
+                if gen_random:
+                    msg = f'{msg} 随机新密码：{pwd}'
                 flash(msg)
             except ValueError as exc:
                 flash(str(exc))
@@ -682,8 +723,14 @@ def register(bp) -> None:
     @bp.route('/player/<int:user_id>/password', methods=['POST'])
     @login_required
     def player_reset_password(user_id: int):
-        pwd = request.form.get('pwd', '')
-        pwd2 = request.form.get('pwd2', '')
+        gen_random = request.form.get('gen_random') == '1'
+        if gen_random:
+            import secrets as _sec
+            pwd = _sec.token_urlsafe(9)[:12]
+            pwd2 = pwd
+        else:
+            pwd = request.form.get('pwd', '')
+            pwd2 = request.form.get('pwd2', '')
         if pwd != pwd2:
             flash('两次输入的密码不一致')
             return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
@@ -692,8 +739,28 @@ def register(bp) -> None:
             return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
         with open_db() as c:
             web.system.change_userpwd(c, user_id, pwd)
-        flash('用户密码修改成功')
+        if gen_random:
+            flash(f'已生成并重置为随机密码：{pwd}（所有旧会话已注销）。')
+        else:
+            flash('用户密码修改成功')
         return redirect(url_for('index.player_detail', user_id=user_id, _anchor='security'))
+
+    @bp.route('/player/<int:user_id>/tempban', methods=['POST'])
+    @login_required
+    def player_temp_ban(user_id: int):
+        raw_hours = request.form.get('duration_hours', '24').strip()
+        try:
+            hours = float(raw_hours)
+        except ValueError:
+            flash('封禁时长格式无效。')
+            return redirect(url_for('index.player_detail', user_id=user_id))
+        with open_db() as c:
+            try:
+                until_str = admin_ops.temp_ban_user(c, user_id, hours)
+                flash(f'已临时封禁该玩家（到期时间：{until_str}）。')
+            except ValueError as exc:
+                flash(str(exc))
+        return redirect(url_for('index.player_detail', user_id=user_id))
 
     @bp.route('/player/<int:user_id>/ban', methods=['POST'])
     @login_required

@@ -39,10 +39,14 @@ async function onLogout() {
         </form>
 
         <nav class="nav-links">
-          <router-link class="nav-link" to="/">公开广场</router-link>
+          <router-link class="nav-link" to="/">广场</router-link>
+          <router-link class="nav-link" to="/leaderboard">排行榜</router-link>
+          <router-link class="nav-link" to="/charts">曲库</router-link>
+          <router-link class="nav-link" to="/compare">对比</router-link>
+          <router-link class="nav-link" to="/linkplay">联机</router-link>
           <template v-if="authState.user">
-            <router-link class="nav-link" to="/me">我的主页</router-link>
-            <router-link class="nav-link" to="/settings">安全设置</router-link>
+            <router-link class="nav-link" to="/me">我的</router-link>
+            <router-link class="nav-link" to="/settings">设置</router-link>
             <button class="btn btn-sm" type="button" @click="onLogout">退出 ({{ authState.user.name }})</button>
           </template>
           <template v-else>

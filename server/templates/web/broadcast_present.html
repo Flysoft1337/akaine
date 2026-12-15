@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}{{ tr('全服发礼物') }}{% endblock %}
+{% block header %}<h1>{{ tr('全服一键发邮箱礼物') }}</h1>{% endblock %}
+{% block content %}
+<div class="panels">
+  <form method="post" action="{{ url_for('index.broadcast_present') }}" class="panel" data-confirm="{{ tr('确认向全服玩家发送此邮箱礼物？') }}">
+    <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+    <h2>{{ tr('发送全服邮件礼物') }}</h2>
+    <label>{{ tr('邮件描述（玩家游戏内邮箱可见）') }}
+      <input name="description" required maxlength="120" placeholder="{{ tr('例如：服务器维护补偿') }}">
+    </label>
+    <div class="pair">
+      <label>{{ tr('道具类型') }}
+        <select name="item_type">
+          <option value="fragment">{{ tr('残片 (fragment)') }}</option>
+          <option value="memory">{{ tr('源点 / Memories (memory)') }}</option>
+          <option value="core">{{ tr('核心 (core)') }}</option>
+          <option value="pack">{{ tr('曲包 (pack)') }}</option>
+          <option value="single">{{ tr('单曲 (single)') }}</option>
+          <option value="world_song">{{ tr('世界模式曲目 (world_song)') }}</option>
+          <option value="character">{{ tr('搭档 (character)') }}</option>
+        </select>
+      </label>
+      <label>{{ tr('道具 ID（残片/源点可留空）') }}
+        <input name="item_id" placeholder="fragment / memory / core_generic / ...">
+      </label>
+    </div>
+    <div class="pair">
+      <label>{{ tr('发放数量') }}
+        <input name="amount" type="number" min="1" max="1000000" value="500" required>
+      </label>
+      <label>{{ tr('有效天数') }}
+        <input name="expire_days" type="number" min="1" max="3650" value="30" required>
+      </label>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:8px">
+      <input type="checkbox" name="include_banned" value="1" style="width:auto">
+      <span>{{ tr('同时包含已永久封禁账号') }}</span>
+    </label>
+    <button type="submit" style="margin-top:12px">{{ tr('发送全服礼物') }}</button>
+  </form>
+</div>
+{% endblock %}

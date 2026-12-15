@@ -1,12 +1,76 @@
 {% extends 'base.html' %}
 {% import 'web/_ui.html' as ui with context %}
-{% block title %}{{ tr('封禁与成绩管理') }}{% endblock %}
-{% block header %}<h1>{{ tr('封禁与成绩管理') }}</h1>{% endblock %}
+{% block title %}{{ tr('封禁中心') }}{% endblock %}
+{% block header %}<h1>{{ tr('封禁中心与账号处理') }}</h1>{% endblock %}
 {% block content %}
+<div class="record" style="margin-bottom:16px">
+  <h2>{{ tr('当前封禁名单') }} ({{ banned_users|length }})</h2>
+  {% if banned_users %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>{{ tr('玩家名') }}</th>
+          <th>{{ tr('好友码') }}</th>
+          <th>PTT</th>
+          <th>{{ tr('封禁类型') }}</th>
+          <th>{{ tr('到期 / 剩余') }}</th>
+          <th>{{ tr('操作') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in banned_users %}
+        <tr>
+          <td class="num">#{{ b.user_id }}</td>
+          <td><a href="{{ url_for('index.player_detail', user_id=b.user_id) }}"><strong>{{ b.name }}</strong></a></td>
+          <td><code>{{ b.user_code }}</code></td>
+          <td class="num">{{ '%.2f'|format((b.rating_ptt or 0)/100) }}</td>
+          <td>
+            {% if b.permanent %}<span class="badge">{{ tr('永久封禁') }}</span>
+            {% else %}<span class="badge">{{ tr('临时封禁') }}</span>{% endif %}
+          </td>
+          <td>{{ b.expire_str }}{% if b.temp_active %} ({{ b.remaining_str }}){% endif %}</td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              {% if b.permanent %}
+              <form class="inline-form" method="post" action="{{ url_for('index.unban_user_route') }}">
+                <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+                <input type="hidden" name="user_id" value="{{ b.user_id }}">
+                <input type="hidden" name="gen_random" value="1">
+                <button type="submit">{{ tr('解封并生成随机密码') }}</button>
+              </form>
+              {% else %}
+              <form class="inline-form" method="post" action="{{ url_for('index.unban_user_route') }}">
+                <input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+                <input type="hidden" name="user_id" value="{{ b.user_id }}">
+                <button type="submit">{{ tr('立即解封') }}</button>
+              </form>
+              {% endif %}
+              <a href="{{ url_for('index.player_detail', user_id=b.user_id) }}">{{ tr('详情') }}</a>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="hint">{{ tr('当前没有被封禁的玩家。') }}</p>
+  {% endif %}
+</div>
+
 <div class="panels">
-{% call ui.panel(tr('封禁玩家'), 'banuser', tr('封禁玩家'), tr('确认封禁该玩家？')) %}
+{% call ui.panel(tr('临时封禁玩家（指定时长）'), 'banuser/tempban', tr('执行临时封禁'), tr('确认临时封禁该玩家？')) %}
     {{ ui.player_fields() }}
-    <p class="hint">{{ tr('重置密码可解除封禁。') }}</p>
+    <label>{{ tr('封禁时长（小时）') }}
+      <input name="duration_hours" type="number" step="0.5" min="0.1" max="8760" value="24" required>
+    </label>
+    <p class="hint">{{ tr('常用：1 小时、24 小时（1 天）、168 小时（7 天）。同时会踢出所有活跃会话。') }}</p>
+{% endcall %}
+{% call ui.panel(tr('永久封禁玩家'), 'banuser', tr('永久封禁'), tr('确认永久封禁该玩家？')) %}
+    {{ ui.player_fields() }}
+    <p class="hint">{{ tr('清空密码并踢出所有活跃会话。重置密码可解除封禁。') }}</p>
 {% endcall %}
 {% call ui.panel(tr('解除封禁'), 'banuser/unban', tr('解除封禁'), '') %}
     {{ ui.player_fields() }}

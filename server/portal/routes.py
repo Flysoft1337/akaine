@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import datetime
+import hashlib
 import os
 import re
 import sqlite3
 import sys
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -13,9 +16,12 @@ from core.account_provisioning import ValidationError as ProvisionValidationErro
 from core.account_provisioning import validate_password
 from core.config_manager import Config
 from core.constant import Constant
+from core.error import NoData, RedeemUnavailable
 from core.limiter import ArcLimiter
 from core.password_hash import hash_password, verify_password
-from web.admin_ops import kick_user_sessions, parse_ban_status
+from core.redeem import UserRedeem
+from core.user import UserAuth, UserOnline
+from web.admin_ops import kick_single_game_session, kick_user_sessions, parse_ban_status, send_fragment_present
 
 from .auth import (
     PORTAL_COOKIE_NAME,
@@ -180,6 +186,10 @@ def create_blueprint(
         raw = game_db_path if game_db_path is not None else getattr(Constant, "SQLITE_DATABASE_PATH", None)
         return _resolve_db_path(raw, root, "database/arcaea_database.db")
 
+    def _get_log_db() -> Path:
+        raw = log_db_path if log_db_path is not None else getattr(Constant, "SQLITE_LOG_DATABASE_PATH", None)
+        return _resolve_db_path(raw, root, "database/arcaea_log.db")
+
     def _get_cache() -> RenderDiskCache:
         configured = cache_dir if cache_dir is not None else getattr(Config, "PORTAL_RENDER_CACHE_DIR", "")
         target = Path(configured) if configured else (root / ".cache" / "portal-render")
@@ -188,6 +198,7 @@ def create_blueprint(
     login_ip_limiter = ArcLimiter(getattr(Config, "PORTAL_LOGIN_RATE_LIMIT", "15/5 minutes"), "portal_login_ip")
     login_user_limiter = ArcLimiter(getattr(Config, "PORTAL_LOGIN_RATE_LIMIT", "15/5 minutes"), "portal_login_user")
     render_limiter = ArcLimiter("20/1 minute", "portal_render")
+    redeem_limiter = ArcLimiter("10/5 minutes", "portal_redeem")
 
     bp = Blueprint("portal", __name__, url_prefix="/portal/api")
 
@@ -219,7 +230,7 @@ def create_blueprint(
         for extra in (
             "song_id", "difficulty", "score", "shiny_perfect_count",
             "perfect_count", "near_count", "miss_count", "clear_type",
-            "rating", "time_played",
+            "rating", "time_played", "favorite_character",
         ):
             select_fields.append(extra if extra in cols else f"NULL AS {extra}")
         row = conn.execute(
@@ -274,7 +285,7 @@ def create_blueprint(
         for extra in (
             "song_id", "difficulty", "score", "shiny_perfect_count",
             "perfect_count", "near_count", "miss_count", "clear_type",
-            "rating", "time_played",
+            "rating", "time_played", "favorite_character",
         ):
             select_fields.append(extra if extra in cols else f"NULL AS {extra}")
 
@@ -1348,5 +1359,774 @@ def create_blueprint(
         resp = send_from_directory(path.parent, path.name, conditional=True)
         resp.headers["Cache-Control"] = "public, max-age=604800"
         return resp
+
+    @bp.get("/leaderboard")
+    def global_leaderboard():
+        try:
+            limit = max(1, min(100, int(request.args.get("limit", "50"))))
+            offset = max(0, int(request.args.get("offset", "0")))
+        except ValueError:
+            return jsonify({"error": "invalid_pagination", "message": "分页参数无效"}), 400
+
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
+        try:
+            cols = _user_columns(conn)
+            tables = _existing_tables(conn)
+            pub_cond = "COALESCE(u.is_profile_public, 0) = 1" if "is_profile_public" in cols else "1 = 1"
+            hidden_ids = {int(x) for x in getattr(Config, "HIDE_GLOBAL_RANK_USER_IDS", ()) or ()}
+            if "user_kvdata" in tables:
+                kv_rows = conn.execute(
+                    "SELECT user_id FROM user_kvdata WHERE class = 'setting' AND key = 'hide_global_rank' AND value = '1'"
+                ).fetchall()
+                hidden_ids.update(int(r[0]) for r in kv_rows)
+
+            where_parts = [
+                "COALESCE(u.password, '') != ''",
+                pub_cond,
+                "COALESCE(u.is_hide_rating, 0) = 0",
+                "COALESCE(u.rating_ptt, 0) > 0",
+            ]
+            params: list[Any] = []
+            if hidden_ids:
+                ph = ",".join(["?"] * len(hidden_ids))
+                where_parts.append(f"u.user_id NOT IN ({ph})")
+                params.extend(sorted(hidden_ids))
+
+            where_sql = " AND ".join(where_parts)
+            total = int(conn.execute(f"SELECT COUNT(*) FROM user u WHERE {where_sql}", tuple(params)).fetchone()[0])
+
+            score_join = ""
+            score_sel = "0 AS total_scores, 0 AS pm_count"
+            if "best_score" in tables:
+                score_sel = "COALESCE(sc.total_scores, 0) AS total_scores, COALESCE(sc.pm_count, 0) AS pm_count"
+                score_join = (
+                    "LEFT JOIN (SELECT user_id, COUNT(*) AS total_scores, "
+                    "SUM(CASE WHEN COALESCE(best_clear_type, clear_type) = 3 THEN 1 ELSE 0 END) AS pm_count "
+                    "FROM best_score GROUP BY user_id) sc ON sc.user_id = u.user_id"
+                )
+
+            rows = conn.execute(
+                f"SELECT u.user_id, u.name, u.user_code, u.rating_ptt, u.character_id, "
+                f"COALESCE(u.is_char_uncapped, 0) AS is_char_uncapped, "
+                f"COALESCE(u.is_char_uncapped_override, 0) AS is_char_uncapped_override, "
+                f"{score_sel} "
+                f"FROM user u {score_join} "
+                f"WHERE {where_sql} "
+                f"ORDER BY u.rating_ptt DESC, u.user_id ASC LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
+
+            items = []
+            for idx, r in enumerate(rows):
+                raw_ptt = int(r["rating_ptt"] or 0)
+                items.append({
+                    "rank": offset + idx + 1,
+                    "user_id": int(r["user_id"]),
+                    "name": str(r["name"]),
+                    "user_code": str(r["user_code"]),
+                    "rating_ptt": round(raw_ptt / 100.0, 3),
+                    "ptt_display": _format_ptt(raw_ptt),
+                    "character_id": int(r["character_id"] or 0),
+                    "is_char_uncapped": bool(r["is_char_uncapped"]) and not bool(r["is_char_uncapped_override"]),
+                    "total_scores": int(r["total_scores"] or 0),
+                    "pm_count": int(r["pm_count"] or 0),
+                })
+            return jsonify({"items": items, "total": total, "limit": limit, "offset": offset})
+        finally:
+            if not _ro_pooled:
+                conn.close()
+
+    @bp.get("/charts")
+    def list_charts():
+        q = (request.args.get("q") or "").strip().lower()
+        diff_arg = (request.args.get("difficulty") or "all").strip().lower()
+        raw_min = (request.args.get("min_cc") or "").strip()
+        raw_max = (request.args.get("max_cc") or "").strip()
+        try:
+            page = max(1, int(request.args.get("page", "1")))
+            per_page = max(1, min(60, int(request.args.get("per_page", "30"))))
+            min_cc = float(raw_min) if raw_min != "" else None
+            max_cc = float(raw_max) if raw_max != "" else None
+        except ValueError:
+            return jsonify({"error": "invalid_query", "message": "查询参数无效"}), 400
+
+        diff_filter: Optional[int] = None
+        if diff_arg in {"0", "1", "2", "3", "4"}:
+            diff_filter = int(diff_arg)
+
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
+        try:
+            tables = _existing_tables(conn)
+            if "chart" not in tables:
+                return jsonify({"items": [], "total": 0, "page": page, "per_page": per_page})
+
+            play_stats: dict[str, tuple[int, int]] = {}
+            if "best_score" in tables:
+                for sr in conn.execute(
+                    "SELECT song_id, COUNT(*) AS cnt, "
+                    "SUM(CASE WHEN COALESCE(best_clear_type, clear_type) = 3 THEN 1 ELSE 0 END) AS pm_cnt "
+                    "FROM best_score GROUP BY song_id"
+                ).fetchall():
+                    play_stats[str(sr["song_id"])] = (int(sr["cnt"] or 0), int(sr["pm_cnt"] or 0))
+
+            all_rows = conn.execute(
+                "SELECT song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr FROM chart ORDER BY song_id ASC"
+            ).fetchall()
+
+            matched = []
+            for r in all_rows:
+                sid = str(r["song_id"])
+                title = str(r["name"] or sid)
+                if q and q not in sid.lower() and q not in title.lower():
+                    continue
+                ccs = [
+                    round(int(r[col]) / 10.0, 1) if r[col] is not None and int(r[col]) > 0 else None
+                    for col in _CC_COLS
+                ]
+                if diff_filter is not None and ccs[diff_filter] is None:
+                    continue
+                if min_cc is not None or max_cc is not None:
+                    check_vals = [ccs[diff_filter]] if diff_filter is not None else [c for c in ccs if c is not None]
+                    if not any(
+                        v is not None
+                        and (min_cc is None or v >= min_cc - 1e-6)
+                        and (max_cc is None or v <= max_cc + 1e-6)
+                        for v in check_vals
+                    ):
+                        continue
+                pcnt, pmcnt = play_stats.get(sid, (0, 0))
+                matched.append({
+                    "song_id": sid,
+                    "title": title,
+                    "ratings": {
+                        "pst": ccs[0],
+                        "prs": ccs[1],
+                        "ftr": ccs[2],
+                        "byn": ccs[3],
+                        "etr": ccs[4],
+                    },
+                    "play_count": pcnt,
+                    "pm_count": pmcnt,
+                })
+
+            total = len(matched)
+            start = (page - 1) * per_page
+            return jsonify({
+                "items": matched[start:start + per_page],
+                "total": total,
+                "page": page,
+                "per_page": per_page,
+            })
+        finally:
+            if not _ro_pooled:
+                conn.close()
+
+    @bp.get("/charts/<song_id>/<int:difficulty>/leaderboard")
+    def chart_leaderboard(song_id: str, difficulty: int):
+        if not SONG_ID_RE.fullmatch(song_id):
+            return jsonify({"error": "invalid_song_id", "message": "无效的曲目 ID"}), 400
+        if difficulty not in {0, 1, 2, 3, 4}:
+            return jsonify({"error": "invalid_difficulty", "message": "无效的难度参数"}), 400
+
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
+        try:
+            tables = _existing_tables(conn)
+            if "chart" not in tables:
+                return jsonify({"error": "not_found", "message": "曲库数据不存在"}), 404
+            crow = conn.execute(
+                f"SELECT song_id, name, {_CC_COLS[difficulty]} AS raw_cc FROM chart WHERE song_id = ?",
+                (song_id,),
+            ).fetchone()
+            if crow is None:
+                return jsonify({"error": "chart_not_found", "message": "未找到该曲目"}), 404
+
+            raw_cc = int(crow["raw_cc"] or -1)
+            const = round(raw_cc / 10.0, 1) if raw_cc > 0 else None
+            items = []
+            if "best_score" in tables:
+                cols = _user_columns(conn)
+                pub_cond = "COALESCE(u.is_profile_public, 0) = 1" if "is_profile_public" in cols else "1 = 1"
+                rows = conn.execute(
+                    f"""
+                    SELECT bs.score, COALESCE(bs.best_clear_type, bs.clear_type) AS clear_type,
+                           bs.rating, bs.time_played, bs.perfect_count, bs.shiny_perfect_count,
+                           bs.near_count, bs.miss_count,
+                           u.name, u.user_code, u.character_id,
+                           COALESCE(u.is_char_uncapped, 0) AS is_char_uncapped,
+                           COALESCE(u.is_char_uncapped_override, 0) AS is_char_uncapped_override
+                    FROM best_score bs
+                    JOIN user u ON u.user_id = bs.user_id
+                    WHERE bs.song_id = ? AND bs.difficulty = ?
+                      AND COALESCE(u.password, '') != '' AND {pub_cond}
+                    ORDER BY bs.score DESC, bs.time_played ASC
+                    LIMIT 50
+                    """,
+                    (song_id, difficulty),
+                ).fetchall()
+                for idx, r in enumerate(rows):
+                    sc = int(r["score"] or 0)
+                    ct = int(r["clear_type"] or 0)
+                    items.append({
+                        "rank": idx + 1,
+                        "name": str(r["name"]),
+                        "user_code": str(r["user_code"]),
+                        "score": sc,
+                        "grade": _score_grade(sc),
+                        "clear_type": ct,
+                        "clear_short": _clear_short(ct),
+                        "rating": round(float(r["rating"] or 0.0), 4),
+                        "pure": int(r["perfect_count"] or 0),
+                        "shiny": int(r["shiny_perfect_count"] or 0),
+                        "near": int(r["near_count"] or 0),
+                        "miss": int(r["miss_count"] or 0),
+                        "time_played": _normalize_ts(r["time_played"]),
+                        "character_id": int(r["character_id"] or 0),
+                        "is_char_uncapped": bool(r["is_char_uncapped"]) and not bool(r["is_char_uncapped_override"]),
+                    })
+
+            return jsonify({
+                "chart": {
+                    "song_id": str(crow["song_id"]),
+                    "title": str(crow["name"] or crow["song_id"]),
+                    "difficulty": difficulty,
+                    "difficulty_name": _DIFF_SHORT.get(difficulty, "FTR"),
+                    "constant": const,
+                },
+                "items": items,
+            })
+        finally:
+            if not _ro_pooled:
+                conn.close()
+
+    @bp.get("/players/<target>/stats")
+    def player_stats(target: str):
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
+        try:
+            sess, _ = _current_viewer(conn)
+            viewer_uid = sess.user_id if sess else None
+            player, is_self, err = _resolve_target(conn, target, viewer_uid)
+            if err is not None:
+                return err
+
+            uid = int(player["user_id"])
+            hide_rating = bool(int(player.get("is_hide_rating") or 0))
+            show_ptt = is_self or not hide_rating
+            tables = _existing_tables(conn)
+
+            grade_dist = {k: 0 for k in ("PM", "FR", "EX+", "EX", "AA", "A", "B", "C", "D")}
+            bucket_defs = [
+                ("<=7", 0.0, 7.9),
+                ("8", 8.0, 8.9),
+                ("9", 9.0, 9.6),
+                ("9+", 9.7, 9.9),
+                ("10", 10.0, 10.6),
+                ("10+", 10.7, 10.9),
+                ("11+", 11.0, 99.0),
+            ]
+            buckets = {
+                label: {"label": label, "played": 0, "ex_plus": 0, "fr": 0, "pm": 0, "total_charts": 0}
+                for label, _, _ in bucket_defs
+            }
+
+            if "chart" in tables:
+                for cr in conn.execute(
+                    "SELECT rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr FROM chart"
+                ).fetchall():
+                    for col in _CC_COLS:
+                        val = cr[col]
+                        if val is not None and int(val) > 0:
+                            cc = int(val) / 10.0
+                            for label, lo, hi in bucket_defs:
+                                if lo <= cc <= hi:
+                                    buckets[label]["total_charts"] += 1
+                                    break
+
+            if "best_score" in tables:
+                chart_join = "LEFT JOIN chart c ON c.song_id = bs.song_id" if "chart" in tables else ""
+                chart_cols = (
+                    "c.rating_pst, c.rating_prs, c.rating_ftr, c.rating_byn, c.rating_etr"
+                    if "chart" in tables
+                    else "NULL, NULL, NULL, NULL, NULL"
+                )
+                for sr in conn.execute(
+                    f"SELECT bs.difficulty, bs.score, COALESCE(bs.best_clear_type, bs.clear_type) AS ct, {chart_cols} "
+                    f"FROM best_score bs {chart_join} WHERE bs.user_id = ?",
+                    (uid,),
+                ).fetchall():
+                    sc = int(sr[1] or 0)
+                    ct = int(sr[2] or 0)
+                    if ct == 3:
+                        grade_dist["PM"] += 1
+                    elif ct == 2:
+                        grade_dist["FR"] += 1
+                    else:
+                        grade_dist[_score_grade(sc)] += 1
+
+                    diff = int(sr[0] or 0)
+                    raw_cc = sr[3 + diff] if 0 <= diff <= 4 else None
+                    if raw_cc is not None and int(raw_cc) > 0:
+                        cc = int(raw_cc) / 10.0
+                        for label, lo, hi in bucket_defs:
+                            if lo <= cc <= hi:
+                                b = buckets[label]
+                                b["played"] += 1
+                                if sc >= 9_900_000:
+                                    b["ex_plus"] += 1
+                                if ct in (2, 3):
+                                    b["fr"] += 1
+                                if ct == 3:
+                                    b["pm"] += 1
+                                break
+
+            ptt_history: list[dict[str, Any]] = []
+            recent_activity: list[dict[str, Any]] = []
+            log_path = _get_log_db()
+            if log_path.is_file():
+                try:
+                    lconn = sqlite3.connect(f"file:{log_path}?mode=ro", uri=True, timeout=3)
+                    lconn.row_factory = sqlite3.Row
+                    try:
+                        ltables = {
+                            str(r[0])
+                            for r in lconn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                        }
+                        if show_ptt and "user_rating" in ltables:
+                            r_rows = lconn.execute(
+                                "SELECT time, rating_ptt FROM user_rating WHERE user_id = ? ORDER BY time DESC LIMIT 60",
+                                (uid,),
+                            ).fetchall()
+                            for r in reversed(r_rows):
+                                ptt_history.append({
+                                    "time": _normalize_ts(r["time"]),
+                                    "ptt": round(float(r["rating_ptt"] or 0.0), 3),
+                                })
+                        if "user_score" in ltables:
+                            cutoff_ms = int((time.time() - 30 * 86400) * 1000)
+                            s_rows = lconn.execute(
+                                "SELECT time_played FROM user_score WHERE user_id = ? AND time_played >= ?",
+                                (uid, cutoff_ms),
+                            ).fetchall()
+                            day_counts: dict[str, int] = {}
+                            for sr in s_rows:
+                                sec = _normalize_ts(sr["time_played"])
+                                if sec > 0:
+                                    dkey = datetime.datetime.fromtimestamp(sec, tz=datetime.timezone.utc).strftime("%m-%d")
+                                    day_counts[dkey] = day_counts.get(dkey, 0) + 1
+                            recent_activity = [
+                                {"date": k, "count": day_counts[k]}
+                                for k in sorted(day_counts.keys())
+                            ]
+                    finally:
+                        lconn.close()
+                except sqlite3.Error:
+                    pass
+
+            return jsonify({
+                "grade_distribution": grade_dist,
+                "cc_buckets": [buckets[label] for label, _, _ in bucket_defs],
+                "ptt_history": ptt_history,
+                "recent_activity": recent_activity,
+                "is_hide_rating": not show_ptt,
+            })
+        finally:
+            if not _ro_pooled:
+                conn.close()
+
+    @bp.get("/compare")
+    def compare_players():
+        target_a = (request.args.get("a") or "").strip()
+        target_b = (request.args.get("b") or "").strip()
+        if not target_a or not target_b:
+            return jsonify({"error": "missing_targets", "message": "请输入两位玩家的用户名或好友码"}), 400
+
+        conn, _ro_pooled = open_game_ro_pooled(_get_game_db())
+        try:
+            sess, _ = _current_viewer(conn)
+            viewer_uid = sess.user_id if sess else None
+            pa, is_self_a, err_a = _resolve_target(conn, target_a, viewer_uid)
+            if err_a is not None:
+                return err_a
+            pb, is_self_b, err_b = _resolve_target(conn, target_b, viewer_uid)
+            if err_b is not None:
+                return err_b
+
+            uid_a = int(pa["user_id"])
+            uid_b = int(pb["user_id"])
+            sum_a = _build_summary(conn, pa, is_self=is_self_a)
+            sum_b = _build_summary(conn, pb, is_self=is_self_b)
+
+            tables = _existing_tables(conn)
+            shared_scores = []
+            a_wins = 0
+            b_wins = 0
+            ties = 0
+            if "best_score" in tables:
+                chart_join = "LEFT JOIN chart c ON c.song_id = a.song_id" if "chart" in tables else ""
+                title_col = "COALESCE(c.name, a.song_id) AS title" if "chart" in tables else "a.song_id AS title"
+                cc_cols = (
+                    ", c.rating_pst, c.rating_prs, c.rating_ftr, c.rating_byn, c.rating_etr"
+                    if "chart" in tables
+                    else ""
+                )
+                rows = conn.execute(
+                    f"""
+                    SELECT a.song_id, a.difficulty, {title_col},
+                           a.score AS a_score, COALESCE(a.best_clear_type, a.clear_type) AS a_ct,
+                           b.score AS b_score, COALESCE(b.best_clear_type, b.clear_type) AS b_ct
+                           {cc_cols}
+                    FROM best_score a
+                    JOIN best_score b ON a.song_id = b.song_id AND a.difficulty = b.difficulty
+                    {chart_join}
+                    WHERE a.user_id = ? AND b.user_id = ?
+                    ORDER BY ABS(a.score - b.score) DESC, a.song_id ASC
+                    LIMIT 200
+                    """,
+                    (uid_a, uid_b),
+                ).fetchall()
+                for r in rows:
+                    diff = int(r["difficulty"] or 0)
+                    sc_a = int(r["a_score"] or 0)
+                    sc_b = int(r["b_score"] or 0)
+                    ct_a = int(r["a_ct"] or 0)
+                    ct_b = int(r["b_ct"] or 0)
+                    if sc_a > sc_b:
+                        winner = "a"
+                        a_wins += 1
+                    elif sc_b > sc_a:
+                        winner = "b"
+                        b_wins += 1
+                    else:
+                        winner = "tie"
+                        ties += 1
+                    cc = None
+                    if "chart" in tables and 0 <= diff <= 4:
+                        raw_cc = r[_CC_COLS[diff]]
+                        if raw_cc is not None and int(raw_cc) > 0:
+                            cc = round(int(raw_cc) / 10.0, 1)
+                    shared_scores.append({
+                        "song_id": str(r["song_id"]),
+                        "title": str(r["title"]),
+                        "difficulty": diff,
+                        "difficulty_name": _DIFF_SHORT.get(diff, "FTR"),
+                        "constant": cc,
+                        "a_score": sc_a,
+                        "b_score": sc_b,
+                        "delta": sc_a - sc_b,
+                        "a_grade": _score_grade(sc_a),
+                        "b_grade": _score_grade(sc_b),
+                        "a_clear": _clear_short(ct_a),
+                        "b_clear": _clear_short(ct_b),
+                        "winner": winner,
+                    })
+
+            return jsonify({
+                "player_a": sum_a,
+                "player_b": sum_b,
+                "summary": {
+                    "shared_count": len(shared_scores),
+                    "a_wins": a_wins,
+                    "b_wins": b_wins,
+                    "ties": ties,
+                },
+                "shared_scores": shared_scores,
+            })
+        finally:
+            if not _ro_pooled:
+                conn.close()
+
+    @bp.get("/linkplay/rooms")
+    def linkplay_rooms():
+        host = str(getattr(Config, "LINKPLAY_HOST", "") or "").strip()
+        port = int(getattr(Config, "LINKPLAY_TCP_PORT", 0) or 0)
+        display_host = str(getattr(Config, "LINKPLAY_DISPLAY_HOST", "") or "").strip()
+        if not host or port <= 0:
+            return jsonify({"status": "disabled", "display_host": display_host, "rooms": []})
+        try:
+            from core.linkplay import RemoteMultiPlayer
+
+            data = RemoteMultiPlayer().get_rooms(offset=0, limit=30)
+            raw_rooms = data.get("rooms", []) if isinstance(data, dict) else []
+            rooms = []
+            for rm in raw_rooms:
+                if not isinstance(rm, dict):
+                    continue
+                players = [
+                    {
+                        "name": str(pl.get("name") or "Player"),
+                        "is_host": bool(pl.get("is_host")),
+                    }
+                    for pl in (rm.get("players") or [])
+                    if isinstance(pl, dict)
+                ]
+                rooms.append({
+                    "room_code": str(rm.get("room_code") or ""),
+                    "state": int(rm.get("state") or 0),
+                    "player_count": int(rm.get("player_count") or len(players)),
+                    "max_players": int(rm.get("max_players") or 4),
+                    "song_idx": rm.get("song_idx"),
+                    "players": players,
+                })
+            return jsonify({"status": "online", "display_host": display_host, "rooms": rooms})
+        except Exception:
+            return jsonify({"status": "offline", "display_host": display_host, "rooms": []})
+
+    @bp.post("/account/redeem")
+    def account_redeem_code():
+        ip = _client_ip()
+        db_path = _get_game_db()
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
+        try:
+            sess, _ = _current_viewer(conn)
+        finally:
+            if not _ro_pooled:
+                conn.close()
+        if sess is None:
+            return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+        if not verify_csrf(sess):
+            return jsonify({"error": "csrf_invalid", "message": "安全校验失败，请刷新页面重试"}), 403
+        if not redeem_limiter.hit(f"user:{sess.user_id}:{ip}"):
+            return jsonify({"error": "rate_limited", "message": "兑换过于频繁，请稍后再试"}), 429
+
+        body = request.get_json(silent=True) or {}
+        code = str(body.get("code") or "").strip()
+        if not code or len(code) > 64:
+            return jsonify({"error": "invalid_code", "message": "请输入有效的兑换码"}), 400
+
+        rw = open_game_rw(db_path)
+        rw.row_factory = None
+        try:
+            c = rw.cursor()
+            u = UserOnline(c, sess.user_id)
+            ur = UserRedeem(c, u)
+            try:
+                ur.claim_user_redeem(code)
+            except NoData:
+                rw.rollback()
+                return jsonify({"error": "redeem_not_found", "message": "兑换码不存在"}), 404
+            except RedeemUnavailable as exc:
+                rw.rollback()
+                msg = "您已领取过该兑换码" if getattr(exc, "error_code", 0) == 506 else "该兑换码已被使用或已失效"
+                return jsonify({"error": "redeem_unavailable", "message": msg}), 409
+
+            mailbox_frags = int(ur.fragment or 0)
+            if mailbox_frags > 0:
+                send_fragment_present(c, mailbox_frags, user_id=sess.user_id)
+            items_out = [
+                {"item_id": i.item_id, "type": i.item_type, "amount": int(i.amount or 1)}
+                for i in ur.items
+            ]
+            rw.commit()
+            return jsonify({
+                "ok": True,
+                "code": code,
+                "items": items_out,
+                "mailbox_fragments": mailbox_frags,
+            })
+        finally:
+            rw.close()
+
+    @bp.get("/account/presents")
+    def account_presents():
+        db_path = _get_game_db()
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
+        try:
+            sess, _ = _current_viewer(conn)
+            if sess is None:
+                return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+            tables = _existing_tables(conn)
+            if not {"user_present", "present"}.issubset(tables):
+                return jsonify({"items": []})
+            rows = conn.execute(
+                """
+                SELECT p.present_id, p.description, p.expire_ts
+                FROM user_present up
+                JOIN present p ON p.present_id = up.present_id
+                WHERE up.user_id = ?
+                ORDER BY p.expire_ts ASC
+                """,
+                (sess.user_id,),
+            ).fetchall()
+            pi_map: dict[str, list[dict[str, Any]]] = {}
+            if rows and "present_item" in tables:
+                pids = [str(r["present_id"]) for r in rows]
+                ph = ",".join(["?"] * len(pids))
+                for ir in conn.execute(
+                    f"SELECT present_id, item_id, type, amount FROM present_item WHERE present_id IN ({ph})",
+                    tuple(pids),
+                ).fetchall():
+                    pi_map.setdefault(str(ir["present_id"]), []).append({
+                        "item_id": str(ir["item_id"]),
+                        "type": str(ir["type"]),
+                        "amount": int(ir["amount"] or 1),
+                    })
+            now_ms = int(time.time() * 1000)
+            out = []
+            for r in rows:
+                pid = str(r["present_id"])
+                exp_ms = int(r["expire_ts"] or 0)
+                out.append({
+                    "present_id": pid,
+                    "description": str(r["description"] or ""),
+                    "expire_ts": _normalize_ts(exp_ms),
+                    "expired": exp_ms > 0 and exp_ms < now_ms,
+                    "items": pi_map.get(pid, []),
+                })
+            return jsonify({"items": out})
+        finally:
+            if not _ro_pooled:
+                conn.close()
+
+    @bp.get("/account/sessions")
+    def account_sessions():
+        db_path = _get_game_db()
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
+        try:
+            sess, _ = _current_viewer(conn)
+            if sess is None:
+                return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+            tables = _existing_tables(conn)
+            if "login" not in tables:
+                return jsonify({"items": []})
+            rows = conn.execute(
+                "SELECT access_token, login_ip, login_device, login_time FROM login WHERE user_id = ? ORDER BY login_time DESC",
+                (sess.user_id,),
+            ).fetchall()
+            items = [
+                {
+                    "token_id": hashlib.sha256(str(r["access_token"]).encode("utf-8")).hexdigest()[:16],
+                    "ip": str(r["login_ip"] or "—"),
+                    "device": str(r["login_device"] or "—"),
+                    "login_time": _normalize_ts(r["login_time"]),
+                }
+                for r in rows
+            ]
+            return jsonify({"items": items})
+        finally:
+            if not _ro_pooled:
+                conn.close()
+
+    @bp.post("/account/sessions/revoke")
+    def account_revoke_single_session():
+        db_path = _get_game_db()
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
+        try:
+            sess, _ = _current_viewer(conn)
+        finally:
+            if not _ro_pooled:
+                conn.close()
+        if sess is None:
+            return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+        if not verify_csrf(sess):
+            return jsonify({"error": "csrf_invalid", "message": "安全校验失败，请刷新页面重试"}), 403
+
+        body = request.get_json(silent=True) or {}
+        token_id = str(body.get("token_id") or "").strip()
+        if not token_id:
+            return jsonify({"error": "invalid_token_id", "message": "无效的设备标识"}), 400
+
+        rw = open_game_rw(db_path)
+        try:
+            ok = kick_single_game_session(rw.cursor(), sess.user_id, token_id)
+            rw.commit()
+            if not ok:
+                return jsonify({"error": "not_found", "message": "未找到对应的游戏设备会话"}), 404
+            return jsonify({"ok": True})
+        finally:
+            rw.close()
+
+    @bp.get("/account/characters")
+    def account_characters():
+        db_path = _get_game_db()
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
+        try:
+            sess, user_row = _current_viewer(conn)
+            if sess is None or user_row is None:
+                return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+            tables = _existing_tables(conn)
+            char_tbl = "user_char_full" if getattr(Config, "CHARACTER_FULL_UNLOCK", False) else "user_char"
+            if char_tbl not in tables or "character" not in tables:
+                return jsonify({"items": [], "favorite_character": -1, "character_id": int(user_row.get("character_id") or 0)})
+            rows = conn.execute(
+                f"""
+                SELECT uc.character_id, uc.level, COALESCE(uc.is_uncapped, 0) AS is_uncapped,
+                       COALESCE(uc.is_uncapped_override, 0) AS is_uncapped_override,
+                       c.name
+                FROM {char_tbl} uc
+                JOIN character c ON c.character_id = uc.character_id
+                WHERE uc.user_id = ?
+                ORDER BY uc.character_id ASC
+                """,
+                (sess.user_id,),
+            ).fetchall()
+            cur_cid = int(user_row.get("character_id") or 0)
+            fav_cid = int(user_row.get("favorite_character") if user_row.get("favorite_character") is not None else -1)
+            items = [
+                {
+                    "character_id": int(r["character_id"]),
+                    "name": str(r["name"] or f"Character #{r['character_id']}"),
+                    "level": int(r["level"] or 1),
+                    "is_uncapped": bool(r["is_uncapped"]) and not bool(r["is_uncapped_override"]),
+                    "is_selected": int(r["character_id"]) == cur_cid,
+                    "is_favorite": int(r["character_id"]) == fav_cid,
+                }
+                for r in rows
+            ]
+            return jsonify({"items": items, "favorite_character": fav_cid, "character_id": cur_cid})
+        finally:
+            if not _ro_pooled:
+                conn.close()
+
+    @bp.post("/account/profile")
+    def account_update_profile():
+        db_path = _get_game_db()
+        conn, _ro_pooled = open_game_ro_pooled(db_path)
+        try:
+            sess, _ = _current_viewer(conn)
+        finally:
+            if not _ro_pooled:
+                conn.close()
+        if sess is None:
+            return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+        if not verify_csrf(sess):
+            return jsonify({"error": "csrf_invalid", "message": "安全校验失败，请刷新页面重试"}), 403
+
+        body = request.get_json(silent=True) or {}
+        rw = open_game_rw(db_path)
+        try:
+            cols = _user_columns(rw)
+            tables = _existing_tables(rw)
+            updates: dict[str, Any] = {}
+            if "is_profile_public" in body and "is_profile_public" in cols:
+                updates["is_profile_public"] = 1 if bool(body["is_profile_public"]) else 0
+            if "is_hide_rating" in body and "is_hide_rating" in cols:
+                updates["is_hide_rating"] = 1 if bool(body["is_hide_rating"]) else 0
+            if "favorite_character" in body and "favorite_character" in cols:
+                try:
+                    fav = int(body["favorite_character"])
+                except (TypeError, ValueError):
+                    return jsonify({"error": "invalid_character", "message": "无效的搭档编号"}), 400
+                if fav != -1:
+                    char_tbl = "user_char_full" if getattr(Config, "CHARACTER_FULL_UNLOCK", False) else "user_char"
+                    if char_tbl in tables:
+                        owned = rw.execute(
+                            f"SELECT 1 FROM {char_tbl} WHERE user_id = ? AND character_id = ?",
+                            (sess.user_id, fav),
+                        ).fetchone()
+                        if not owned:
+                            return jsonify({"error": "character_not_owned", "message": "尚未拥有该搭档"}), 400
+                updates["favorite_character"] = fav
+
+            if updates:
+                set_sql = ", ".join(f"{k} = ?" for k in updates.keys())
+                rw.execute(
+                    f"UPDATE user SET {set_sql} WHERE user_id = ?",
+                    (*updates.values(), sess.user_id),
+                )
+                rw.commit()
+
+            row = _load_user_by_id(rw, sess.user_id)
+            return jsonify({"ok": True, "user": _build_summary(rw, row, is_self=True) if row else None})
+        finally:
+            rw.close()
 
     return bp

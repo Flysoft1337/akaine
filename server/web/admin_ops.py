@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import hmac
 import math
 import os
 import re
@@ -647,7 +648,208 @@ def collect_system_status(c) -> dict:
         "runtime_config": _collect_safe_runtime_config(),
         "backups": backups[:15],
         "bot_db_exists": bot_db.is_file(),
+        "maintenance": _get_maintenance_state(c),
     }
+
+
+def _get_maintenance_state(c) -> dict:
+    from core import maintenance
+
+    return maintenance.get_state(c)
+
+
+def list_banned_users(c) -> list[dict]:
+    if "user" not in _existing_tables(c):
+        return []
+    now_ms = int(time.time() * 1000)
+    rows = c.execute(
+        "SELECT user_id, name, user_code, rating_ptt, password, ban_flag FROM user ORDER BY user_id DESC"
+    ).fetchall()
+    out: list[dict] = []
+    for uid, name, ucode, ptt, pwd, bflag in rows:
+        info = parse_ban_status(pwd, bflag)
+        if not info["permanent"] and not info["temp_active"]:
+            continue
+        rem_str = ""
+        if info["temp_active"] and info["temp_expire_ts"]:
+            rem_sec = max(0, (info["temp_expire_ts"] - now_ms) // 1000)
+            hrs, rem_m = divmod(rem_sec // 60, 60)
+            rem_str = f"{hrs}h {rem_m}m"
+        out.append({
+            "user_id": int(uid),
+            "name": name or "",
+            "user_code": ucode or "",
+            "rating_ptt": int(ptt or 0),
+            "permanent": info["permanent"],
+            "temp_active": info["temp_active"],
+            "expire_str": info["temp_expire_str"] or "永久",
+            "remaining_str": rem_str or "永久",
+        })
+    return out
+
+
+def temp_ban_user(c, user_id: int, duration_hours: float) -> str:
+    hrs = float(duration_hours)
+    if not math.isfinite(hrs) or hrs < 0.1 or hrs > 8760:
+        raise ValueError("封禁时长需在 0.1 至 8760 小时之间。")
+    expire_ms = int(time.time() * 1000 + hrs * 3600 * 1000)
+    c.execute(
+        "UPDATE user SET ban_flag = ? WHERE user_id = ?",
+        (f"1:{expire_ms}", int(user_id)),
+    )
+    kick_user_sessions(c, int(user_id))
+    return _format_ts(expire_ms, ms=True)
+
+
+def list_active_sessions(c, q: str = "", limit: int = 200) -> dict:
+    tables = _existing_tables(c)
+    needle = (q or "").strip().lower()
+    game_sessions: list[dict] = []
+    if "login" in tables and "user" in tables:
+        rows = c.execute(
+            """
+            SELECT l.access_token, l.user_id, u.name, u.user_code, l.login_ip, l.login_device, l.login_time
+            FROM login l
+            JOIN user u ON u.user_id = l.user_id
+            ORDER BY l.login_time DESC
+            LIMIT ?
+            """,
+            (max(1, min(500, int(limit))),),
+        ).fetchall()
+        for tok, uid, name, ucode, ip, dev, ts in rows:
+            tok_id = hashlib.sha256(str(tok).encode("utf-8")).hexdigest()[:16]
+            item = {
+                "token_id": tok_id,
+                "user_id": int(uid),
+                "name": name or "",
+                "user_code": ucode or "",
+                "ip": ip or "—",
+                "device": dev or "—",
+                "login_time": _format_ts(ts, ms=True),
+            }
+            if needle:
+                hay = f"{item['name']} {item['user_code']} {item['ip']} {item['device']}".lower()
+                if needle not in hay:
+                    continue
+            game_sessions.append(item)
+
+    portal_sessions: list[dict] = []
+    try:
+        from portal.auth import list_active_sessions as list_portal_sessions
+
+        raw_portal = list_portal_sessions()
+        uids = list({int(s["user_id"]) for s in raw_portal})
+        uname_map: dict[int, tuple[str, str]] = {}
+        if uids and "user" in tables:
+            ph = ",".join(["?"] * len(uids))
+            for uid, name, ucode in c.execute(
+                f"SELECT user_id, name, user_code FROM user WHERE user_id IN ({ph})",
+                tuple(uids),
+            ).fetchall():
+                uname_map[int(uid)] = (name or "", ucode or "")
+        for s in raw_portal:
+            uid = int(s["user_id"])
+            uname, ucode = uname_map.get(uid, (f"#{uid}", ""))
+            item = {
+                "sid": s["sid"],
+                "user_id": uid,
+                "name": uname,
+                "user_code": ucode,
+                "ip": s.get("ip") or "—",
+                "user_agent": (s.get("user_agent") or "—")[:64],
+                "created_at": _format_ts(s.get("created_at"), ms=False),
+                "expires_at": _format_ts(s.get("expires_at"), ms=False),
+            }
+            if needle:
+                hay = f"{item['name']} {item['user_code']} {item['ip']} {item['user_agent']}".lower()
+                if needle not in hay:
+                    continue
+            portal_sessions.append(item)
+    except Exception:
+        pass
+    return {"game_sessions": game_sessions, "portal_sessions": portal_sessions}
+
+
+def kick_single_game_session(c, user_id: int, token_id: str) -> bool:
+    uid = int(user_id)
+    target_id = (token_id or "").strip().lower()
+    if not target_id or "login" not in _existing_tables(c):
+        return False
+    rows = c.execute(
+        "SELECT access_token FROM login WHERE user_id = ?",
+        (uid,),
+    ).fetchall()
+    removed = False
+    for (tok,) in rows:
+        digest = hashlib.sha256(str(tok).encode("utf-8")).hexdigest()[:16]
+        if hmac.compare_digest(digest, target_id):
+            c.execute(
+                "DELETE FROM login WHERE user_id = ? AND access_token = ?",
+                (uid, tok),
+            )
+            removed = True
+    if removed:
+        try:
+            from core.user import UserAuth
+
+            UserAuth.invalidate_user_tokens(uid)
+        except ImportError:
+            pass
+    return removed
+
+
+def broadcast_present(
+    c,
+    description: str,
+    item_type: str,
+    item_id: str,
+    amount: int,
+    expire_days: int = 30,
+    include_banned: bool = False,
+) -> tuple[str, int]:
+    desc = (description or "").strip()[:120]
+    itype = (item_type or "").strip()
+    iid = (item_id or "").strip()
+    amt = int(amount)
+    days = int(expire_days)
+    if not desc:
+        raise ValueError("礼物描述不能为空。")
+    if itype not in ("fragment", "memory", "core", "pack", "single", "world_song", "character"):
+        raise ValueError("不支持的礼物道具类型。")
+    if not iid:
+        raise ValueError("请填写道具 ID。")
+    if amt <= 0 or amt > 1000000:
+        raise ValueError("数量需在 1 至 1,000,000 之间。")
+    if days < 1 or days > 3650:
+        raise ValueError("有效天数需在 1 至 3650 天之间。")
+
+    present_id = f"bc_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
+    expire_ts = int(time.time() * 1000) + days * 86400 * 1000
+    c.execute(
+        "INSERT INTO present (present_id, expire_ts, description) VALUES (?, ?, ?)",
+        (present_id, expire_ts, desc),
+    )
+    c.execute(
+        "INSERT OR IGNORE INTO item (item_id, type, is_available) VALUES (?, ?, 1)",
+        (iid, itype),
+    )
+    c.execute(
+        "INSERT INTO present_item (present_id, item_id, type, amount) VALUES (?, ?, ?, ?)",
+        (present_id, iid, itype, amt),
+    )
+    if include_banned:
+        uids = [int(r[0]) for r in c.execute("SELECT user_id FROM user").fetchall()]
+    else:
+        uids = [
+            int(r[0])
+            for r in c.execute("SELECT user_id FROM user WHERE COALESCE(password, '') != ''").fetchall()
+        ]
+    if uids:
+        c.executemany(
+            "INSERT OR IGNORE INTO user_present (user_id, present_id) VALUES (?, ?)",
+            [(uid, present_id) for uid in uids],
+        )
+    return present_id, len(uids)
 
 
 def get_player_detail(c, user_id: int) -> Optional[dict]:
@@ -1732,4 +1934,5 @@ def collect_dashboard_overview(c) -> dict:
         "recent_plays": recent_plays,
         "recent_players": recent_players,
         "recent_audits": recent_audits,
+        "maintenance": _get_maintenance_state(c),
     }

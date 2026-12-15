@@ -61,12 +61,17 @@
     {% set primary_groups = [
       (tr('总览与运维'), [
         ('index.index', tr('运营总览'), ['index.index']),
-        ('index.system_status', tr('系统状态与备份'), ['index.system_status']),
+        ('index.system_status', tr('系统状态与维护'), ['index.system_status']),
+        ('index.active_sessions', tr('全服活跃会话'), ['index.active_sessions']),
         ('index.linkplay_monitor', tr('Link Play 房间'), ['index.linkplay_monitor']),
         ('index.portal_ops', tr('玩家门户运维'), ['index.portal_ops']),
       ]),
       (tr('玩家与内容'), [
         ('index.all_player', tr('玩家管理'), ['index.all_player', 'index.player_detail', 'index.create_player']),
+        ('index.ban_user', tr('封禁中心'), ['index.ban_user']),
+        ('index.edit_userpwd', tr('修改密码'), ['index.edit_userpwd']),
+        ('index.broadcast_present', tr('全服发礼物'), ['index.broadcast_present']),
+        ('index.all_redeem', tr('兑换码管理'), ['index.all_redeem', 'index.change_redeem']),
         ('index.leaderboard', tr('全服排行榜'), ['index.leaderboard']),
         ('index.play_log', tr('游玩记录'), ['index.play_log']),
         ('index.all_song', tr('谱面曲库'), ['index.all_song', 'index.change_song']),
@@ -90,8 +95,6 @@
       (tr('玩家批量工具'), [
         ('index.change_user', tr('编辑玩家信息')),
         ('index.user_items', tr('道具与搭档')),
-        ('index.ban_user', tr('封禁管理')),
-        ('index.edit_userpwd', tr('修改密码')),
         ('index.change_user_purchase', tr('购买记录')),
         ('index.update_user_save', tr('同步云存档')),
       ]),
@@ -112,8 +115,6 @@
         ('index.all_present', tr('奖励列表')),
         ('index.change_present', tr('编辑奖励')),
         ('index.deliver_present', tr('发放奖励')),
-        ('index.all_redeem', tr('兑换码列表')),
-        ('index.change_redeem', tr('编辑兑换码')),
       ]),
     ] %}
     {% set ns = namespace(more_open=false) %}

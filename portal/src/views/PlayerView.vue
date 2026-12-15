@@ -10,13 +10,14 @@ import {
   portalApi,
   recentRenderUrl,
   scoreRenderUrl,
+  type PlayerDetailedStats,
   type PlayerSummary,
   type ScoreItem,
 } from '../api'
 import PttBadge from '../components/PttBadge.vue'
 import ScoreCardModal from '../components/ScoreCardModal.vue'
 
-type TabKey = 'b30' | 'scores' | 'recent' | 'b30img'
+type TabKey = 'b30' | 'scores' | 'recent' | 'stats' | 'b30img'
 
 const route = useRoute()
 
@@ -57,6 +58,12 @@ const recentItems = ref<ScoreItem[]>([])
 const recentLoaded = ref(false)
 const recentError = ref('')
 
+// Stats state
+const statsData = ref<PlayerDetailedStats | null>(null)
+const statsLoaded = ref(false)
+const statsError = ref('')
+let statsSeq = 0
+
 // B30 image state
 const b30Style = ref<'wide' | 'vertical'>('wide')
 const b30ImgLoading = ref(false)
@@ -94,6 +101,10 @@ async function loadSummary() {
   b30Error.value = ''
   recentLoaded.value = false
   recentError.value = ''
+  statsData.value = null
+  statsLoaded.value = false
+  statsError.value = ''
+  statsSeq += 1
   scoresError.value = ''
   b30Items.value = []
   recentItems.value = []
@@ -187,6 +198,37 @@ async function loadRecent() {
   }
 }
 
+async function loadStats() {
+  if (statsLoaded.value) return
+  const seq = ++statsSeq
+  statsError.value = ''
+  try {
+    const res = await portalApi.getPlayerStats(target.value)
+    if (seq !== statsSeq) return
+    statsData.value = res
+    statsLoaded.value = true
+  } catch (err: any) {
+    if (seq !== statsSeq) return
+    statsError.value = err?.message || '加载数据分析失败'
+  }
+}
+
+const pttSvgPoints = computed(() => {
+  const hist = statsData.value?.ptt_history || []
+  if (hist.length < 2) return ''
+  const vals = hist.map((p) => p.ptt)
+  const minV = Math.min(...vals)
+  const maxV = Math.max(...vals)
+  const span = Math.max(0.05, maxV - minV)
+  return hist
+    .map((p, idx) => {
+      const x = 16 + (idx / (hist.length - 1)) * 568
+      const y = 132 - ((p.ptt - minV) / span) * 108
+      return `${x.toFixed(1)},${y.toFixed(1)}`
+    })
+    .join(' ')
+})
+
 async function loadTabData(tab: TabKey) {
   if (!player.value) return
   if (tab === 'b30') {
@@ -195,6 +237,8 @@ async function loadTabData(tab: TabKey) {
     await loadScores(false)
   } else if (tab === 'recent') {
     await loadRecent()
+  } else if (tab === 'stats') {
+    await loadStats()
   } else if (tab === 'b30img') {
     b30ImgLoading.value = true
     b30ImgFailed.value = false
@@ -316,6 +360,9 @@ watch(target, () => {
             <button v-if="player.is_profile_public" class="btn btn-sm" type="button" @click="copyProfileLink">
               复制主页链接
             </button>
+            <router-link class="btn btn-sm" :to="{ name: 'compare', query: { b: player.user_code } }">
+              成绩对比
+            </router-link>
             <router-link v-if="player.is_self" class="btn btn-sm btn-primary" to="/settings">
               修改密码 / 安全设置
             </router-link>
@@ -360,6 +407,9 @@ watch(target, () => {
           </button>
           <button class="tab-btn" :class="{ active: activeTab === 'recent' }" type="button" @click="selectTab('recent')">
             最近游玩
+          </button>
+          <button class="tab-btn" :class="{ active: activeTab === 'stats' }" type="button" @click="selectTab('stats')">
+            数据分析
           </button>
           <button class="tab-btn" :class="{ active: activeTab === 'b30img' }" type="button" @click="selectTab('b30img')">
             B30 生成图
@@ -574,6 +624,65 @@ watch(target, () => {
               </tbody>
             </table>
           </div>
+        </div>
+
+        <!-- Stats Tab -->
+        <div v-else-if="activeTab === 'stats'" style="display: grid; gap: 18px">
+          <div v-if="statsError" class="alert alert-error">{{ statsError }}</div>
+          <div v-else-if="!statsLoaded" style="color: var(--text-dim)">加载数据分析中...</div>
+          <template v-else-if="statsData">
+            <div style="padding: 14px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07)">
+              <h3 style="margin: 0 0 10px">PTT 成长趋势</h3>
+              <div v-if="statsData.is_hide_rating" style="color: var(--text-dim); font-size: 0.9rem">玩家已隐藏 Potential 趋势。</div>
+              <div v-else-if="statsData.ptt_history.length < 2" style="color: var(--text-dim); font-size: 0.9rem">暂无足够的历史 Potential 记录（上传成绩后自动记录）。</div>
+              <svg v-else viewBox="0 0 600 150" style="width: 100%; height: 150px; display: block">
+                <polyline
+                  fill="none"
+                  stroke="#7dd3fc"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  :points="pttSvgPoints"
+                />
+              </svg>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px">
+              <div style="padding: 14px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07)">
+                <h3 style="margin: 0 0 10px">评级分布</h3>
+                <div style="display: grid; gap: 8px">
+                  <div v-for="(cnt, label) in statsData.grade_distribution" :key="label" style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem">
+                    <span style="width: 38px; font-weight: 700">{{ label }}</span>
+                    <div style="flex: 1; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden">
+                      <div
+                        style="height: 100%; background: linear-gradient(90deg, #7c5cff, #38bdf8)"
+                        :style="{ width: `${Math.min(100, player.stats.total_scores ? (cnt / player.stats.total_scores) * 100 : 0)}%` }"
+                      />
+                    </div>
+                    <span class="num" style="width: 36px; text-align: right">{{ cnt }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div style="padding: 14px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07)">
+                <h3 style="margin: 0 0 10px">定数段达成进度</h3>
+                <div style="display: grid; gap: 8px">
+                  <div v-for="b in statsData.cc_buckets" :key="b.label" style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem">
+                    <span style="width: 38px; font-weight: 700">{{ b.label }}</span>
+                    <div style="flex: 1; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden">
+                      <div
+                        style="height: 100%; background: linear-gradient(90deg, #34d399, #60a5fa)"
+                        :style="{ width: `${Math.min(100, b.total_charts ? (b.played / b.total_charts) * 100 : 0)}%` }"
+                      />
+                    </div>
+                    <span class="num" style="min-width: 110px; text-align: right; color: var(--text-dim)">
+                      {{ b.played }}/{{ b.total_charts }} · PM {{ b.pm }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
         </div>
 
         <!-- B30 Render Tab -->

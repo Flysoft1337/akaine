@@ -1,0 +1,362 @@
+import hashlib
+import re
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+from flask import Flask
+
+SERVER_ROOT = Path(__file__).resolve().parents[1]
+if str(SERVER_ROOT) not in sys.path:
+    sys.path.insert(0, str(SERVER_ROOT))
+
+import main as server_main
+import portal
+import web.index
+import web.login
+from core import maintenance
+from core.config_manager import Config
+from core.constant import Constant
+from core.init import DatabaseInit
+from core.sql import Connect
+from portal.auth import PORTAL_CSRF_HEADER, clear_all_sessions
+from tools.create_user_cli import create_account
+from web import admin_ops
+
+
+class AdminAndPortalFeaturesTests(unittest.TestCase):
+    def setUp(self) -> None:
+        clear_all_sessions()
+        maintenance.reset_cache()
+        web.login.web_login_limiter.storage.reset()
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        self.game_db = root / "arcaea_database.db"
+        self.log_db = root / "arcaea_log.db"
+        self.cache_dir = root / "portal_cache"
+        DatabaseInit(str(self.game_db), str(SERVER_ROOT / "database" / "init")).init()
+        with closing(sqlite3.connect(self.log_db)) as conn:
+            conn.executescript(
+                "CREATE TABLE user_score (user_id INTEGER, song_id TEXT, difficulty INTEGER, "
+                "time_played INTEGER, score INTEGER, shiny_perfect_count INTEGER, perfect_count INTEGER, "
+                "near_count INTEGER, miss_count INTEGER, health INTEGER, modifier INTEGER, "
+                "clear_type INTEGER, rating REAL);"
+                "CREATE TABLE user_rating (user_id INTEGER, time INTEGER, rating_ptt REAL);"
+            )
+            conn.commit()
+
+        self.pw1 = "test-only-pw-1"
+        self.pw2 = "test-only-pw-2"
+        self.p1 = create_account(self.game_db, "FeatAlpha", self.pw1)
+        self.p2 = create_account(self.game_db, "FeatBeta", self.pw2)
+        self.p3 = create_account(self.game_db, "FeatHidden", "test-only-pw-3")
+
+        now_ms = int(time.time() * 1000)
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.execute(
+                "UPDATE user SET rating_ptt = 1280, character_id = 0, is_profile_public = 1, is_hide_rating = 0 WHERE user_id = ?",
+                (self.p1["user_id"],),
+            )
+            conn.execute(
+                "UPDATE user SET rating_ptt = 1190, character_id = 0, is_profile_public = 1, is_hide_rating = 0 WHERE user_id = ?",
+                (self.p2["user_id"],),
+            )
+            conn.execute(
+                "UPDATE user SET rating_ptt = 1350, is_profile_public = 1, is_hide_rating = 1 WHERE user_id = ?",
+                (self.p3["user_id"],),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO character (character_id, name, max_level, is_uncapped) VALUES (0, 'Hikari', 30, 1)"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO chart (song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr) "
+                "VALUES ('sayonarahatsukoi', 'Sayonara Hatsukoi', 10, 40, 70, -1, -1)"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO chart (song_id, name, rating_pst, rating_prs, rating_ftr, rating_byn, rating_etr) "
+                "VALUES ('fractureray', 'Fracture Ray', 40, 75, 113, -1, -1)"
+            )
+            conn.execute(
+                "INSERT INTO best_score (user_id, song_id, difficulty, score, shiny_perfect_count, perfect_count, near_count, miss_count, time_played, best_clear_type, clear_type, rating, score_v2) "
+                "VALUES (?, 'fractureray', 2, 9980000, 950, 1200, 2, 0, ?, 2, 2, 12.9, 0)",
+                (self.p1["user_id"], now_ms - 5000),
+            )
+            conn.execute(
+                "INSERT INTO best_score (user_id, song_id, difficulty, score, shiny_perfect_count, perfect_count, near_count, miss_count, time_played, best_clear_type, clear_type, rating, score_v2) "
+                "VALUES (?, 'fractureray', 2, 9910000, 800, 1190, 8, 4, ?, 1, 1, 12.1, 0)",
+                (self.p2["user_id"], now_ms - 4000),
+            )
+            conn.execute(
+                "INSERT INTO login (access_token, user_id, login_time, login_ip, login_device) "
+                "VALUES ('test-only-raw-game-token', ?, ?, '10.0.0.1', 'iPhone15')",
+                (self.p1["user_id"], now_ms - 1000),
+            )
+            conn.execute(
+                "INSERT INTO redeem (code, type) VALUES ('ARCLIGHT500', 1)"
+            )
+            conn.execute(
+                "INSERT INTO redeem_item (code, item_id, type, amount) VALUES ('ARCLIGHT500', 'fragment', 'fragment', 500)"
+            )
+            conn.commit()
+
+        with closing(sqlite3.connect(self.log_db)) as conn:
+            conn.execute(
+                "INSERT INTO user_rating (user_id, time, rating_ptt) VALUES (?, ?, 12.50)",
+                (self.p1["user_id"], now_ms - 86400000),
+            )
+            conn.execute(
+                "INSERT INTO user_rating (user_id, time, rating_ptt) VALUES (?, ?, 12.80)",
+                (self.p1["user_id"], now_ms - 1000),
+            )
+            conn.execute(
+                "INSERT INTO user_score (user_id, song_id, difficulty, time_played, score, shiny_perfect_count, perfect_count, near_count, miss_count, health, modifier, clear_type, rating) "
+                "VALUES (?, 'fractureray', 2, ?, 9980000, 950, 1200, 2, 0, 100, 0, 2, 12.9)",
+                (self.p1["user_id"], now_ms - 5000),
+            )
+            conn.commit()
+
+        self.orig_game = Constant.SQLITE_DATABASE_PATH
+        self.orig_log = Constant.SQLITE_LOG_DATABASE_PATH
+        self.orig_enable_web = Config.ENABLE_WEB_ADMIN
+        self.orig_enable_portal = Config.ENABLE_PLAYER_PORTAL
+        self.orig_user = Config.USERNAME
+        self.orig_pass = Config.PASSWORD
+        self.orig_secret = Config.SECRET_KEY
+
+        Constant.SQLITE_DATABASE_PATH = str(self.game_db)
+        Constant.SQLITE_LOG_DATABASE_PATH = str(self.log_db)
+        Config.ENABLE_WEB_ADMIN = True
+        Config.ENABLE_PLAYER_PORTAL = True
+        Config.USERNAME = "admin"
+        Config.PASSWORD = "test-only-admin-pw"
+        Config.SECRET_KEY = "test-only-admin-secret"
+
+        def _restore() -> None:
+            Constant.SQLITE_DATABASE_PATH = self.orig_game
+            Constant.SQLITE_LOG_DATABASE_PATH = self.orig_log
+            Config.ENABLE_WEB_ADMIN = self.orig_enable_web
+            Config.ENABLE_PLAYER_PORTAL = self.orig_enable_portal
+            Config.USERNAME = self.orig_user
+            Config.PASSWORD = self.orig_pass
+            Config.SECRET_KEY = self.orig_secret
+            maintenance.reset_cache()
+            clear_all_sessions()
+            web.login.web_login_limiter.storage.reset()
+
+        self.addCleanup(_restore)
+
+    def _make_web_client(self):
+        game_db_str = str(self.game_db)
+        p = patch("web.index.Connect", side_effect=lambda: Connect(game_db_str))
+        p.start()
+        self.addCleanup(p.stop)
+
+        app = Flask(
+            "web_feat_test",
+            template_folder=str(SERVER_ROOT / "templates"),
+            static_folder=str(SERVER_ROOT / "static"),
+        )
+        app.config["SECRET_KEY"] = Config.SECRET_KEY
+        app.register_blueprint(web.login.bp)
+        app.register_blueprint(web.index.bp)
+        client = app.test_client()
+        resp = client.post(
+            "/web/login",
+            data={"username": Config.USERNAME, "password": Config.PASSWORD},
+            follow_redirects=False,
+        )
+        self.assertEqual(resp.status_code, 302)
+        return client
+
+    def _make_portal_client(self):
+        app = Flask("portal_feat_test")
+        app.register_blueprint(
+            portal.create_blueprint(
+                game_db_path=self.game_db,
+                log_db_path=self.log_db,
+                asset_root=SERVER_ROOT / "assets",
+                cache_dir=self.cache_dir,
+            )
+        )
+        return app.test_client()
+
+    @staticmethod
+    def _get_csrf(client) -> str:
+        html = client.get("/web/status").get_data(as_text=True)
+        m = re.search(r'name="csrf_token"\s+value="([^"]+)"', html)
+        assert m is not None
+        return m.group(1)
+
+    def test_maintenance_mode_blocks_game_and_allows_admin_and_portal(self):
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            maintenance.set_state(conn.cursor(), True, "Scheduled upgrade")
+            conn.commit()
+
+        client = server_main.app.test_client()
+        blocked = client.post("/auth/login")
+        self.assertEqual(blocked.status_code, 503)
+        self.assertEqual(blocked.get_json()["error_code"], 2)
+
+        allowed_info = client.get("/game/info")
+        self.assertEqual(allowed_info.status_code, 200)
+
+        allowed_portal = client.get("/portal/api/me")
+        self.assertEqual(allowed_portal.status_code, 200)
+
+        # Persistence reload from DB
+        maintenance.reset_cache()
+        self.assertFalse(maintenance.is_enabled())
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            st = maintenance.load_from_db(conn.cursor())
+        self.assertTrue(st["enabled"])
+        self.assertEqual(st["message"], "Scheduled upgrade")
+
+    def test_admin_ban_list_temp_ban_random_pwd_sessions_and_broadcast(self):
+        client = self._make_web_client()
+        csrf = self._get_csrf(client)
+
+        # Temp ban p2 for 12 hours
+        r_tb = client.post(
+            "/web/banuser/tempban",
+            data={"csrf_token": csrf, "name": "FeatBeta", "user_code": "", "duration_hours": "12"},
+            follow_redirects=False,
+        )
+        self.assertEqual(r_tb.status_code, 302)
+
+        ban_html = client.get("/web/banuser").get_data(as_text=True)
+        self.assertIn("FeatBeta", ban_html)
+        self.assertIn("临时封禁", ban_html)
+
+        # One-click unban by user_id
+        r_ub = client.post(
+            "/web/banuser/unban",
+            data={"csrf_token": csrf, "user_id": str(self.p2["user_id"])},
+            follow_redirects=False,
+        )
+        self.assertEqual(r_ub.status_code, 302)
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            bflag = conn.execute("SELECT ban_flag FROM user WHERE user_id = ?", (self.p2["user_id"],)).fetchone()[0]
+        self.assertIsNone(bflag)
+
+        # Random password reset on player_detail
+        r_pw = client.post(
+            f"/web/player/{self.p2['user_id']}/password",
+            data={"csrf_token": csrf, "gen_random": "1"},
+            follow_redirects=False,
+        )
+        self.assertEqual(r_pw.status_code, 302)
+
+        # Sessions page never exposes raw token
+        sess_html = client.get("/web/sessions").get_data(as_text=True)
+        self.assertIn("FeatAlpha", sess_html)
+        self.assertIn("iPhone15", sess_html)
+        self.assertNotIn("test-only-raw-game-token", sess_html)
+
+        tok_id = hashlib.sha256(b"test-only-raw-game-token").hexdigest()[:16]
+        r_kick = client.post(
+            "/web/sessions/kick-game",
+            data={"csrf_token": csrf, "user_id": str(self.p1["user_id"]), "token_id": tok_id},
+            follow_redirects=False,
+        )
+        self.assertEqual(r_kick.status_code, 302)
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            cnt = conn.execute("SELECT COUNT(*) FROM login WHERE user_id = ?", (self.p1["user_id"],)).fetchone()[0]
+        self.assertEqual(cnt, 0)
+
+        # Broadcast present
+        r_bc = client.post(
+            "/web/broadcast-present",
+            data={
+                "csrf_token": csrf,
+                "description": "Maintenance Gift",
+                "item_type": "fragment",
+                "item_id": "",
+                "amount": "200",
+                "expire_days": "14",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_bc.status_code, 302)
+        with closing(sqlite3.connect(self.game_db)) as conn:
+            up_cnt = conn.execute("SELECT COUNT(*) FROM user_present").fetchone()[0]
+        self.assertGreaterEqual(up_cnt, 3)
+
+    def test_portal_public_and_self_service_extensions(self):
+        client = self._make_portal_client()
+
+        # Leaderboard excludes hidden rating player
+        lb = client.get("/portal/api/leaderboard").get_json()
+        names = [x["name"] for x in lb["items"]]
+        self.assertEqual(names, ["FeatAlpha", "FeatBeta"])
+
+        # Charts & chart leaderboard
+        charts = client.get("/portal/api/charts?q=fracture").get_json()
+        self.assertEqual(charts["total"], 1)
+        self.assertEqual(charts["items"][0]["ratings"]["ftr"], 11.3)
+        clb = client.get("/portal/api/charts/fractureray/2/leaderboard").get_json()
+        self.assertEqual(len(clb["items"]), 2)
+        self.assertEqual(clb["items"][0]["name"], "FeatAlpha")
+
+        # Stats
+        stats = client.get(f"/portal/api/players/{self.p1['user_code']}/stats").get_json()
+        self.assertEqual(stats["grade_distribution"]["FR"], 1)
+        self.assertEqual(len(stats["ptt_history"]), 2)
+
+        # Compare
+        cmp_res = client.get(f"/portal/api/compare?a={self.p1['user_code']}&b={self.p2['user_code']}").get_json()
+        self.assertEqual(cmp_res["summary"]["shared_count"], 1)
+        self.assertEqual(cmp_res["summary"]["a_wins"], 1)
+
+        # LinkPlay rooms (disabled in test config -> clean response)
+        lp = client.get("/portal/api/linkplay/rooms").get_json()
+        self.assertIn(lp["status"], ("disabled", "offline", "online"))
+
+        # Login & self-service
+        login_r = client.post(
+            "/portal/api/auth/login",
+            json={"username": "FeatAlpha", "password": self.pw1},
+        ).get_json()
+        csrf = login_r["csrf"]
+        headers = {PORTAL_CSRF_HEADER: csrf}
+
+        # Redeem code -> fragments delivered to mailbox
+        red = client.post("/portal/api/account/redeem", json={"code": "ARCLIGHT500"}, headers=headers)
+        self.assertEqual(red.status_code, 200)
+        self.assertEqual(red.get_json()["mailbox_fragments"], 500)
+
+        # Duplicate redeem -> 409
+        red_dup = client.post("/portal/api/account/redeem", json={"code": "ARCLIGHT500"}, headers=headers)
+        self.assertEqual(red_dup.status_code, 409)
+
+        # Presents inbox shows the fragment gift
+        pres = client.get("/portal/api/account/presents").get_json()
+        self.assertGreaterEqual(len(pres["items"]), 1)
+
+        # Sessions list & single revoke
+        sess_res = client.get("/portal/api/account/sessions").get_json()
+        self.assertEqual(len(sess_res["items"]), 1)
+        tok_id = sess_res["items"][0]["token_id"]
+        rev_one = client.post("/portal/api/account/sessions/revoke", json={"token_id": tok_id}, headers=headers)
+        self.assertEqual(rev_one.status_code, 200)
+        self.assertEqual(len(client.get("/portal/api/account/sessions").get_json()["items"]), 0)
+
+        # Characters & profile update
+        chars = client.get("/portal/api/account/characters").get_json()
+        self.assertGreaterEqual(len(chars["items"]), 1)
+        prof = client.post(
+            "/portal/api/account/profile",
+            json={"is_profile_public": True, "is_hide_rating": True, "favorite_character": 0},
+            headers=headers,
+        )
+        self.assertEqual(prof.status_code, 200)
+        self.assertTrue(prof.get_json()["user"]["is_hide_rating"])
+
+
+if __name__ == "__main__":
+    unittest.main()
