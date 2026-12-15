@@ -125,9 +125,25 @@ def register(bp, game, log, viewer, cols, limiter, client_ip):
                 return jsonify(message="请先登录"), 401
             uid = sess.user_id
             mode = request.args.get("mode", "chart")
+            if mode == "friends":
+                friends = dict(conn.execute("""SELECT u.user_id,u.name FROM friend f JOIN user u
+                    ON f.user_id_other=u.user_id WHERE f.user_id_me=? AND u.is_profile_public=1
+                    AND coalesce(u.ban_flag,0)=0""", (uid,)))
+                if not friends:
+                    return jsonify(feed=[])
         if not log().is_file():
             return jsonify(message="暂无日志"), 404
         with closing(sqlite3.connect(log().resolve().as_uri()+"?mode=ro", uri=True)) as db:
+            if mode == "friends":
+                marks = ",".join("?" for _ in friends)
+                rows = db.execute(f"""WITH latest AS (
+                    SELECT user_id,song_id,difficulty,time_played,score FROM user_score
+                    WHERE user_id IN ({marks}) ORDER BY time_played DESC LIMIT 30)
+                    SELECT l.*, (SELECT max(s.score) FROM user_score s WHERE s.user_id=l.user_id
+                    AND s.song_id=l.song_id AND s.difficulty=l.difficulty AND s.time_played<l.time_played)
+                    FROM latest l ORDER BY time_played DESC""", tuple(friends))
+                return jsonify(feed=[dict(name=friends[f], song=s, diff=d, time=t, score=v,
+                    record=prev is not None and v>prev) for f,s,d,t,v,prev in rows])
             if mode == "report":
                 from datetime import datetime, timezone, timedelta
                 period = request.args.get("period","")

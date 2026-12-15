@@ -22,8 +22,9 @@ const matches = computed(()=>charts.value.filter(c=>(label(c)+' '+c.id).toLowerC
 const chosen = computed(()=>charts.value.find(c=>key(c)===selected.value))
 const picks = computed(()=>matches.value.filter(c=>c.after>data.value!.current && c.high!=null)
   .sort((a,b)=>(b.high!-a.high!) || b.after-a.after).slice(0,6))
+type EventRow = {name:string; song:string; diff:number; time:number; score:number; record:boolean}
 type Report = {days:Record<string,number>;top:{k:string;gain:number}[];change:number|null}
-const trend=ref<Play[]>([]), total=ref(0)
+const feed=ref<EventRow[]>([]), trend=ref<Play[]>([]), total=ref(0)
 const summary=ref<Report>(), loading=ref(false)
 const logUrl='/portal/api/studio/log?mode='
 const low = computed(()=>Math.min(...trend.value.slice(-60).map(p=>p[3])))
@@ -51,6 +52,9 @@ watch([tab,selected,period],async (_,__,cleanup)=>{
     }else if(tab.value===2){
       summary.value=undefined
       if(period.value)summary.value=await requestJson<Report>(logUrl+'report&period='+period.value,init)
+    }else if(tab.value===3){
+      feed.value=[]
+      feed.value=(await requestJson<{feed:EventRow[]}>(logUrl+'friends',init)).feed
     }
   }catch(e){if(!ctrl.signal.aborted)error.value=(e as Error).message}
   finally{if(!ctrl.signal.aborted)loading.value=false}
@@ -164,6 +168,13 @@ onMounted(async()=>{
         <p v-for="g in report.top" :key="g.k">{{ g.k }}　+{{ g.gain.toLocaleString() }}</p><p v-if="!report.top.length">暂无重复游玩的提分记录</p>
       </section>
       <section v-else-if="tab===3" class="card">
+        <h3>好友动态 · 最近 30 次</h3>
+        <p v-if="!loading && !feed.length">暂无公开好友的游玩记录。</p>
+        <div v-for="(event,i) in feed" :key="i" class="activity">
+          <div><strong>{{ event.name }}</strong> · {{ charts.find(c=>c.id===event.song && c.diff===event.diff)?.title || event.song }} {{ diffs[event.diff] }}
+          <br><small>{{ new Date(event.time>1e11?event.time:event.time*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) }} 北京时间</small></div>
+          <strong><span v-if="event.record">新纪录 · </span>{{ event.score.toLocaleString() }}</strong>
+        </div>
         <h3>好友榜 · 仅公开主页</h3>
         <p v-if="!data.friends.length">暂无可展示的好友。</p>
         <p v-for="(f,i) in data.friends" :key="f.user_code"><router-link :to="'/u/'+f.user_code">{{ f.ptt==null?'—':i+1 }}　{{ f.name }}</router-link>　PTT {{ f.ptt==null?'—':(f.ptt/100).toFixed(3) }}　最近刷新最佳 {{ f.recent?date(f.recent):'—' }}</p>
@@ -178,6 +189,9 @@ onMounted(async()=>{
   </article>
 </template>
 <style scoped>
+.activity{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.activity span{color:var(--success)}
+.activity small{color:var(--text-dim)}
 .studio{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:10px;margin:16px 0}

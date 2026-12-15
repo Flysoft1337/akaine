@@ -206,6 +206,13 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         data = client.get(url).get_json()
         self.assertEqual(len(data["friends"]), 1)
         self.assertIsNone(data["friends"][0]["ptt"])
+        with closing(sqlite3.connect(self.log_db)) as logs:
+            logs.executemany("INSERT INTO user_score(user_id,song_id,difficulty,time_played,score) VALUES(?,?,?,?,?)",
+                             [(self.p3["user_id"],"test",2,t,score) for t,score in enumerate((9000000,9500000,9500000),1)])
+            logs.commit()
+        feed = client.get(url+"/log?mode=friends").get_json()["feed"]
+        self.assertEqual([r["record"] for r in feed],[False, True, False])
+        self.assertNotIn("ptt",feed[0])
         with closing(sqlite3.connect(self.game_db)) as db:
             db.execute("UPDATE user SET is_profile_public=0 WHERE user_id=?", (self.p3["user_id"],))
             db.commit()
@@ -214,6 +221,7 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertNotIn("plays",data)
         self.assertTrue(client.get(url+"/log?mode=export").get_json()["plays"])
         self.assertTrue(client.get(url+"/log?mode=count").get_json()["count"])
+        self.assertEqual(client.get(url+"/log?mode=friends").get_json()["feed"],[])
         self.assertEqual(client.get(url+"/log?mode=report&period=2026").status_code,200)
         sim = client.get(url+"?score=10000000&simulate=1").get_json()
         for c in sim["charts"]:
