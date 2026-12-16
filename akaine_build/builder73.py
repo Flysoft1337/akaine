@@ -18,7 +18,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from .android import MERGED_73, prepare_input
 from .apk import ROOT, is_signature_metadata, sha256_file
-from .dex_res import build_mod_assets, compose_dex_smali, patch_manifest_axml, patch_resources_arsc
+from .dex_res import build_mod_assets, compile_notice_dex, compose_dex_smali, patch_manifest_axml, patch_resources_arsc
 from .elf_tools import FeatureSpec, PortLock
 from .phase_a import PhaseAResult, build_phase_a_core, validate_shared_api_url
 from .phase_b import compile_native_modules_parallel, generate_abi_and_pins
@@ -497,6 +497,12 @@ def build_apk_731(cfg: BuildConfig, patch_root: Path = PATCH_ROOT_73) -> dict[st
             params=phase_b_params,
         )
         replacements.update(dex_out)
+
+        notice_dex = compile_notice_dex(
+            cfg.package, patch_root, work_dir / "phase_c_notice", tools
+        )
+        if notice_dex is not None:
+            replacements["classes4.dex"] = notice_dex
 
         res_dir = work_dir / "phase_c_res"
         res_dir.mkdir(parents=True, exist_ok=True)

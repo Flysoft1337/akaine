@@ -3477,6 +3477,22 @@ int locate_core(dl_phdr_info* module, size_t, void* result) {
     return 1;
 }
 
+void start_notice_fetch(JNIEnv* env) {
+    if (!env) return;
+    jclass cls = env->FindClass("org/cocos2dx/lib/AkaineNotice73");
+    if (!cls || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        if (cls) env->DeleteLocalRef(cls);
+        return;
+    }
+    jmethodID start = env->GetStaticMethodID(cls, "start", "()V");
+    if (start && !env->ExceptionCheck()) {
+        env->CallStaticVoidMethod(cls, start);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    env->DeleteLocalRef(cls);
+}
+
 void cache_files_dir(JNIEnv* env) {
     if (!env || g_files_dir[0] != '\0') return;
     jclass helper_cls = env->FindClass("org/cocos2dx/lib/Cocos2dxHelper");
@@ -3596,6 +3612,8 @@ Java_org_cocos2dx_lib_AkainePerf73_prepareNative(JNIEnv* env, jclass) {
     g_lru_scene_enter_ns = 0;
     reset_chat_ui_ptrs();
     init_chat_jni(env);
+    g_notice_shown_ver = -1;
+    start_notice_fetch(env);
 
     if (g_installed.load(std::memory_order_acquire)) {
         release_all_tex_pins(true);
@@ -3902,6 +3920,47 @@ int akaine_perf73_chat_snapshot(char* out_buf, int out_cap) {
     return static_cast<int>(pos);
 }
 
+// ---- notice JNI entries -----------------------------------------------------------
+// Must live inside the AKAINE_PERF_IS_731 branch: the #else half of this file is not
+// compiled for the 7.3.1 client, and placing them there made them silently disappear
+// from libakaine_perf73.so (and --gc-sections then dropped show_notice_dialog too).
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_cocos2dx_lib_AkainePerf73_nativeNoticeApiOrigin(JNIEnv* env, jclass) {
+    if (!g_api_origin[0]) return env->NewStringUTF("");
+    return env->NewStringUTF(g_api_origin);
+}
+
+// Called from Java once GET /notice/me has been parsed. ver<=0 means "no notice".
+extern "C" JNIEXPORT void JNICALL
+Java_org_cocos2dx_lib_AkainePerf73_nativeSetNotice(
+        JNIEnv* env, jclass, jint ver, jstring title, jstring body) {
+    if (ver <= 0) {
+        g_notice_ver.store(0, std::memory_order_release);
+        return;
+    }
+    if (title) {
+        const char* t = env->GetStringUTFChars(title, nullptr);
+        if (t) {
+            std::snprintf(g_notice_title, sizeof(g_notice_title), "%s", t);
+            env->ReleaseStringUTFChars(title, t);
+        }
+    } else {
+        g_notice_title[0] = '\0';
+    }
+    if (!body) {
+        g_notice_body[0] = '\0';
+        return;
+    }
+    const char* b = env->GetStringUTFChars(body, nullptr);
+    if (!b) return;
+    std::snprintf(g_notice_body, sizeof(g_notice_body), "%s", b);
+    env->ReleaseStringUTFChars(body, b);
+    g_notice_ver.store(static_cast<int32_t>(ver), std::memory_order_release);
+    g_notice_pending.store(true, std::memory_order_release);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Notice staged ver=%d body=%zu bytes",
+                        static_cast<int>(ver), std::strlen(g_notice_body));
+}
+
 
 #else
 
@@ -4143,43 +4202,6 @@ Java_org_cocos2dx_lib_AkainePerf73_prepareNative(JNIEnv*, jclass) {
         "Hooks active (base=%p ok=%d mode=" AKAINE_PERF_MODE "-reloc)",
         reinterpret_cast<void*>(base), ok ? 1 : 0);
     return ok ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT jstring JNICALL
-Java_org_cocos2dx_lib_AkainePerf73_nativeNoticeApiOrigin(JNIEnv* env, jclass) {
-    if (!g_api_origin[0]) return env->NewStringUTF("");
-    return env->NewStringUTF(g_api_origin);
-}
-
-// Called from Java once GET /notice/me has been parsed. ver<=0 means "no notice".
-extern "C" JNIEXPORT void JNICALL
-Java_org_cocos2dx_lib_AkainePerf73_nativeSetNotice(
-        JNIEnv* env, jclass, jint ver, jstring title, jstring body) {
-    if (ver <= 0) {
-        g_notice_ver.store(0, std::memory_order_release);
-        return;
-    }
-    if (title) {
-        const char* t = env->GetStringUTFChars(title, nullptr);
-        if (t) {
-            std::snprintf(g_notice_title, sizeof(g_notice_title), "%s", t);
-            env->ReleaseStringUTFChars(title, t);
-        }
-    } else {
-        g_notice_title[0] = '\0';
-    }
-    if (!body) {
-        g_notice_body[0] = '\0';
-        return;
-    }
-    const char* b = env->GetStringUTFChars(body, nullptr);
-    if (!b) return;
-    std::snprintf(g_notice_body, sizeof(g_notice_body), "%s", b);
-    env->ReleaseStringUTFChars(body, b);
-    g_notice_ver.store(static_cast<int32_t>(ver), std::memory_order_release);
-    g_notice_pending.store(true, std::memory_order_release);
-    __android_log_print(ANDROID_LOG_INFO, TAG, "Notice staged ver=%d body=%zu bytes",
-                        static_cast<int>(ver), std::strlen(g_notice_body));
 }
 
 extern "C" JNIEXPORT void JNICALL

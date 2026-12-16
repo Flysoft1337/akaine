@@ -527,6 +527,90 @@ def _render_partial_cache_clinit(bundle_urls: list[str], bundle_destinations: li
     return "\n".join(lines)
 
 
+def compile_notice_dex(
+    new_pkg: str,
+    patch_root: Path,
+    work_dir: Path,
+    tools: dict[str, Path],
+) -> Path | None:
+    """Compile smali/notice/AkaineNotice73.java.in into a standalone dex.
+
+    Returns the dex path (packed as classes4.dex) or None when the source is absent, so
+    builds without the notice feature keep working. ART native multidex picks up the extra
+    classes*.dex automatically on minSdk 24+, and _verify_apk_integrity allows members
+    that come from replacements.
+    """
+    notice_dir = patch_root / "smali" / "notice"
+    java_in = notice_dir / "AkaineNotice73.java.in"
+    if not java_in.is_file():
+        return None
+    d8_jar = tools.get("d8")
+    if d8_jar is None or not d8_jar.is_file():
+        raise FileNotFoundError("d8.jar not found (checked --d8 and <build-tools>/lib/d8.jar)")
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    src_dir = work_dir / "java"
+    cls_dir = work_dir / "classes"
+    dex_dir = work_dir / "dex"
+    for d in (src_dir, cls_dir, dex_dir):
+        d.mkdir(exist_ok=True)
+
+    rendered = java_in.read_text(encoding="utf-8").replace("__PACKAGE__", new_pkg)
+    java_path = src_dir / "AkaineNotice73.java"
+    java_path.write_text(rendered, encoding="utf-8", newline="\n")
+    # AkaineNotice73 references AkainePerf73, which lives in the app's own dex, so it is
+    # compiled against a stub that is deliberately excluded from the d8 inputs below.
+    stub_dir = notice_dir / "compile-stubs"
+    stub_paths = []
+    for s in sorted(p for p in stub_dir.rglob("*.java") if p.is_file()):
+        out_stub = src_dir / s.name
+        out_stub.write_text(
+            s.read_text(encoding="utf-8").replace("__PACKAGE__", new_pkg),
+            encoding="utf-8", newline="\n",
+        )
+        stub_paths.append(out_stub)
+
+    javac = _javac_for(tools["java"])
+    res = subprocess.run(
+        [str(javac), "--release", "8", "-encoding", "UTF-8", "-nowarn", "-d", str(cls_dir),
+         *(str(p) for p in [java_path, *stub_paths])],
+        cwd=work_dir,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"javac failed on AkaineNotice73:\n{res.stderr or res.stdout}")
+
+    classes = sorted(p for p in cls_dir.rglob("*.class")
+                     if p.name.startswith("AkaineNotice73"))
+    if not classes:
+        raise RuntimeError("javac produced no AkaineNotice73 classes")
+    res2 = subprocess.run(
+        [
+            str(tools["java"]),
+            "-cp",
+            str(d8_jar),
+            "com.android.tools.r8.D8",
+            "--min-api",
+            "24",
+            "--classpath",
+            str(cls_dir),
+            "--output",
+            str(dex_dir),
+            *(str(p) for p in classes),
+        ],
+        cwd=work_dir,
+        capture_output=True,
+        text=True,
+    )
+    if res2.returncode != 0:
+        raise RuntimeError(f"d8 failed on AkaineNotice73:\n{res2.stderr or res2.stdout}")
+    out = dex_dir / "classes.dex"
+    if not out.is_file():
+        raise RuntimeError("d8 produced no classes.dex for the notice helper")
+    return out
+
+
 def _compile_partial_cache_smali(
     new_pkg: str,
     bundle_urls: list[str],
