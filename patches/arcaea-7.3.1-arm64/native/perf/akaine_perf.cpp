@@ -260,6 +260,13 @@ uint64_t g_prewarm_last_save_frame = 0;
 constexpr int64_t kScrollIdleGateNs = 200000000ll;   // 200 ms scroll-idle gate (60/120/144/165 Hz invariant)
 constexpr int64_t kPredictDebounceNs = 240000000ll;  // 240 ms highlight settle before predictive preload
 constexpr int64_t kSceneLruSettleNs = 450000000ll;   // 450 ms post-transition settle before LRU scan
+// The static prewarmer used to submit one texture every frame. On the field device that
+// measured 139MB -> 783MB of pinned textures in ~11 s right after the first frame, which
+// is exactly the "hangs when connecting to the server" the player feels: the GL thread is
+// busy uploading while the menu still wants to animate. Drip instead of flood, and only
+// once the current scene has been idle long enough that the transition itself is over.
+constexpr int64_t kPrewarmSceneSettleNs = 2500000000ll;  // 2.5 s in a settled menu
+constexpr int64_t kPrewarmMinIntervalNs = 110000000ll;   // ~9 uploads/s (was 1/frame)
 
 char g_predict_ring[kPredictRingCap][kMaxPathLen]{};
 size_t g_predict_head = 0;
@@ -286,6 +293,8 @@ float g_last_song_group_scroll_y = 0.0f;
 int64_t g_last_scroll_active_ns = 0;
 Addr g_lru_last_scene = 0;
 int64_t g_lru_scene_enter_ns = 0;
+int64_t g_prewarm_next_ns = 0;
+bool g_prewarm_start_logged = false;
 
 // April Fools Mode state
 struct AfEntry {
@@ -1305,6 +1314,8 @@ void step_async_prewarm(Addr director) {
                                ((now_ns - g_last_scroll_active_ns) < kScrollIdleGateNs);
     const bool scene_settled = (g_lru_scene_enter_ns == 0) ||
                                ((now_ns - g_lru_scene_enter_ns) >= kSceneLruSettleNs);
+    const bool prewarm_settled = g_lru_scene_enter_ns != 0 &&
+                                 (now_ns - g_lru_scene_enter_ns) >= kPrewarmSceneSettleNs;
 
     if (g_predictive_enabled && is_songselect && (g_frame_count & 7ull) == 0ull) {
         if (*reinterpret_cast<const uint8_t*>(scene + 0x1c0) == 1u &&
@@ -1381,6 +1392,19 @@ void step_async_prewarm(Addr director) {
 
     // Priority 2: Static universal UI/Pack/ALL-Themes/Gameplay/Result prewarm (Tier S & Tier A only)
     if (!g_static_prewarm_enabled) return;
+
+    // Defer until the menu has settled, then rate-limit: scene changes (including the
+    // boot -> Start -> MainMenu walk) no longer compete with the prewarmer for GL time.
+    if (!prewarm_settled) return;
+    if (g_prewarm_next_ns != 0 && now_ns < g_prewarm_next_ns) return;
+    if (!g_prewarm_start_logged) {
+        g_prewarm_start_logged = true;
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+            "Async prewarm started throttled: total=%zu interval=%lldms (deferred %.1fs after scene settle)",
+            g_prewarm_count, static_cast<long long>(kPrewarmMinIntervalNs / 1000000ll),
+            static_cast<double>(kPrewarmSceneSettleNs) / 1e9);
+    }
+    g_prewarm_next_ns = now_ns + kPrewarmMinIntervalNs;
 
     if (g_prewarm_cursor >= g_prewarm_count) {
         if (!g_prewarm_done_logged && g_prewarm_queued > 0) {
@@ -3477,18 +3501,32 @@ int locate_core(dl_phdr_info* module, size_t, void* result) {
     return 1;
 }
 
+// One-shot: prepareNative runs again on every engine re-entry, and the Java worker
+// already guards itself, but re-arming here would make the fetch thread restart and
+// re-post the same announcement.
+static bool g_notice_fetch_started = false;
+
 void start_notice_fetch(JNIEnv* env) {
-    if (!env) return;
+    if (!env || g_notice_fetch_started) return;
     jclass cls = env->FindClass("org/cocos2dx/lib/AkaineNotice73");
     if (!cls || env->ExceptionCheck()) {
         env->ExceptionClear();
         if (cls) env->DeleteLocalRef(cls);
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Notice class unavailable");
         return;
     }
     jmethodID start = env->GetStaticMethodID(cls, "start", "()V");
-    if (start && !env->ExceptionCheck()) {
-        env->CallStaticVoidMethod(cls, start);
-        if (env->ExceptionCheck()) env->ExceptionClear();
+    if (!start || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(cls);
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Notice start() unavailable");
+        return;
+    }
+    g_notice_fetch_started = true;
+    env->CallStaticVoidMethod(cls, start);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Notice start() threw");
     }
     env->DeleteLocalRef(cls);
 }
@@ -3610,16 +3648,21 @@ Java_org_cocos2dx_lib_AkainePerf73_prepareNative(JNIEnv* env, jclass) {
     g_last_scroll_active_ns = 0;
     g_lru_last_scene = 0;
     g_lru_scene_enter_ns = 0;
+    g_prewarm_next_ns = 0;
+    g_prewarm_start_logged = false;
     reset_chat_ui_ptrs();
     init_chat_jni(env);
     g_notice_shown_ver = -1;
-    start_notice_fetch(env);
 
     if (g_installed.load(std::memory_order_acquire)) {
         release_all_tex_pins(true);
         g_prewarm_cursor = 0;
         g_prewarm_queued = 0;
         g_prewarm_done_logged = false;
+        // Re-entry skips the whole install path below, so the announcement has to be
+        // kicked here too - otherwise a player whose first prepareNative happened
+        // before the route was derived never fetches /notice/me at all.
+        start_notice_fetch(env);
         return JNI_TRUE;
     }
 
@@ -3724,6 +3767,9 @@ Java_org_cocos2dx_lib_AkainePerf73_prepareNative(JNIEnv* env, jclass) {
         g_chat_cls ? 1 : 0,
         g_chat_ui_pins_ok ? 1 : 0,
         g_api_origin);
+    // Only now is g_api_origin known; the fetch worker reads it through
+    // nativeNoticeApiOrigin(), so starting it any earlier makes every attempt a no-op.
+    start_notice_fetch(env);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 

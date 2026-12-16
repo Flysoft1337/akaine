@@ -5,17 +5,20 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
+import android.util.Log;
+
 /**
  * Fetches the in-game announcement from GET &lt;api origin&gt;/notice/me and hands it to the
  * native DialogLayer through {@code AkainePerf73.nativeSetNotice}.
  *
- * Kept deliberately dependency-free: it compiles under {@code javac --release 8} against
- * JDK classes only (no android.util.Log, no org.json), matching how the bundle-partial
+ * Kept dependency-light: it compiles under {@code javac --release 8} against JDK classes
+ * plus an android.util.Log compile-stub (no org.json), matching how the bundle-partial
  * helper is built. Retries a few times because the native side only knows the API origin
  * once the engine has decoded its baked route.
  */
 public final class AkaineNotice73 {
 
+    private static final String TAG = "AkaineNotice73";
     private static final int[] DELAYS_MS = {3000, 15000, 60000, 180000};
     private static final int MAX_BODY = 4096;
 
@@ -30,6 +33,7 @@ public final class AkaineNotice73 {
             return;
         }
         started = true;
+        Log.i(TAG, "start() called");
         Thread t = new Thread(new Runnable() {
             public void run() {
                 poll();
@@ -47,11 +51,13 @@ public final class AkaineNotice73 {
                 return;
             }
             String origin = AkainePerf73.nativeNoticeApiOrigin();
+            Log.i(TAG, "attempt " + attempt + " origin=" + origin);
             if (origin == null || origin.length() == 0) {
                 continue;
             }
             try {
                 String json = get(origin + "/notice/me");
+                Log.i(TAG, "response=" + (json == null ? "null" : json.substring(0, Math.min(140, json.length()))));
                 if (json == null) {
                     continue;
                 }
@@ -68,9 +74,11 @@ public final class AkaineNotice73 {
                     body = body.substring(0, MAX_BODY);
                 }
                 AkainePerf73.nativeSetNotice(ver, title, body);
+                Log.i(TAG, "handed notice ver=" + ver + " to native");
                 return;
-            } catch (Throwable ignored) {
+            } catch (Throwable e) {
                 // A missing announcement must never surface to the player.
+                Log.w(TAG, "notice poll failed: " + e);
             }
         }
     }

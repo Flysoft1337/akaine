@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -98,17 +99,17 @@ class AndroidClientBuilderTests(unittest.TestCase):
             ks = root / "release.p12"
             ks.write_bytes(b"p12")
 
-            base = dict(
-                source=source,
-                output=out_dir,
-                api_url="https://api.example.com/",
-                ndk=root / "ndk",
-                build_tools=root / "bt",
-                java=root / "java",
-                jadx=root / "jadx.jar",
-                keep_stock_catalogue_key=True,
-                without_akfc=True,
-            )
+            base: dict[str, Any] = {
+                "source": source,
+                "output": out_dir,
+                "api_url": "https://api.example.com/",
+                "ndk": root / "ndk",
+                "build_tools": root / "bt",
+                "java": root / "java",
+                "jadx": root / "jadx.jar",
+                "keep_stock_catalogue_key": True,
+                "without_akfc": True,
+            }
             resolved = _validate_build_config(BuildConfig(**base))
             self.assertEqual(resolved, out_dir.resolve() / "Akaine-7.3.1.apk")
 
@@ -215,21 +216,29 @@ class AndroidClientBuilderTests(unittest.TestCase):
         is meaningless (the bytes are still in the .tmp sibling, or the captured task
         pointer describes another transfer). That fabricated failure is what made the
         client discard a completed download and offer it again forever. The gate must now
-        fall through to the stock path unless the file is measurably shorter."""
+        fall through to the stock path unless the file is measurably shorter. The probe
+        also clobbers x0-x17 and x30, so every exit must restore them before the stock
+        tail-jump (rc7 ABI fix)."""
         gate = (PATCH_ROOT_73 / "gates" / "download_gates.S").read_text(encoding="utf-8")
         body = gate.split("download_success_size_gate:", 1)[1].split(".Loriginal:", 1)[0]
         self.assertIn("cmp x0, #0", body)
-        self.assertIn("b.le .Loriginal", body)   # unmeasurable/absent -> stock
-        self.assertIn("b.hs .Loriginal", body)   # equal or larger      -> stock decides
+        self.assertIn("b.le .Lstock", body)    # unmeasurable/absent -> stock
+        self.assertIn("b.hs .Lstock", body)    # equal or larger      -> stock decides
+        self.assertIn("cbz x0, .Lstock", body)  # no FileUtils singleton -> stock
         # only a strictly-shorter file may still force the digest failure
         self.assertEqual(body.count("b native_download_digest_failure"), 1)
-        self.assertLess(body.index("b.hs .Loriginal"), body.index("b native_download_digest_failure"))
+        self.assertLess(body.index("b.hs .Lstock"), body.index("b native_download_digest_failure"))
+        # ABI: the bl/blr probe destroys caller-saved regs and x30; both exits restore them
+        self.assertIn("save_scratch", body)
+        self.assertEqual(body.count("restore_scratch"), 2)
+        self.assertIn("str x30, [sp, #144]", gate)
+        self.assertIn("ldr x30, [sp, #144]", gate)
 
     def test_shared_route_xor_encodes_arbitrary_https_host_and_rejects_invalid(self):
         before_hex = "00" * 54
         encoded = bytes.fromhex(encode_shared_route_blob("https://api.example.com/", before_hex))
         self.assertEqual(len(encoded), 54)
-        decoded = bytes(c ^ k for c, k in zip(encoded, _SHARED_ROUTE_KS32)).split(b"\0", 1)[0]
+        decoded = bytes(c ^ k for c, k in zip(encoded, _SHARED_ROUTE_KS32, strict=False)).split(b"\0", 1)[0]
         self.assertEqual(decoded, b"https://api.example.com/")
 
         with self.assertRaisesRegex(ValueError, "https://"):
@@ -338,6 +347,65 @@ class AndroidClientBuilderTests(unittest.TestCase):
         self.assertEqual(src.count("uint64_t oldest_any = UINT64_MAX;"), 2)
         # the rc<=2 preference must stay as the first choice
         self.assertEqual(src.count("if (rc <= 2u && g_pins[i].last_active_frame < oldest)"), 2)
+
+    def test_added_dex_is_written_after_classes3(self):
+        """PMS walks classes<N>.dex in order and stops at the first gap, so an added
+        classes4.dex written before the deferred classes3.dex is never loaded."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "src.apk"
+            with zipfile.ZipFile(src, "w") as z:
+                z.writestr("AndroidManifest.xml", b"manifest")
+                z.writestr("classes.dex", b"dex1")
+                z.writestr("classes2.dex", b"dex2")
+                z.writestr("classes3.dex", b"dex3")
+                z.writestr("lib/arm64-v8a/libcocos2dcpp.so", b"lib")
+            dex4 = root / "classes4.dex"
+            dex4.write_bytes(b"dex4")
+            out = root / "out.apk"
+            _repack_unsigned_apk(src, {"classes4.dex": dex4}, out)
+            with zipfile.ZipFile(out) as z:
+                order = [n for n in z.namelist() if n.startswith("classes")]
+            self.assertEqual(
+                order, ["classes.dex", "classes2.dex", "classes3.dex", "classes4.dex"])
+
+    def test_playgames_provider_is_neutered_via_dex1_replace(self):
+        """The GPGS init provider pops sign-in UI on every boot; its onCreate must be
+        replaced wholesale, and the hook must route to classes.dex (not classes3)."""
+        from akaine_build.dex_res import _apply_replace_method_body, _is_dex1_target
+        from akaine_build.elf_tools import SmaliHookSpec
+
+        cls = "com/google/android/gms/games/provider/PlayGamesInitProvider"
+        self.assertTrue(_is_dex1_target(cls))
+        spec = json.loads((PATCH_ROOT_73 / "specs" / "mod.json").read_text(encoding="utf-8"))
+        hooks = [SmaliHookSpec.from_dict(h) for h in spec["native_module"]["smali_hooks"]
+                 if h["upstream_class"] == cls]
+        self.assertEqual(len(hooks), 1)
+        hook = hooks[0]
+        self.assertEqual(hook.mode, "replace_method_body")
+        self.assertEqual(hook.upstream_method, "onCreate()Z")
+
+        txt = (
+            ".method public final onCreate()Z\n"
+            "    .registers 4\n"
+            "    invoke-virtual {p0}, Landroid/content/ContentProvider;->getContext()Landroid/content/Context;\n"
+            "    move-result-object v0\n"
+            "    invoke-static {v0}, Lcom/google/android/gms/games/Games;->initialize(Landroid/content/Context;)V\n"
+            "    const/4 v0, 0x1\n"
+            "    return v0\n"
+            ".end method\n"
+            "\n"
+            ".method public query()V\n"
+            "    return-void\n"
+            ".end method\n"
+        )
+        out = _apply_replace_method_body(txt, hook)
+        self.assertNotIn("Games;->initialize", out)
+        self.assertIn("return v0", out)
+        self.assertIn(".method public query()V", out)
+        self.assertEqual(out.count(".end method"), 2)
+        with self.assertRaises(ValueError):
+            _apply_replace_method_body(".method public other()V\n.end method\n", hook)
 
 
 if __name__ == "__main__":

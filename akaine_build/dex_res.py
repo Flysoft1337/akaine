@@ -490,7 +490,20 @@ def _apply_perf_cap60_draw_frame(text: str, pace_method: str) -> str:
 
 
 def _is_dex1_target(rel_or_class: str) -> bool:
-    return rel_or_class.startswith(("low/", "moe/"))
+    # PlayGamesInitProvider lives in classes.dex; without this prefix its hooks would be
+    # routed to the classes3.dex pass and fail to find the class.
+    return rel_or_class.startswith(("low/", "moe/", "com/google/android/gms/games/provider/"))
+
+
+def _apply_replace_method_body(txt: str, hook: SmaliHookSpec) -> str:
+    """Swap a whole method for hook.invoke (which must be a complete .method block)."""
+    pat = re.compile(rf"(?ms)^\.method [^\n]*{re.escape(hook.upstream_method)}\n.*?^\.end method$")
+    m = pat.search(txt)
+    if not m:
+        raise ValueError(f"Method {hook.upstream_method} not found for replace_method_body")
+    if not hook.invoke.lstrip().startswith(".method ") or ".end method" not in hook.invoke:
+        raise ValueError("replace_method_body invoke must be a complete .method block")
+    return txt[: m.start()] + hook.invoke + txt[m.end():]
 
 
 def _render_string_array_init(field_name: str, values: list[str]) -> list[str]:
@@ -870,6 +883,8 @@ def _process_dex1(
                     raise ValueError(f"Expected unique return-void in {hook.upstream_method}")
                 body_new = body.replace("    return-void", hook.invoke + "\n\n    return-void", 1)
                 txt = txt.replace(body, body_new, 1)
+            elif hook.mode == "replace_method_body":
+                txt = _apply_replace_method_body(txt, hook)
             else:
                 raise ValueError(f"Unsupported dex1 hook mode: {hook.mode!r}")
             p.write_text(txt, encoding="utf-8", newline="\n")

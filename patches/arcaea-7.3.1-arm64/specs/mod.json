@@ -822,6 +822,14 @@
         "anchor_pattern": "    invoke-static {p1, p2}, Lorg/cocos2dx/lib/Cocos2dxRenderer;->nativeInit(II)V",
         "mode": "insert_before_anchor",
         "invoke": "    invoke-static {}, Lorg/cocos2dx/lib/AkaineMod73;->prepare()V"
+      },
+      {
+        "phase": "app_onCreate",
+        "priority": 5,
+        "upstream_class": "com/google/android/gms/games/provider/PlayGamesInitProvider",
+        "upstream_method": "onCreate()Z",
+        "mode": "replace_method_body",
+        "invoke": ".method public onCreate()Z\n    .registers 2\n\n    # Arclight: no Play Games on a private server. The stock provider auto-initializes\n    # the Games SDK on every process start, which pops the GPGS sign-in UI and stalls\n    # boot while GMS binds. Returning false skips initialization entirely.\n    const/4 v0, 0x0\n\n    return v0\n.end method"
       }
     ],
     "expected_jni_exports": [
