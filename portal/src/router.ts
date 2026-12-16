@@ -32,7 +32,7 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   await ensureAuthLoaded()
-  if (to.meta.requiresAuth && !authState.user) {
+  if (to.meta.requiresAuth && authState.loaded && !authState.user) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.name === 'login' && authState.user) {

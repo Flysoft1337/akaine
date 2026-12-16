@@ -115,7 +115,12 @@ async function onLogout() {
       <button :aria-expanded="more" @click="more=!more">{{ more?'收起':'更多' }}</button>
     </nav>
     <main class="container" @click="more=false">
-      <ProfileSkeleton v-if="openingProfile && !authState.loaded" />
+      <section v-if="route.meta.requiresAuth && !authState.loaded && !authState.loading" class="card" role="alert">
+        <h2>暂时无法确认登录状态</h2>
+        <p>连接恢复后可重新检查，无需再次输入密码。</p>
+        <a class="btn btn-primary" :href="route.fullPath">重新检查</a>
+      </section>
+      <ProfileSkeleton v-else-if="(route.meta.requiresAuth || openingProfile) && !authState.loaded" />
       <div v-else :key="$route.path" class="route-enter"><router-view /></div>
     </main>
   </div>

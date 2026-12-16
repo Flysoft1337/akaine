@@ -252,7 +252,7 @@ export async function requestJson<T>(url: string, init: RequestInit = {}): Promi
 
 export const portalApi = {
   getMe() {
-    return requestJson<MeResponse>('/portal/api/me')
+    return requestJson<MeResponse>('/portal/api/me', { cache: 'no-store', signal: AbortSignal.timeout(10000) })
   },
   login(username: string, password: string) {
     return requestJson<MeResponse>('/portal/api/auth/login', {

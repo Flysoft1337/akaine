@@ -73,15 +73,18 @@ export async function fetchMe(): Promise<void> {
       authState.user = res.user
       authState.refreshedAt = Date.now()
       setCsrfToken(res.csrf || '')
-    } else {
+    } else if (res.authenticated === false) {
       clearSession()
+    } else {
+      return
     }
+    authState.loaded = true
   } catch (err) {
     if (authState.user === previous && err instanceof ApiError && err.status === 401) {
       clearSession()
+      authState.loaded = true
     }
   } finally {
-    authState.loaded = true
     authState.loading = false
   }
 }
