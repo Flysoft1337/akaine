@@ -296,6 +296,49 @@ class AndroidClientBuilderTests(unittest.TestCase):
         self.assertIn("video_af", ids)
         self.assertIn("perf_120fps", ids)
 
+    def test_gates_never_dereference_a_call_result_without_a_null_check(self):
+        """Both native crashes found in this build were `bl <factory>` immediately
+        followed by `ldr xN, [x0]` with no guard (the intro video member, and the
+        FileUtils singleton inside the download/video gates). Keep that pattern out."""
+        import re
+
+        call_re = re.compile(r"^bl\s+\S+")
+        guard_re = re.compile(r"^(cbz|cbnz|tbz|tbnz|cmp|cmn|b\.\w+|bnz|b)\b")
+        deref_re = re.compile(r"^ldr\s+x\d+,\s*\[x0\]$")
+
+        offenders = []
+        for path in sorted((PATCH_ROOT_73 / "gates").glob("*.S")):
+            lines = [raw.strip() for raw in path.read_text(encoding="utf-8").splitlines()]
+            for i, line in enumerate(lines):
+                if not call_re.match(line):
+                    continue
+                for j in range(i + 1, min(i + 5, len(lines))):
+                    nxt = lines[j]
+                    if not nxt or nxt.startswith("//"):
+                        continue
+                    if guard_re.match(nxt):
+                        break
+                    if deref_re.match(nxt):
+                        offenders.append(f"{path.name}:{j + 1} after bl at line {i + 1}")
+                        break
+        self.assertEqual(offenders, [], f"unguarded dereference after bl: {offenders}")
+
+    def test_texture_lru_can_always_find_a_victim(self):
+        """Pinning bumps a texture's refcount (rc+1), so the rc<=2 victim filter can never
+        select a texture that is actually in use: both eviction loops gave up and the
+        field logs showed `pinned=959 bytes=824MB evictions=0` plus
+        `Async prewarm stopped at 78% budget`. Dropping our own pin is safe regardless of
+        other holders, so each loop must fall back to the oldest pin instead of breaking."""
+        src = (PATCH_ROOT_73 / "native" / "perf" / "akaine_perf.cpp").read_text(encoding="utf-8")
+        loops = [name for name in ("maintain_texture_cache_lru", "ensure_predictive_headroom")
+                 if f"void {name}(" in src]
+        self.assertEqual(len(loops), 2, loops)
+        self.assertEqual(src.count("\n        if (victim == g_pin_count) break;"), 0,
+                         "an eviction loop still gives up without a fallback")
+        self.assertEqual(src.count("uint64_t oldest_any = UINT64_MAX;"), 2)
+        # the rc<=2 preference must stay as the first choice
+        self.assertEqual(src.count("if (rc <= 2u && g_pins[i].last_active_frame < oldest)"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

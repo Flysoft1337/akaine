@@ -67,6 +67,7 @@ resolve_video_bga_and73:
 .Lskip_free_fname:
     // FileUtils::getInstance()->isFileExist(full_path) (vtable +0x110)
     bl native_fileutils
+    cbz x0, .Lnot_found              // no singleton -> treat as "no video media"
     ldr x8, [x0]
     ldr x8, [x8, #0x110]
     add x1, sp, #0x20

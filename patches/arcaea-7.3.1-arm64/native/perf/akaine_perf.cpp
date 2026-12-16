@@ -1166,7 +1166,21 @@ void maintain_texture_cache_lru(Addr director) {
                 }
             }
         }
-        if (victim == g_pin_count) break;
+        if (victim == g_pin_count) {
+            // No low-refcount candidate. Releasing our own pin is still safe: cocos and
+            // any live sprite hold their own references, so the texture cannot be freed
+            // out from under them. Without this fallback the LRU never evicted anything
+            // (field logs showed pinned=959 / 824MB with evictions=0) because pinning
+            // itself bumps the refcount above the rc<=2 filter.
+            uint64_t oldest_any = UINT64_MAX;
+            for (size_t i = 0; i < g_pin_count; ++i) {
+                if (g_pins[i].last_active_frame < oldest_any) {
+                    oldest_any = g_pins[i].last_active_frame;
+                    victim = i;
+                }
+            }
+            if (victim == g_pin_count) break;
+        }
         const PinnedTex evicted = g_pins[victim];
         g_pins[victim] = g_pins[--g_pin_count];
         if (g_pinned_bytes >= evicted.bytes) g_pinned_bytes -= evicted.bytes;
@@ -1217,7 +1231,19 @@ void ensure_predictive_headroom(Addr base, uint64_t reserve_bytes) {
                 }
             }
         }
-        if (victim == g_pin_count) break;
+        if (victim == g_pin_count) {
+            // Same rc<=2 trap as maintain_texture_cache_lru: without a fallback no
+            // headroom can ever be created, which is what produced the field log
+            // "Async prewarm stopped at 78% budget" while evictions stayed at 0.
+            uint64_t oldest_any = UINT64_MAX;
+            for (size_t i = 0; i < g_pin_count; ++i) {
+                if (g_pins[i].last_active_frame < oldest_any) {
+                    oldest_any = g_pins[i].last_active_frame;
+                    victim = i;
+                }
+            }
+            if (victim == g_pin_count) break;
+        }
         const PinnedTex evicted = g_pins[victim];
         g_pins[victim] = g_pins[--g_pin_count];
         if (g_pinned_bytes >= evicted.bytes) g_pinned_bytes -= evicted.bytes;

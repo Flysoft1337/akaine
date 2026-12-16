@@ -8,6 +8,7 @@ download_success_size_gate:
     cmp x8, #1
     b.lt .Loriginal
     bl native_fileutils_singleton
+    cbz x0, .Loriginal               // FileUtils singleton unavailable -> stock path
     ldr x8, [x0]
     ldr x8, [x8, #0x158]
     sub x1, x29, #0x70
