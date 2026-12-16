@@ -72,6 +72,32 @@ def inventory(target):
 
 
 def register(bp):
+    @bp.route("/qq-members", methods=["GET", "POST"])
+    @login_required
+    def qq_members():
+        from portal.qq_membership import manage
+        with closing(open_game_rw(Constant.SQLITE_DATABASE_PATH)) as db, db:
+            if request.method == "POST":
+                try:
+                    manage(db, request.form.get("action"), request.form.get("identity"),
+                           str(g.user["username"]))
+                except ValueError:
+                    abort(400)
+                return redirect(url_for("index.qq_members"), code=303)
+            policy = db.execute("""SELECT enabled,datetime(checked,'unixepoch','+8 hours') AS checked
+                                 FROM portal_qq_policy WHERE id=1""").fetchone()
+            rows = db.execute("""SELECT s.*, u.name, q.user_id,
+                      datetime(s.due,'unixepoch','+8 hours') AS deadline
+                      FROM portal_qq_state s JOIN portal_qq_invite q USING(identity)
+                      LEFT JOIN user u ON u.user_id=q.user_id WHERE q.user_id IS NOT NULL
+                      ORDER BY s.paused DESC, s.due DESC, u.name""").fetchall()
+            events = db.execute("""SELECT datetime(l.stamp,'unixepoch','+8 hours') AS stamp,
+                      u.name,s.suffix,l.action,l.actor FROM portal_qq_log l
+                      LEFT JOIN portal_qq_state s USING(identity) LEFT JOIN portal_qq_invite q USING(identity)
+                      LEFT JOIN user u ON u.user_id=q.user_id ORDER BY l.id DESC LIMIT 100""").fetchall()
+        return render_template("web/qq_members.html", policy=policy, rows=rows, events=events), 200, {
+            "Cache-Control": "private, no-store"}
+
     @bp.get("/performance")
     @login_required
     def performance():

@@ -370,6 +370,70 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
             self.assertEqual(client.post(path,data=data).status_code,303)
             self.assertEqual(snapshot()[1],"invalid")
 
+    def test_qq_grace_and_restore(self):
+        from portal.qq_membership import reconcile, identity_for
+        from core.user import UserAuth, UserLogin
+        from core.error import UserBan, NoAccess
+        from core.qq_access import suspended
+        key, qq = b"fixture", "123456"
+        ident = identity_for(key, qq)
+        uid = self.p1["user_id"]
+        with closing(sqlite3.connect(self.game_db)) as db:
+            db.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
+            db.execute("INSERT INTO portal_qq_invite VALUES(?,?,?, ?,1)", (ident,"nonce","digest",uid))
+            db.execute("INSERT INTO login VALUES(?,?,1,'ip','dev')", ("test-group-token",uid))
+            db.commit()
+            game = UserAuth(db.cursor())
+            game.token = "test-group-token"
+            self.assertEqual(game.token_get_id(), uid)
+            scores = db.execute("SELECT * FROM best_score").fetchall()
+            portal_client = self._make_portal_client()
+            credentials = {"username":"FeatAlpha","password":self.pw1}
+            login = "/portal/api/auth/login"
+            self.assertEqual(portal_client.post(login,json=credentials).status_code,200)
+            def sync(t, roster):
+                return reconcile(self.game_db, key, roster, now=t)
+            self.assertEqual(reconcile(self.game_db,key,departed=ident,now=100),400)
+            self.assertEqual(sync(399,set()),400)
+            self.assertFalse(suspended(db,uid))
+            self.assertIsNone(sync(399,{qq}))
+            self.assertEqual(sync(500,set()),800)
+            self.assertEqual(sync(799,set()),800)
+            self.assertIsNone(sync(800,set()))
+            self.assertTrue(suspended(db,uid))
+            with self.assertRaises(NoAccess):
+                game.token_get_id()
+            with self.assertRaises(UserBan):
+                UserLogin(db.cursor()).login("FeatAlpha",self.pw1)
+            self.assertFalse(portal_client.get("/portal/api/me").get_json()["authenticated"])
+            self.assertEqual(portal_client.post(login,json=credentials).status_code,403)
+            client = self._make_web_client()
+            path = "/web/qq-members"
+            self.assertIn("已暂停",client.get(path).text)
+            csrf = self._get_csrf(client)
+            def change(action):
+                self.assertEqual(client.post(path,data=dict(action=action,identity=ident,csrf_token=csrf)).status_code,303)
+            change("release")
+            sync(999,set())
+            self.assertFalse(suspended(db,uid))
+            sync(1000,{qq})
+            change("allow")
+            self.assertIsNone(sync(1100,set()))
+            change("remove")
+            self.assertEqual(sync(1101,set()),1401)
+            change("disable")
+            self.assertIsNone(sync(1500,set()))
+            change("enable")
+            self.assertEqual(sync(1501,set()),1801)
+            sync(1801,set())
+            self.assertTrue(suspended(db,uid))
+            db.execute("UPDATE user SET ban_flag='1:9999999999999' WHERE user_id=?",(uid,))
+            db.commit()
+            sync(1802,{qq})
+            self.assertFalse(suspended(db,uid))
+            self.assertEqual(portal_client.post(login,json=credentials).get_json()["error"],"account_banned")
+            self.assertEqual(db.execute("SELECT * FROM best_score").fetchall(),scores)
+
     def test_qq_invitation(self):
         from portal.qq_invites import handle_command
         with closing(sqlite3.connect(self.game_db)) as db:
@@ -443,6 +507,7 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         uid = self.p1["user_id"]
         other = self.p2["user_id"]
         with closing(sqlite3.connect(self.game_db)) as conn:
+            conn.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
             conn.executescript((SERVER_ROOT / "portal/admin.sql").read_text())
             conn.execute("INSERT INTO portal_admin VALUES (?, 'super')", (uid,))
             conn.commit()
@@ -470,6 +535,10 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         home = client.get(path)
         self.assertEqual(home.status_code, 200)
         self.assertIn(path+"permissions", home.text)
+        self.assertIn(path+"qq-members", home.text)
+        self.assertIn(csrf, client.get(path+"qq-members").text)
+        self.assertEqual(client.post(path+"qq-members", data={"action":"disable"}).status_code,403)
+        self.assertEqual(client.post(path+"qq-members", data={"action":"disable","csrf_token":csrf}).status_code,303)
         for route in ["permissions", "allplayer", "allsong", "create-player", "allredeem", "status", "performance"]:
             result = client.get(path+route)
             self.assertEqual(result.status_code, 200, route)
@@ -492,7 +561,7 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(staff.get(path).status_code, 401)
         token = login(staff, "FeatBeta", self.pw2)["csrf"]
         self.assertEqual(staff.get(path).status_code, 200)
-        for target in ["operations", "permissions", "status", f"player/{uid}"]:
+        for target in ["operations", "qq-members", "permissions", "status", f"player/{uid}"]:
             self.assertEqual(staff.get(path+target).status_code, 403)
         resp = staff.post(path+"operations", data={"action": "import", "csrf_token": token,
                           "file": (io.BytesIO(b"{}"), "p.json")}, content_type="multipart/form-data")

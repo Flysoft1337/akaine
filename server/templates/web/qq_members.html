@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block title %}QQ 群绑定{% endblock %}
+{% block header %}<h1>QQ 群绑定</h1>{% endblock %}
+{% macro action(id, op, label) %}
+<form method="post" style="display:inline-block;margin:3px">
+<input type="hidden" name="csrf_token" value="{{ session['_csrf_token'] }}">
+<input type="hidden" name="identity" value="{{ id }}">
+<button type="submit" name="action" value="{{ op }}">{{ label }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+<p>最近完整核验（北京时间） · {{ policy.checked or '等待机器人连接' }}</p>
+<p>自动暂停 · {{ '已启用' if policy.enabled else '已关闭' }}
+{{ action('', 'disable' if policy.enabled else 'enable', '关闭并解除群限制' if policy.enabled else '启用自动暂停') }}</p>
+<p>离群 5 分钟后再次核验。手动放行仅对本次离群生效，白名单持续有效。所有操作均保留管理员封禁。</p>
+<h2>绑定账号 · {{ rows|length }}</h2>
+<div style="overflow:auto"><table>
+<thead><tr><th>玩家</th><th>QQ 尾号</th><th>最近群状态</th><th>群限制</th><th>操作</th></tr></thead>
+<tbody>{% for r in rows %}<tr>
+<td>{{ r.name or '已删除' }} · {{ r.user_id }}</td><td>{{ r.suffix or '—' }}</td>
+<td>{{ '待核验' if r.present is none else ('在群' if r.present else '已离群') }}</td>
+<td>{% if r.exempt %}白名单{% elif r.paused %}已暂停{% elif r.released %}本次放行{% elif r.deadline %}等待复核 · {{ r.deadline }}{% else %}无限制{% endif %}</td>
+<td>{% if r.paused or r.due %}{{ action(r.identity, 'release', '手动放行') }}{% endif %}
+{{ action(r.identity, 'remove' if r.exempt else 'allow', '移出白名单' if r.exempt else '加入白名单') }}</td>
+</tr>{% else %}<tr><td colspan="5">暂无 QQ 绑定账号</td></tr>{% endfor %}</tbody></table></div>
+<h2>最近 100 条记录</h2>
+<div style="overflow:auto"><table><thead><tr><th>北京时间</th><th>玩家 / QQ 尾号</th><th>变更</th><th>操作人</th></tr></thead>
+<tbody>{% for e in events %}<tr><td>{{ e.stamp }}</td><td>{{ e.name or '—' }} / {{ e.suffix or '—' }}</td><td>{{ e.action }}</td><td>{{ e.actor }}</td></tr>
+{% else %}<tr><td colspan="4">暂无记录</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}
