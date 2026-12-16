@@ -273,6 +273,33 @@ class PortalTests(unittest.TestCase):
             with patch("portal.auth.time.time",return_value=expiring.expires_at+1):
                 self.assertIsNone(auth.get_session(expiring.sid))
 
+    def test_parallel_render_and_rooms(self):
+        import time
+        import portal.routes as routes
+        from concurrent.futures import ThreadPoolExecutor
+        routes._load_renderers(SERVER_ROOT, SERVER_ROOT / "assets")
+        def fetch(url):
+            return self.app.test_client().get(url).status_code
+        def render(*args,**kwargs):
+            time.sleep(.12)
+            return b"image"
+        with ThreadPoolExecutor(6) as pool:
+            for target,path in [("b30n_generator.render_b30n2","b50?style=wide"),
+                                ("score_card_renderer.render_score_card","score?song_id=fractureray&difficulty=2")]:
+                with patch(target,side_effect=render) as fn:
+                    url = "/portal/api/players/PortalOne/render/"+path
+                    self.assertEqual(list(pool.map(fetch,[url]*6)),[200]*6)
+                    self.assertEqual(fn.call_count,1)
+            with patch.object(Config,"LINKPLAY_HOST","localhost"),patch.object(Config,"LINKPLAY_TCP_PORT",10901),patch(
+                "core.linkplay.RemoteMultiPlayer.get_rooms",return_value={"rooms":[]}) as fn:
+                url="/portal/api/linkplay/rooms"
+                self.assertEqual(list(pool.map(fetch,[url]*6)),[200]*6)
+                self.assertEqual(fn.call_count,1)
+                time.sleep(1.05)
+                fn.side_effect=TimeoutError
+                self.assertEqual(self.client.get(url).get_json()["status"],"offline")
+                self.assertEqual(fn.call_count,2)
+
     def test_scores_recent_and_render_disk_cache(self):
         scores = self.client.get("/portal/api/players/PortalOne/scores?q=fracture&difficulty=2&clear=fr")
         self.assertEqual(scores.status_code, 200)

@@ -1928,17 +1928,31 @@ def create_blueprint(
             if not _ro_pooled:
                 conn.close()
 
+    room_lock = threading.Lock()
+    room_snapshot = None
+    room_expiry = 0.0
+
     @bp.get("/linkplay/rooms")
     def linkplay_rooms():
+        nonlocal room_expiry, room_snapshot
         host = str(getattr(Config, "LINKPLAY_HOST", "") or "").strip()
         port = int(getattr(Config, "LINKPLAY_TCP_PORT", 0) or 0)
         display_host = str(getattr(Config, "LINKPLAY_DISPLAY_HOST", "") or "").strip()
         if not host or port <= 0:
             return jsonify({"status": "disabled", "display_host": display_host, "rooms": []})
+        with room_lock:
+            if time.monotonic() >= room_expiry:
+                room_snapshot = fetch_rooms()
+                room_expiry = time.monotonic() + 1.0
+            return jsonify(display_host=display_host, **room_snapshot)
+
+    def fetch_rooms():
         try:
             from core.linkplay import RemoteMultiPlayer
 
-            data = RemoteMultiPlayer().get_rooms(offset=0, limit=30)
+            remote = RemoteMultiPlayer()
+            remote.timeout = 1.0
+            data = remote.get_rooms(offset=0, limit=30)
             raw_rooms = data.get("rooms", []) if isinstance(data, dict) else []
             rooms = []
             for rm in raw_rooms:
@@ -1970,9 +1984,9 @@ def create_blueprint(
                     "song_idx": rm.get("song_idx"),
                     "players": players,
                 })
-            return jsonify({"status": "online", "display_host": display_host, "rooms": rooms})
+            return {"status": "online", "rooms": rooms}
         except Exception:
-            return jsonify({"status": "offline", "display_host": display_host, "rooms": []})
+            return {"status": "offline", "rooms": []}
 
     @bp.post("/account/redeem")
     def account_redeem_code():

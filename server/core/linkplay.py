@@ -5,7 +5,7 @@ import socket
 from base64 import b64decode, b64encode
 from json import dumps, loads
 from threading import RLock
-from time import time
+from time import monotonic, time
 
 from core.config_manager import Config
 from core.error import ArcError, Timeout
@@ -52,12 +52,17 @@ def _match_rating_ptt_from_wire(wire_ptt: int) -> float:
     return val
 
 
-def _recv_exact(sock: socket.socket, length: int) -> bytes:
+def _recv_exact(sock: socket.socket, length: int, deadline=None) -> bytes:
     if length == 0:
         return b''
     chunks = []
     remaining = length
     while remaining > 0:
+        if deadline is not None:
+            left = deadline - monotonic()
+            if left <= 0:
+                raise socket.timeout()
+            sock.settimeout(left)
         chunk = sock.recv(remaining)
         if not chunk:
             raise ArcError('Unexpected EOF from link play server.', status=400)
@@ -157,6 +162,7 @@ class Room:
 
 
 class RemoteMultiPlayer:
+    timeout = None
 
     def __init__(self) -> None:
         self.user: 'Player' = None
@@ -168,19 +174,20 @@ class RemoteMultiPlayer:
         return dict(self.room.to_dict(), **self.user.to_dict())
 
     @staticmethod
-    def tcp(data: bytes) -> bytes:
+    def tcp(data: bytes, timeout=None) -> bytes:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.settimeout(Constant.LINKPLAY_TIMEOUT)
+            deadline = monotonic() + timeout if timeout else None
+            sock.settimeout(timeout or Constant.LINKPLAY_TIMEOUT)
             try:
                 sock.connect((_linkplay_host(), _linkplay_tcp_port()))
                 sock.sendall(data)
-                cipher_len = int.from_bytes(_recv_exact(sock, 8), byteorder='little')
+                cipher_len = int.from_bytes(_recv_exact(sock, 8, deadline), byteorder='little')
                 if cipher_len < 0 or cipher_len > Constant.LINKPLAY_TCP_MAX_LENGTH:
                     raise ArcError(
                         'Too long body from link play server', status=400)
-                iv = _recv_exact(sock, 12)
-                tag = _recv_exact(sock, 16)
-                ciphertext = _recv_exact(sock, cipher_len)
+                iv = _recv_exact(sock, 12, deadline)
+                tag = _recv_exact(sock, 16, deadline)
+                ciphertext = _recv_exact(sock, cipher_len, deadline)
                 received = aes_gcm_128_decrypt(
                     _tcp_aes_key(), b'', iv, ciphertext, tag)
             except socket.timeout as e:
@@ -196,7 +203,7 @@ class RemoteMultiPlayer:
             _tcp_aes_key(), dumps(data).encode('utf-8'), b'')
         send_data = _linkplay_auth().encode(
             'utf-8') + len(ciphertext).to_bytes(8, byteorder='little') + iv + tag + ciphertext
-        recv_data = self.tcp(send_data)
+        recv_data = self.tcp(send_data, self.timeout) if self.timeout else self.tcp(send_data)
         self.data_recv = loads(recv_data)
 
         code = self.data_recv['code']
