@@ -1,4 +1,5 @@
 import json
+import shutil
 import sqlite3
 import time
 from contextlib import closing
@@ -58,18 +59,68 @@ def collect(db, path):
         db.execute("INSERT OR REPLACE INTO offsets VALUES(?,?,?)",(key,pos,int(stat.st_mtime)))
 
 
+def capture_resources(db, now):
+    cpu = list(map(int, Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
+    total, idle = sum(cpu), cpu[3]+cpu[4]
+    previous = db.execute("SELECT ts,total,idle FROM resources ORDER BY ts DESC LIMIT 1").fetchone()
+    busy = None
+    if previous and now-previous[0] < 120 and total > previous[1] and idle >= previous[2]:
+        busy = 100*(1-(idle-previous[2])/(total-previous[1]))
+    mem = {k:int(v) for k,v,*_ in (row.split() for row in Path("/proc/meminfo").read_text().splitlines())}
+    disk = shutil.disk_usage("/srv")
+    db.execute("INSERT OR REPLACE INTO resources VALUES(?,?,?,?,?,?)",
+               (now,total,idle,busy,100*(1-mem["MemAvailable:"]/mem["MemTotal:"]),100*disk.used/disk.total))
+    db.execute("DELETE FROM resources WHERE ts<?",(now-8*86400,))
+
+
+def resource_history(hours):
+    now = int(time.time())
+    start = now-hours*3600
+    step = {1:60,24:300,168:3600}[hours]
+    if not DB.is_file():
+        return []
+    with closing(sqlite3.connect(DB.as_uri()+"?mode=ro",uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='resources'").fetchone():
+            return []
+        rows = db.execute("""SELECT ts/? AS bucket,avg(cpu),avg(memory),avg(disk)
+            FROM resources WHERE ts BETWEEN ? AND ? GROUP BY bucket ORDER BY bucket""",
+            (step,start,now)).fetchall()
+    charts = []
+    for col, label in enumerate(("CPU","内存","系统盘"),1):
+        series, values = [], []
+        previous = None
+        for row in rows:
+            value = row[col]
+            if value is None:
+                continue
+            bucket = row[0]
+            if previous is None or bucket != previous+1:
+                series.append([])
+            x = (bucket-start//step)*600/(hours*3600//step)
+            series[-1].append(f"{x:.1f},{100-value:.2f}")
+            previous = bucket
+            values.append(value)
+        if values:
+            charts.append(dict(name=label,latest=values[-1],peak=max(values),
+                               stamp=time.strftime("%m-%d %H:%M",time.gmtime(previous*step+28800)),
+                               segments=[" ".join(s) for s in series]))
+    return charts
+
+
 def sample():
     now = int(time.time())
     api = read_api("health")
     link = read_api("linkplay/rooms")
     with closing(sqlite3.connect(DB)) as db, db:
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS resources(ts INTEGER PRIMARY KEY,total,idle,cpu,memory,disk);
         CREATE TABLE IF NOT EXISTS samples(ts INTEGER PRIMARY KEY,api,charts,link,maintenance);
         CREATE TABLE IF NOT EXISTS traffic(day INTEGER PRIMARY KEY,song,bundle,apk,api,web);
         CREATE TABLE IF NOT EXISTS offsets(inode TEXT PRIMARY KEY,pos,modified);
         """)
         db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?)",(now,"database" in api,
                    bool(api.get("database")),link.get("status")=="online",bool(api.get("maintenance"))))
+        capture_resources(db,now)
         for path in LOGS.glob("arclight-*.log"):
             collect(db,path)
         db.execute("DELETE FROM samples WHERE ts<?",(now-8*86400,))

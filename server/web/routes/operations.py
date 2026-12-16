@@ -72,6 +72,27 @@ def inventory(target):
 
 
 def register(bp):
+    @bp.get("/performance")
+    @login_required
+    def performance():
+        from portal.performance import measurements
+        from portal.telemetry import resource_history
+
+        hours = request.args.get("hours",24,type=int)
+        if hours not in (1,24,168):
+            abort(400)
+        try:
+            charts = resource_history(hours)
+        except sqlite3.Error:
+            charts = []
+        try:
+            result, stamp = Path("/var/lib/arclight-verify/latest").read_text().split()
+            check = ("通过" if result=="ok" else "失败") + time.strftime(" · %Y-%m-%d %H:%M", time.gmtime(int(stamp)+28800))
+        except (OSError,ValueError):
+            check = "暂无校验结果"
+        return render_template("web/performance.html", charts=charts, hours=hours,
+                               rows=measurements.summary(), check=check), 200, {"Cache-Control":"private, no-store"}
+
     @bp.route("/operations", methods=["GET", "POST"])
     @login_required
     def operations():

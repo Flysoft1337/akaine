@@ -35,6 +35,7 @@ import server
 from server import external_v1
 from server.multiplayer import render_room_share_page
 import web.index
+from portal.performance import measurements
 import web.login
 # import webapi
 from core import maintenance
@@ -49,6 +50,7 @@ from server.func import error_return
 
 app = Flask(__name__)
 install_fast_json(app)
+measurements.install(app)
 
 _MAINTENANCE_BLOCKED_PREFIXES = (
     '/auth/',

@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block title %}性能监控{% endblock %}
+{% block header %}<h1>性能监控</h1>{% endblock %}
+{% block content %}
+<style>
+.metrics{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+.metrics article{padding:16px;border:1px solid #8484bc55;border-radius:16px;min-width:0}
+.metrics svg{display:block;width:100%;height:116px;overflow:visible;background:linear-gradient(#9092ca30 1px,transparent 1px) 0 0/100% 50%;border-bottom:1px solid #9092ca55}
+.metrics section{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.metrics strong{font-size:1.35rem}
+.metrics small{font-size:12px}
+.metric-line{display:grid;grid-template-columns:36px 1fr;gap:6px;margin:16px 0 8px}
+.metric-line aside{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:11px}
+.metric-tools{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-bottom:16px}
+.metric-tools a[aria-current]{font-weight:bold;text-decoration:underline}
+.metric-table table{width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+.metric-table td:not(:first-child){text-align:right}
+</style>
+<div class="metric-tools">
+{% for h,label in [(1,'1 小时'),(24,'24 小时'),(168,'7 天')] %}
+<a href="?hours={{ h }}" {% if h==hours %}aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}
+<a href="?hours={{ hours }}">刷新数据</a>
+</div>
+<h2>服务器资源</h2>
+<p>北京时间 · 每分钟采样，按 {{ {1:1,24:5,168:60}[hours] }} 分钟取平均。空白表示未采样。</p>
+<div class="metrics">
+{% for chart in charts %}
+<article style="--line:{{ ['#9680ff','#16b998','#369ef1'][loop.index0] }}">
+<section><b>{{ chart.name }}</b><strong>{{ '%.1f'|format(chart.latest) }}%</strong></section>
+<div class="metric-line"><aside><span>100%</span><span>50%</span><span>0%</span></aside>
+<svg role="img" aria-label="{{ chart.name }} 使用率" viewBox="0 0 600 100" preserveAspectRatio="none">
+{% for points in chart.segments %}{% if ' ' in points %}
+<polyline points="{{ points }}" fill="none" stroke="var(--line)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+{% else %}<circle cx="{{ points.split(',')[0] }}" cy="{{ points.split(',')[1] }}" r="3" fill="var(--line)"/>{% endif %}{% endfor %}
+</svg></div>
+<section><small>{{ hours }} 小时前</small><small>{{ hours/2 }} 小时前</small><small>现在</small></section>
+<p>峰值 {{ '%.1f'|format(chart.peak) }}% · 最新时段 {{ chart.stamp }}</p>
+</article>
+{% else %}<p>等待资源采样</p>{% endfor %}
+</div>
+<p>每周异地备份恢复校验 · {{ check }}</p>
+<h2>API 性能 · 近 15 分钟</h2>
+<p>当前进程最近 30,000 次请求，按 P95 降序。耗时单位为毫秒，慢请求 ≥ 500 毫秒。仅统计服务端处理时间，重启后重新累计。</p>
+<div class="table-wrap metric-table"><table><thead><tr>
+{% for title in ['接口','请求数','P50','P95','最慢','慢请求','4xx','5xx','5xx 错误率'] %}<th>{{ title }}</th>{% endfor %}
+</tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ r.count }}</td>
+{% for v in [r.p50,r.p95,r.peak] %}<td>{{ '%.1f'|format(v) }}</td>{% endfor %}
+<td>{{ r.slow }}</td><td>{{ r.client }}</td><td>{{ r.errors }}</td><td>{{ '%.2f'|format(100*r.errors/r.count) }}%</td></tr>
+{% else %}<tr><td colspan="9">暂无请求</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

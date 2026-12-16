@@ -277,6 +277,25 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(client.post(path,headers={PORTAL_CSRF_HEADER:csrf}).status_code,200)
         self.assertNotIn(b,[r[0] for r in client.get(url).get_json()["friends"]])
 
+    def test_performance_page(self):
+        from portal.performance import Measurements
+        from portal import telemetry
+        client = self._make_web_client()
+        metrics = Measurements()
+        now = int(time.time())
+        metrics.rows.extend([(time.monotonic(), "GET /health", i, 500 if i==20 else 200) for i in range(1,21)])
+        row = metrics.summary()[0]
+        self.assertEqual((row["p50"],row["p95"],row["errors"]),(10,19,1))
+        with closing(sqlite3.connect(self.log_db)) as db, db:
+            db.execute("CREATE TABLE resources(ts,total,idle,cpu,memory,disk)")
+            db.executemany("INSERT INTO resources VALUES(?,1,1,20,50,40)",[(now-360,),(now,)])
+        with patch.object(telemetry,"DB",self.log_db),patch("portal.performance.measurements",metrics):
+            result = client.get("/web/performance")
+            self.assertIn("GET /health", result.text)
+            self.assertIn("<polyline", result.text)
+            self.assertIn("no-store",result.headers["Cache-Control"])
+            self.assertEqual(client.get("/web/performance?hours=2").status_code,400)
+
     def test_linkplay_join_tokens(self):
         client = self._make_portal_client()
         room = dict(room_code="ABC123",players=[{"name":"Host"}],share_token="AbCdEf1234",state=1,is_public=False)
@@ -415,6 +434,7 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         path = "/portal/api/admin/web/"
         client = app.test_client()
         self.assertEqual(client.get(path).status_code, 401)
+        self.assertEqual(client.get(path+"performance").status_code, 401)
         self.assertEqual(client.get(path+"login").status_code, 404)
 
         def login(c, name, password):
@@ -426,7 +446,7 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         home = client.get(path)
         self.assertEqual(home.status_code, 200)
         self.assertIn(path+"permissions", home.text)
-        for route in ["permissions", "allplayer", "allsong", "create-player", "allredeem", "status"]:
+        for route in ["permissions", "allplayer", "allsong", "create-player", "allredeem", "status", "performance"]:
             result = client.get(path+route)
             self.assertEqual(result.status_code, 200, route)
             self.assertNotIn('action="/web/', result.text)
