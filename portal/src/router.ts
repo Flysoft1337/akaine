@@ -1,13 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { authState, ensureAuthLoaded } from './store/auth'
 import HomeView from './views/HomeView.vue'
-import LeaderboardView from './views/LeaderboardView.vue'
-import ChartsView from './views/ChartsView.vue'
-import CompareView from './views/CompareView.vue'
-import LinkPlayView from './views/LinkPlayView.vue'
-import LoginView from './views/LoginView.vue'
-import PlayerView from './views/PlayerView.vue'
-import SettingsView from './views/SettingsView.vue'
+const LeaderboardView = () => import('./views/LeaderboardView.vue')
+const ChartsView = () => import('./views/ChartsView.vue')
+const CompareView = () => import('./views/CompareView.vue')
+const LinkPlayView = () => import('./views/LinkPlayView.vue')
+const LoginView = () => import('./views/LoginView.vue')
+const PlayerView = () => import('./views/PlayerView.vue')
+const SettingsView = () => import('./views/SettingsView.vue')
 
 const router = createRouter({
   history: createWebHistory(),
@@ -31,7 +31,8 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  await ensureAuthLoaded()
+  if (to.meta.requiresAuth || to.name === 'login') await ensureAuthLoaded()
+  else void ensureAuthLoaded()
   if (to.meta.requiresAuth && authState.loaded && !authState.user) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
