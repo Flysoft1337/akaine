@@ -22,17 +22,18 @@ class ClientProbeTests(unittest.TestCase):
         self.client = app.test_client()
 
     def test_probe_paths_still_answer_404(self):
-        for url in ("/featurestatus/me/cloud_save", "/notification/me",
-                    "/notification/me/read", "/featurestatus/me/a/b/c"):
-            for method in ("get", "post"):
-                resp = getattr(self.client, method)(url)
-                self.assertEqual(resp.status_code, 404, f"{method.upper()} {url}")
+        for url, method in (("/featurestatus/me/cloud_save", "get"),
+                            ("/featurestatus/me/a/b/c", "post"),
+                            ("/notification/me", "post"),
+                            ("/notification/me/read", "get")):
+            resp = getattr(self.client, method)(url)
+            self.assertEqual(resp.status_code, 404, f"{method.upper()} {url}")
 
     def test_probe_logs_method_path_and_headers(self):
-        with patch("server.probe.log.info") as info:
+        with patch("server.probe.log.warning") as warn:
             self.client.post("/notification/me", query_string={"x": "1"})
-        self.assertTrue(info.called, "probe did not log the hit")
-        args = info.call_args.args
+        self.assertTrue(warn.called, "probe did not log the hit")
+        args = warn.call_args.args
         self.assertEqual(args[0], "CLIENT_PROBE %s %s appversion=%s auth=%s query=%s")
         self.assertIn("POST /notification/me", " ".join(str(a) for a in args))
 

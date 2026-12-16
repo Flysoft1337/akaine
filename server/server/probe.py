@@ -20,10 +20,12 @@ bp = Blueprint("probe", __name__)
 
 
 @bp.route("/featurestatus/me/<path:feature>", methods=["GET", "POST"])
-@bp.route("/notification/me", methods=["GET", "POST"])
+@bp.route("/notification/me", methods=["POST"])  # GET is already served by others.py
 @bp.route("/notification/me/<path:rest>", methods=["GET", "POST"])
 def client_probe(feature=None, rest=None):
-    log.info(
+    # WARNING, not INFO: Config.ALLOW_INFO_LOG is False in production, which silently
+    # swallows informational lines and made the first probe deployment look like "0 hits".
+    log.warning(
         "CLIENT_PROBE %s %s appversion=%s auth=%s query=%s",
         request.method,
         request.path,
