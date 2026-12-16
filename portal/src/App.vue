@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PlayerSearch from './components/PlayerSearch.vue'
+import { remember } from './recent'
 import { ref, computed, watchEffect, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { authState, logoutUser } from './store/auth'
@@ -50,6 +52,7 @@ const navQuery = ref('')
 function submitNavSearch() {
   const q = navQuery.value.trim()
   if (!q) return
+  remember("searched", q)
   navQuery.value = ''
   router.push({ name: 'player', params: { target: q } })
 }
@@ -63,6 +66,7 @@ async function onLogout() {
     router.push('/')
   }
 }
+
 </script>
 
 <template>
@@ -75,7 +79,7 @@ async function onLogout() {
         </router-link>
 
         <form class="nav-search" @submit.prevent="submitNavSearch">
-          <input v-model="navQuery" type="text" placeholder="查玩家（用户名 / 好友码）" />
+          <PlayerSearch list-id="nav-players" v-model="navQuery" type="text" placeholder="查玩家（用户名 / 好友码）" />
           <button class="btn btn-sm" type="submit">查分</button>
         </form>
 

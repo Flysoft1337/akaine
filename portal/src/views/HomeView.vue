@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PlayerSearch from '../components/PlayerSearch.vue'
+import { recent, remember, clearRecent } from '../recent'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { requestJson, charIconUrl, portalApi, type PublicPlayerListItem } from '../api'
@@ -40,6 +42,7 @@ function goLookup() {
     loadPlayers('')
     return
   }
+  remember('searched', target)
   router.push({ name: 'player', params: { target } })
 }
 
@@ -63,14 +66,23 @@ onMounted(() => {
       <h1>Arclight 玩家门户</h1>
       <p>查询公开玩家档案、Best 50 与历史成绩单，生成 B50 / 单曲成绩图，或登录管理账号安全。</p>
       <form class="hero-search" @submit.prevent="goLookup">
-        <input
-          v-model="query"
+        <PlayerSearch
+          v-model="query" list-id="players"
           class="input"
           type="text"
           placeholder="输入用户名或 9 位好友码直达主页..."
         />
         <button class="btn btn-primary" type="submit">查询主页</button>
       </form>
+      <div v-if="recent.visited.length || recent.searched.length" class="recents">
+        <div v-for="(list, key) in recent" :key="key">
+          <template v-if="list.length">
+            <span>{{ key === 'searched' ? '搜索历史' : '最近访问' }}</span>
+            <router-link v-for="name in list" :key="name" :to="{name:'player',params:{target:name}}">{{ name }}</router-link>
+          </template>
+        </div>
+        <button class="btn btn-sm" @click="clearRecent">清除记录</button>
+      </div>
       <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap">
         <router-link v-if="authState.user" class="btn" to="/me">
           进入我的主页（{{ authState.user.name }}）
@@ -118,3 +130,8 @@ onMounted(() => {
     </section>
   </div>
 </template>
+
+<style scoped>
+.recents { margin: 0 auto 18px; font-size: .86rem; color: var(--text-dim) }
+.recents div { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; margin:8px; overflow-wrap:anywhere }
+</style>

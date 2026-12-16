@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { remember } from "../recent"
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -242,6 +243,7 @@ async function loadSummary() {
     const res = await portalApi.getOverview(target.value, overview.signal, show)
     if (seq !== summarySeq || overview.signal.aborted) return
     show(res)
+    remember('visited', res.player.name)
     if (activeTab.value !== 'b50') void loadTabData(activeTab.value)
   } catch (err: any) {
     if (seq !== summarySeq) return

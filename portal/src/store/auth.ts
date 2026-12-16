@@ -1,3 +1,4 @@
+import { clearRecent } from '../recent'
 import { reactive } from 'vue'
 import { resetSnapshots, ApiError, portalApi, setCsrfToken, type PlayerSummary, type ScoreItem } from '../api'
 
@@ -47,6 +48,7 @@ export function clearPreviews() {
 }
 
 export function clearSession() {
+  if (authState.user) clearRecent()
   authState.user = null
   setCsrfToken('')
   clearPreviews()
@@ -97,6 +99,7 @@ export async function loginUser(username: string, password: string): Promise<Pla
   }
   authState.user = res.user
   authState.refreshedAt = Date.now()
+  clearRecent()
   clearPreviews()
   saveMyB50(null)
   authState.loaded = true
