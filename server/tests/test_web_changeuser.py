@@ -26,6 +26,7 @@ from tools.create_user_cli import create_account
 
 class WebChangeUserTests(unittest.TestCase):
     def setUp(self) -> None:
+        web.login.web_login_limiter.storage.reset()
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.game_db = Path(self.temp.name) / "arcaea_database.db"
