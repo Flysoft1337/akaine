@@ -332,6 +332,15 @@ export const portalApi = {
   getOverview(target: string, signal: AbortSignal, preview: (data: {player: PlayerSummary; items: ScoreItem[]}) => void) {
     return requestJson(`/portal/api/players/${encodeURIComponent(target)}/b50?overview=1`, { signal }, preview)
   },
+  getSettings() {
+    return requestJson<{
+      user: PlayerSummary
+      characters: { items: OwnedCharacterItem[]; favorite_character: number }
+      friends: { items: FriendItem[]; max_friend: number }
+      presents: { items: PresentInboxItem[] }
+      sessions: { items: GameSessionItem[] }
+    }>('/portal/api/account/settings')
+  },
   getSummary(target: string) {
     return requestJson<{ player: PlayerSummary }>(
       `/portal/api/players/${encodeURIComponent(target)}/summary`,

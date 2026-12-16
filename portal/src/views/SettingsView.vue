@@ -68,23 +68,6 @@ function openPicker() {
 
 watch([favoriteChar, isPublic, isHideRating], () => { profileMsg.value = '' })
 
-async function loadProfile() {
-  ready.value = false
-  profileErr.value = ''
-  try {
-    await fetchMe()
-    const chars = await portalApi.getMyCharacters()
-    if (!authState.user) throw new Error()
-    isPublic.value = authState.user.is_profile_public
-    isHideRating.value = authState.user.is_hide_rating
-    characters.value = chars.items
-    favoriteChar.value = chars.favorite_character
-    ready.value = true
-  } catch {
-    profileErr.value = '无法加载展示设置'
-  }
-}
-
 const presentErr = ref('')
 async function loadFriends() {
   friendsLoading.value = true
@@ -103,16 +86,29 @@ async function loadFriends() {
 async function loadSelfServiceData() {
   presentsLoading.value = sessionsLoading.value = true
   presentErr.value = sessionErr.value = ''
-  await Promise.all([
-    loadProfile(),
-    loadFriends(),
-    portalApi.getMyPresents().then(res => { presents.value = res.items })
-      .catch(() => { presentErr.value = '礼物加载失败' })
-      .finally(() => { presentsLoading.value = false }),
-    portalApi.getMySessions().then(res => { sessions.value = res.items })
-      .catch(() => { sessionErr.value = '设备加载失败' })
-      .finally(() => { sessionsLoading.value = false }),
-  ])
+  friendsLoading.value = true
+  profileErr.value = friendErr.value = ''
+  const owner = authState.user
+  try {
+    const data = await portalApi.getSettings()
+    if (owner !== authState.user || owner?.user_id !== data.user.user_id) return
+    authState.user = data.user
+    authState.refreshedAt = Date.now()
+    isPublic.value = data.user.is_profile_public
+    isHideRating.value = data.user.is_hide_rating
+    characters.value = data.characters.items
+    favoriteChar.value = data.characters.favorite_character
+    friends.value = data.friends.items
+    maxFriend.value = data.friends.max_friend
+    sessions.value = data.sessions.items
+    presents.value = data.presents.items
+    ready.value = true
+  } catch {
+    profileErr.value = friendErr.value = presentErr.value = sessionErr.value = '设置加载失败，请重试'
+    ready.value = false
+  } finally {
+    friendsLoading.value = presentsLoading.value = sessionsLoading.value = false
+  }
 }
 
 onMounted(loadSelfServiceData)
@@ -259,7 +255,7 @@ async function onRevokeSessions() {
     <section class="card">
       <h2>主页与隐私</h2>
       <div v-if="profileErr" class="alert alert-error">{{ profileErr }}
-        <button v-if="!ready" class="btn btn-sm" @click="loadProfile">重试</button>
+        <button v-if="!ready" class="btn btn-sm" @click="loadSelfServiceData">重试</button>
       </div>
       <div v-if="profileMsg" role="status" class="alert alert-success">{{ profileMsg }}</div>
       <form v-if="ready" class="profile-layout" @submit.prevent="onSaveProfile">
