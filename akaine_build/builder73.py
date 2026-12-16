@@ -239,6 +239,11 @@ def _repack_unsigned_apk(source_apk: Path, replacements: dict[str, Path], unsign
     written: set[str] = set()
     replaced_hashes = {name: sha256_file(path) for name, path in replacements.items()}
     deferred_dex3: ZipInfo | None = None
+    # classes3.dex is intentionally emitted last among the stock dexes, so any dex the
+    # build adds (classes4.dex) must come after it: PackageManagerService collects dex
+    # files by walking classes<N>.dex in order and stops at the first gap, so writing
+    # classes4 before classes3 leaves the new dex permanently unloaded.
+    tail_dex = ("classes3.dex", "classes4.dex")
 
     with ZipFile(source_apk, "r") as src_zip, ZipFile(unsigned_apk, "w", allowZip64=True) as dst_zip:
         for info in src_zip.infolist():
@@ -267,7 +272,7 @@ def _repack_unsigned_apk(source_apk: Path, replacements: dict[str, Path], unsign
             ZIP_DEFLATED,
         )
         for name, src_file in replacements.items():
-            if name in written or name == "classes3.dex":
+            if name in written or name in tail_dex:
                 continue
             info = ZipInfo(name)
             info.compress_type = default_so_compress if name.endswith(".so") else ZIP_DEFLATED
@@ -288,6 +293,14 @@ def _repack_unsigned_apk(source_apk: Path, replacements: dict[str, Path], unsign
         elif deferred_dex3 is not None:
             with src_zip.open(deferred_dex3, "r") as f_in, dst_zip.open(deferred_dex3, "w") as f_out:
                 shutil.copyfileobj(f_in, f_out, COPY_BUFFER)
+
+        for extra in tail_dex[1:]:
+            if extra in replacements:
+                info = ZipInfo(extra)
+                info.compress_type = ZIP_DEFLATED
+                with replacements[extra].open("rb") as f_in, dst_zip.open(info, "w") as f_out:
+                    shutil.copyfileobj(f_in, f_out, COPY_BUFFER)
+                written.add(extra)
 
     if written != set(replacements):
         raise RuntimeError(f"Unwritten replacements: {sorted(set(replacements) - written)}")
