@@ -133,6 +133,18 @@ class Constant:
                                                      0x6CB300), (0XA35687B, 0xE456CDEA)
     ]
 
+    # Story/异象 progression matrix: (ma, milestone_count). mi is always contiguous 1..N.
+    # Derived from complete 7.3.1 client saves (200 rows, verified identical across two
+    # accounts). apply_full_unlock() must materialise every row: the client replaces its
+    # local story state with whatever GET /me/save returns, so a short list silently
+    # destroys progress the player already made ("cleared it but nothing unlocked").
+    STORY_MATRIX = [
+        (0, 3), (1, 9), (2, 9), (3, 13), (4, 8), (5, 9), (6, 3), (7, 6), (8, 9),
+        (9, 6), (10, 6), (11, 8), (12, 7), (13, 4), (14, 4), (15, 6), (16, 8),
+        (17, 6), (18, 8), (20, 8), (21, 5), (22, 5), (23, 8), (24, 10), (99, 6),
+        (100, 5), (101, 8), (102, 7), (103, 2), (104, 4),
+    ]
+
     DATABASE_MIGRATE_TABLES = ['user', 'friend', 'best_score', 'recent30', 'user_world', 'item', 'user_item', 'purchase', 'purchase_item', 'user_save',
                                'login', 'present', 'user_present', 'present_item', 'redeem', 'user_redeem', 'redeem_item', 'api_login', 'chart', 'user_course', 'user_char', 'user_role']
 

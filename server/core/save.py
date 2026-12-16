@@ -58,9 +58,20 @@ class SaveData:
 
     def apply_full_unlock(self) -> None:
         self.installid_data = "0fcec8ed-7b62-48e2-9d61-55041a22b123"
+        # Flipping existing rows is not enough: a player with no user_save row reaches
+        # here with story_data == [], and returning a short list makes the client
+        # overwrite its local story progress (lost anomaly unlocks). Materialise the
+        # whole matrix instead.
+        seen = {(i.get('ma'), i.get('mi'))
+                for i in self.story_data if isinstance(i, dict)}
         for i in self.story_data:
-            i['c'] = True
-            i['r'] = True
+            if isinstance(i, dict):
+                i['c'] = True
+                i['r'] = True
+        for ma, count in Constant.STORY_MATRIX:
+            for mi in range(1, count + 1):
+                if (ma, mi) not in seen:
+                    self.story_data.append({'ma': ma, 'mi': mi, 'c': True, 'r': True})
         for i in self.unlocklist_data:
             if 'unlock_key' in i:
                 complete = i.get('complete')
