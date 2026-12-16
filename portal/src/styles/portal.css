@@ -162,6 +162,7 @@ select {
   opacity: 0; visibility: hidden; transform: translateY(-6px);
   transition: opacity 0.14s, transform 0.14s, visibility 0.14s; z-index: 60;
 }
+.nav-group:last-of-type .nav-menu { left: auto; right: 0; }
 .nav-menu::before { content: ""; position: absolute; top: -8px; left: 0; right: 0; height: 8px; }
 .nav-group:hover .nav-menu, .nav-group:focus-within .nav-menu { opacity: 1; visibility: visible; transform: none; }
 .nav-menu a {
