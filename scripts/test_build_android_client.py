@@ -209,6 +209,22 @@ class AndroidClientBuilderTests(unittest.TestCase):
         # native_video_challenge_create must not publish a null member either
         self.assertIn("    bl native_video_challenge_create\n    cbz x0, 2f\n    str x0, [x23]", gate)
 
+    def test_download_size_gate_fails_open_not_closed(self):
+        """download_success_size_gate used to jump to native_download_digest_failure for
+        ANY size mismatch, including the cases where its own FileUtils::getFileSize probe
+        is meaningless (the bytes are still in the .tmp sibling, or the captured task
+        pointer describes another transfer). That fabricated failure is what made the
+        client discard a completed download and offer it again forever. The gate must now
+        fall through to the stock path unless the file is measurably shorter."""
+        gate = (PATCH_ROOT_73 / "gates" / "download_gates.S").read_text(encoding="utf-8")
+        body = gate.split("download_success_size_gate:", 1)[1].split(".Loriginal:", 1)[0]
+        self.assertIn("cmp x0, #0", body)
+        self.assertIn("b.le .Loriginal", body)   # unmeasurable/absent -> stock
+        self.assertIn("b.hs .Loriginal", body)   # equal or larger      -> stock decides
+        # only a strictly-shorter file may still force the digest failure
+        self.assertEqual(body.count("b native_download_digest_failure"), 1)
+        self.assertLess(body.index("b.hs .Loriginal"), body.index("b native_download_digest_failure"))
+
     def test_shared_route_xor_encodes_arbitrary_https_host_and_rejects_invalid(self):
         before_hex = "00" * 54
         encoded = bytes.fromhex(encode_shared_route_blob("https://api.example.com/", before_hex))

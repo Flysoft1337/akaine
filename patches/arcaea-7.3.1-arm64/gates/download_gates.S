@@ -12,9 +12,17 @@ download_success_size_gate:
     ldr x8, [x8, #0x158]
     sub x1, x29, #0x70
     blr x8
+    // x0 = size measured on disk. This probe can legitimately come back useless: the
+    // transfer may still be living in the .tmp sibling of the final path, and the
+    // captured task pointer can describe a different transfer (see header comment).
+    // Treating either case as a digest failure made the client discard a good download
+    // and offer it again forever - the size/digest download loop this gate exists to
+    // prevent. Only fail when the file is measurably SHORTER than expected.
+    cmp x0, #0
+    b.le .Loriginal
     ldr x9, [x25, #0x18]
     cmp x0, x9
-    b.eq .Loriginal
+    b.hs .Loriginal
     // Failure cleanup expects an empty digest at FP-0x58.
     stp xzr, xzr, [x29, #-0x58]
     stur xzr, [x29, #-0x48]
