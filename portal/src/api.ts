@@ -145,6 +145,8 @@ export interface CompareResult {
 }
 
 export interface LinkPlayRoomItem {
+  share_token: string | null
+  is_public: boolean
   room_code: string
   state: number
   player_count: number
