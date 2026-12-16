@@ -11,6 +11,18 @@ const SettingsView = () => import('./views/SettingsView.vue')
 
 const router = createRouter({
   history: createWebHistory(),
+  scrollBehavior(_to, _from, saved) {
+    if (!saved) return { top: 0 }
+    const position = saved
+    return new Promise<typeof position>(resolve => {
+      const start = performance.now()
+      function restore() {
+        if (document.documentElement.scrollHeight >= position.top + innerHeight || performance.now() - start > 1200) resolve(position)
+        else requestAnimationFrame(restore)
+      }
+      requestAnimationFrame(restore)
+    })
+  },
   routes: [
     { path: '/messages', component: () => import('./views/MessagesView.vue'), meta: { requiresAuth: true } },
     { path: '/status', component: () => import('./views/StatusView.vue') },

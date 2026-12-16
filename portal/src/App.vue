@@ -67,6 +67,26 @@ async function onLogout() {
   }
 }
 
+const refreshId = ref(0)
+const pull = ref(0)
+let startY: number | null = null
+function beginPull(e: TouchEvent) {
+  startY = null
+  if (scrollY > 0 || e.touches.length !== 1 || !['home','player','me','linkplay','charts','leaderboard'].includes(String(route.name))) return
+  if ((e.target as Element).closest('input,button,a,select,dialog,textarea,[role=dialog]')) return
+  startY = e.touches[0].clientY
+}
+function movePull(e: TouchEvent) {
+  if (startY === null) return
+  if (e.touches.length !== 1 || scrollY > 0) return finishPull(false)
+  pull.value = Math.max(0, e.touches[0].clientY - startY)
+}
+function finishPull(refresh: boolean) {
+  if (refresh && pull.value >= 90) refreshId.value++
+  pull.value = 0
+  startY = null
+}
+watch(() => route.path, () => finishPull(false))
 </script>
 
 <template>
@@ -118,14 +138,23 @@ async function onLogout() {
       <router-link :to="authState.user?'/me':'/login'">{{ authState.user?'我的':'登录' }}</router-link>
       <button :aria-expanded="more" @click="more=!more">{{ more?'收起':'更多' }}</button>
     </nav>
-    <main class="container" @click="more=false">
+    <main class="container" :class="{ pullable: ['home','player','me','linkplay','charts','leaderboard'].includes(String(route.name)) }" @click="more=false" @touchstart.passive="beginPull" @touchmove.passive="movePull"
+      @touchend="finishPull(true)" @touchcancel="finishPull(false)">
+      <div v-if="pull > 16" class="pull" role="status">{{ pull >= 90 ? '松开刷新' : '下拉刷新' }}</div>
       <section v-if="route.meta.requiresAuth && !authState.loaded && !authState.loading" class="card" role="alert">
         <h2>暂时无法确认登录状态</h2>
         <p>连接恢复后可重新检查，无需再次输入密码。</p>
         <a class="btn btn-primary" :href="route.fullPath">重新检查</a>
       </section>
       <ProfileSkeleton v-else-if="(route.meta.requiresAuth || openingProfile) && !authState.loaded" />
-      <div v-else :key="$route.path" class="route-enter"><router-view /></div>
+      <div v-else :key="$route.path + refreshId" class="route-enter"><router-view /></div>
     </main>
   </div>
 </template>
+
+<style>
+@media (pointer: coarse) {
+  html:has(main.pullable) { overscroll-behavior-y: contain }
+}
+.pull { text-align:center; color:var(--text-dim); padding:10px }
+</style>
