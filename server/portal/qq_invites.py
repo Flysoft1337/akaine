@@ -6,6 +6,8 @@ import sqlite3
 import time
 from contextlib import closing
 
+from .qq_membership import identity_for
+
 COMMANDS = {"/申请邀请码", "/我的邀请码", "/我的绑定", "/注册帮助"}
 HELP = "群内发送 /申请邀请码，打开私聊链接设置账号密码。/我的邀请码 可重发有效链接，/我的绑定 可查询绑定。请勿转发链接。"
 
@@ -13,7 +15,7 @@ HELP = "群内发送 /申请邀请码，打开私聊链接设置账号密码。/
 def handle_command(database, key, qq, command, portal):
     if command == "/注册帮助":
         return HELP
-    identity = hmac.digest(key, f"qq:{qq}".encode(), "sha256").hex()
+    identity = identity_for(key, qq)
 
     def make_code(nonce):
         return hmac.digest(key, f"invite:{identity}:{nonce}".encode(), "sha256").hex()[:32]
@@ -33,6 +35,9 @@ def handle_command(database, key, qq, command, portal):
             if hashlib.sha256(code.encode()).hexdigest() != row[4]:
                 raise RuntimeError("Invitation key mismatch")
         elif command == "/申请邀请码":
+            db.execute("""INSERT INTO portal_qq_state(identity, suffix, present) VALUES(?,?,1)
+                          ON CONFLICT(identity) DO UPDATE SET present=1, released=0, due=NULL""",
+                       (identity, qq[-4:]))
             nonce = secrets.token_hex(16)
             code = make_code(nonce)
             digest = hashlib.sha256(code.encode()).hexdigest()

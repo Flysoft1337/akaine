@@ -17,6 +17,15 @@ from portal.qq_bot import create_app, parse_event
 
 
 class InviteBridge(unittest.IsolatedAsyncioTestCase):
+    def test_roster_integrity(self):
+        from portal.qq_membership import verified_roster
+        info = dict(group_id=111111, member_count=2)
+        bot = dict(group_id=111111,user_id=222222)
+        other = dict(group_id=111111,user_id=333333)
+        for roster in ([], [bot], [other, other], [other,{**bot,"group_id":0}], [other,{**bot,"user_id":444444}]):
+            self.assertIsNone(verified_roster(info,roster,"111111","222222"))
+        self.assertEqual(verified_roster(info,[bot,other],"111111","222222"),{"222222","333333"})
+
     async def test_reverse_socket(self):
         with tempfile.TemporaryDirectory() as tmp:
             database = Path(tmp) / "test.db"
@@ -58,4 +67,17 @@ class InviteBridge(unittest.IsolatedAsyncioTestCase):
                 await ws.send_json(dict(echo=again["echo"], status="ok", retcode=0))
                 with closing(sqlite3.connect(database)) as db:
                     self.assertEqual(db.execute("SELECT count(*) FROM portal_invite").fetchone()[0], 1)
+                await ws.send_json(dict(post_type="notice",notice_type="group_decrease",sub_type="leave",
+                                        self_id=222222,group_id=111111,user_id=333333,time=int(time.time())))
+                info = await ws.receive_json(timeout=5)
+                self.assertEqual(info["action"],"get_group_info")
+                await ws.send_json(dict(echo=info["echo"],status="ok",retcode=0,
+                                        data=dict(group_id=111111,member_count=1)))
+                roster = await ws.receive_json(timeout=3)
+                self.assertEqual(roster["action"],"get_group_member_list")
+                self.assertTrue(roster["params"]["no_cache"])
+                await ws.send_json(dict(echo=roster["echo"],status="ok",retcode=0,
+                                        data=[dict(group_id=111111,user_id=222222)]))
+                with closing(sqlite3.connect(database)) as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM portal_invite").fetchone()[0], 0)
                 await ws.close()

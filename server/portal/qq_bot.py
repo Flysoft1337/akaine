@@ -10,6 +10,7 @@ import time
 from aiohttp import web
 
 from .qq_invites import COMMANDS, handle_command
+from .qq_membership import identity_for, reconcile, verified_roster
 
 
 def parse_event(event, group, bot):
@@ -51,7 +52,7 @@ def create_app(database, key, token, group, bot, portal):
         logging.info("SnowLuma connected")
         waiting = {}
 
-        async def send(action, **params):
+        async def call(action, **params):
             echo = secrets.token_hex(12)
             result = asyncio.get_running_loop().create_future()
             waiting[echo] = result
@@ -60,6 +61,34 @@ def create_app(database, key, token, group, bot, portal):
                 return await asyncio.wait_for(result, 12)
             finally:
                 waiting.pop(echo, None)
+
+        async def send(action, **params):
+            return (await call(action, **params)) is not None
+
+        refresh = asyncio.Event()
+
+        async def monitor():
+            await asyncio.sleep(2)
+            while active is ws and not ws.closed:
+                refresh.clear()
+                delay = 60
+                try:
+                    started = int(time.time())
+                    info = await call("get_group_info", group_id=int(group), no_cache=True)
+                    listing = await call("get_group_member_list", group_id=int(group), no_cache=True)
+                    members = verified_roster(info, listing, group, bot)
+                    if members is None:
+                        logging.warning("Incomplete group roster; holds unchanged")
+                    elif active is ws and not ws.closed and not refresh.is_set():
+                        due = await asyncio.to_thread(reconcile, database, key, members, now=started)
+                        logging.info("Group roster verified")
+                        delay = min(300, max(1, due - time.time())) if due else 300
+                except Exception as exc:
+                    logging.warning("Group check failed: %s", type(exc).__name__)
+                try:
+                    await asyncio.wait_for(refresh.wait(), delay)
+                except asyncio.TimeoutError:
+                    pass
 
         async def respond(uid, command):
             try:
@@ -73,6 +102,7 @@ def create_app(database, key, token, group, bot, portal):
             except Exception as exc:
                 logging.warning("Invite request failed: %s", type(exc).__name__)
 
+        monitor_task = asyncio.create_task(monitor())
         tasks = set()
         try:
             async for packet in ws:
@@ -88,7 +118,20 @@ def create_app(database, key, token, group, bot, portal):
                 if isinstance(echo, str) and echo in waiting:
                     future = waiting[echo]
                     if not future.done():
-                        future.set_result(event.get("retcode") == 0 and event.get("status") == "ok")
+                        ok = event.get("retcode") == 0 and event.get("status") == "ok"
+                        future.set_result(event.get("data", {}) if ok else None)
+                    continue
+                if event.get("post_type") == "notice":
+                    uid = str(event.get("user_id"))
+                    if (str(event.get("self_id")) != bot or str(event.get("group_id")) != group
+                            or uid == bot or not uid.isascii() or not uid.isdigit()
+                            or not isinstance(event.get("time"), int) or abs(time.time()-event["time"]) > 120):
+                        continue
+                    if event.get("notice_type") == "group_decrease" and event.get("sub_type") in ("leave", "kick"):
+                        refresh.set()
+                        await asyncio.to_thread(reconcile, database, key, departed=identity_for(key, uid))
+                    elif event.get("notice_type") == "group_increase":
+                        refresh.set()
                     continue
                 parsed = parse_event(event, group, bot)
                 if not parsed or len(tasks) >= 16:
@@ -109,6 +152,8 @@ def create_app(database, key, token, group, bot, portal):
         finally:
             if active is ws:
                 active = None
+            monitor_task.cancel()
+            await asyncio.gather(monitor_task, return_exceptions=True)
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
