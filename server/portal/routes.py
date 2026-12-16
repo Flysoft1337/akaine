@@ -39,7 +39,7 @@ from .auth import (
     verify_csrf,
 )
 from . import admin as portal_admin
-from .render_cache import RenderDiskCache
+from .render_cache import RenderDiskCache, render_lock
 
 USER_CODE_RE = re.compile(r"^[0-9]{9}$")
 SONG_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
@@ -1168,36 +1168,37 @@ def create_blueprint(
         cache_key = cache.make_key("b50-v1", sig_payload)
         preview = not download and request.args.get("preview") == "1"
         preview_key = cache.make_key("b50-preview-v1", sig_payload)
-        image_bytes = cache.get(preview_key, "jpg") if preview else None
-        if image_bytes is None:
-            image_bytes = cache.get(cache_key, "jpg")
-            resize = preview
-        else:
-            resize = False
-        cached = image_bytes is not None
-        if image_bytes is None:
-            limiter_key = f"user:{viewer_uid}" if viewer_uid is not None else f"ip:{_client_ip()}"
-            if not render_limiter.hit(limiter_key):
-                return jsonify({"error": "rate_limited", "message": "图片生成过于频繁，请稍后再试"}), 429
-            b30n_gen, _, bot_core = _load_renderers(root, assets)
-            try:
-                image_bytes = (
-                    b30n_gen.render_b30n2(db_path, uid, show_hidden_ptt=is_self, **({"theme": theme} if theme != "classic" else {}))
-                    if style == "wide"
-                    else b30n_gen.render_b30n(db_path, uid, show_hidden_ptt=is_self, **({"theme": theme} if theme != "classic" else {}))
-                )
-            except bot_core.ValidationError:
-                return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B50"}), 404
-            cache.put(cache_key, "jpg", image_bytes)
+        with render_lock(cache_key):
+            image_bytes = cache.get(preview_key, "jpg") if preview else None
+            if image_bytes is None:
+                image_bytes = cache.get(cache_key, "jpg")
+                resize = preview
+            else:
+                resize = False
+            cached = image_bytes is not None
+            if image_bytes is None:
+                limiter_key = f"user:{viewer_uid}" if viewer_uid is not None else f"ip:{_client_ip()}"
+                if not render_limiter.hit(limiter_key):
+                    return jsonify({"error": "rate_limited", "message": "图片生成过于频繁，请稍后再试"}), 429
+                b30n_gen, _, bot_core = _load_renderers(root, assets)
+                try:
+                    image_bytes = (
+                        b30n_gen.render_b30n2(db_path, uid, show_hidden_ptt=is_self, **({"theme": theme} if theme != "classic" else {}))
+                        if style == "wide"
+                        else b30n_gen.render_b30n(db_path, uid, show_hidden_ptt=is_self, **({"theme": theme} if theme != "classic" else {}))
+                    )
+                except bot_core.ValidationError:
+                    return jsonify({"error": "no_scores", "message": "暂无足够成绩生成 B50"}), 404
+                cache.put(cache_key, "jpg", image_bytes)
 
-        if resize:
-            from PIL import Image
-            with Image.open(io.BytesIO(image_bytes)) as image:
-                image.thumbnail((1536 if style == "wide" else 1200, 3600), Image.Resampling.LANCZOS)
-                buf = io.BytesIO()
-                image.save(buf, "JPEG", quality=80, progressive=True)
-                image_bytes = buf.getvalue()
-            cache.put(preview_key, "jpg", image_bytes)
+            if resize:
+                from PIL import Image
+                with Image.open(io.BytesIO(image_bytes)) as image:
+                    image.thumbnail((1536 if style == "wide" else 1200, 3600), Image.Resampling.LANCZOS)
+                    buf = io.BytesIO()
+                    image.save(buf, "JPEG", quality=80, progressive=True)
+                    image_bytes = buf.getvalue()
+                cache.put(preview_key, "jpg", image_bytes)
 
         resp = Response(image_bytes, mimetype="image/jpeg")
         resp.headers["X-Render-Cache"] = "HIT" if cached else "MISS"
@@ -1267,13 +1268,14 @@ def create_blueprint(
 
         cache = _get_cache()
         cache_key = cache.make_key("recent", sig_payload)
-        image_bytes = cache.get(cache_key, "png")
-        if image_bytes is None:
-            limiter_key = f"user:{viewer_uid}" if viewer_uid is not None else f"ip:{_client_ip()}"
-            if not render_limiter.hit(limiter_key):
-                return jsonify({"error": "rate_limited", "message": "图片生成过于频繁，请稍后再试"}), 429
-            image_bytes = card_renderer.render_score_card(card)
-            cache.put(cache_key, "png", image_bytes)
+        with render_lock(cache_key):
+            image_bytes = cache.get(cache_key, "png")
+            if image_bytes is None:
+                limiter_key = f"user:{viewer_uid}" if viewer_uid is not None else f"ip:{_client_ip()}"
+                if not render_limiter.hit(limiter_key):
+                    return jsonify({"error": "rate_limited", "message": "图片生成过于频繁，请稍后再试"}), 429
+                image_bytes = card_renderer.render_score_card(card)
+                cache.put(cache_key, "png", image_bytes)
 
         resp = Response(image_bytes, mimetype="image/png")
         if download:
@@ -1358,13 +1360,14 @@ def create_blueprint(
 
         cache = _get_cache()
         cache_key = cache.make_key("score", sig_payload)
-        image_bytes = cache.get(cache_key, "png")
-        if image_bytes is None:
-            limiter_key = f"user:{viewer_uid}" if viewer_uid is not None else f"ip:{_client_ip()}"
-            if not render_limiter.hit(limiter_key):
-                return jsonify({"error": "rate_limited", "message": "图片生成过于频繁，请稍后再试"}), 429
-            image_bytes = card_renderer.render_score_card(card)
-            cache.put(cache_key, "png", image_bytes)
+        with render_lock(cache_key):
+            image_bytes = cache.get(cache_key, "png")
+            if image_bytes is None:
+                limiter_key = f"user:{viewer_uid}" if viewer_uid is not None else f"ip:{_client_ip()}"
+                if not render_limiter.hit(limiter_key):
+                    return jsonify({"error": "rate_limited", "message": "图片生成过于频繁，请稍后再试"}), 429
+                image_bytes = card_renderer.render_score_card(card)
+                cache.put(cache_key, "png", image_bytes)
 
         resp = Response(image_bytes, mimetype="image/png")
         if download:

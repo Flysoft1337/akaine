@@ -4,8 +4,23 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
+import weakref
 from pathlib import Path
 from typing import Optional
+
+
+_guard = threading.Lock()
+_locks = weakref.WeakValueDictionary()
+
+
+def render_lock(key):
+    with _guard:
+        lock = _locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _locks[key] = lock
+        return lock
 
 
 class RenderDiskCache:
