@@ -16,6 +16,7 @@ async function loadRooms() {
   if (document.hidden || pending) return
   const controller = new AbortController()
   pending = controller
+  window.clearTimeout(timer)
   loading.value = true
   try {
     const res = await portalApi.getLinkPlayRooms(controller.signal)
@@ -29,6 +30,7 @@ async function loadRooms() {
     errorMsg.value = err?.message || '获取房间列表失败'
   } finally {
     if (pending === controller) {
+      if (!document.hidden) timer = window.setTimeout(loadRooms, rooms.value.length ? 3000 : 10000)
       pending = undefined
       loading.value = false
     }
@@ -67,7 +69,7 @@ function stateLabel(state: number): string {
 }
 
 function stopPolling() {
-  window.clearInterval(timer)
+  window.clearTimeout(timer)
   pending?.abort()
   pending = undefined
   loading.value = false
@@ -77,7 +79,6 @@ function syncPolling() {
   stopPolling()
   if (document.hidden) return
   void loadRooms()
-  timer = window.setInterval(loadRooms, 3000)
 }
 
 onMounted(() => {
@@ -102,7 +103,7 @@ onBeforeUnmount(() => {
           <span v-else-if="status === 'loading'">正在查询联机节点…</span>
           <strong v-else-if="status === 'online'" style="color: var(--success)">在线</strong>
           <strong v-else style="color: var(--danger)">{{ status === 'disabled' ? '未启用' : '离线' }}</strong>
-          · 每 3 秒自动刷新
+          · 每 {{ rooms.length ? 3 : 10 }} 秒自动刷新
         </p>
       </div>
       <button class="btn btn-sm" type="button" :disabled="loading" @click="loadRooms">
