@@ -1,0 +1,198 @@
+package __PACKAGE__;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * Fetches the in-game announcement from GET &lt;api origin&gt;/notice/me and hands it to the
+ * native DialogLayer through {@code AkainePerf73.nativeSetNotice}.
+ *
+ * Kept deliberately dependency-free: it compiles under {@code javac --release 8} against
+ * JDK classes only (no android.util.Log, no org.json), matching how the bundle-partial
+ * helper is built. Retries a few times because the native side only knows the API origin
+ * once the engine has decoded its baked route.
+ */
+public final class AkaineNotice73 {
+
+    private static final int[] DELAYS_MS = {3000, 15000, 60000, 180000};
+    private static final int MAX_BODY = 4096;
+
+    private static volatile boolean started = false;
+
+    private AkaineNotice73() {
+    }
+
+    /** Safe to call more than once; only the first call starts a worker. */
+    public static void start() {
+        if (started) {
+            return;
+        }
+        started = true;
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                poll();
+            }
+        }, "AkaineNotice");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void poll() {
+        for (int attempt = 0; attempt < DELAYS_MS.length; attempt++) {
+            try {
+                Thread.sleep(DELAYS_MS[attempt]);
+            } catch (InterruptedException e) {
+                return;
+            }
+            String origin = AkainePerf73.nativeNoticeApiOrigin();
+            if (origin == null || origin.length() == 0) {
+                continue;
+            }
+            try {
+                String json = get(origin + "/notice/me");
+                if (json == null) {
+                    continue;
+                }
+                int ver = readInt(json, "ver");
+                if (ver <= 0) {
+                    return;
+                }
+                String title = readString(json, "title");
+                String body = readString(json, "body");
+                if (body == null || body.length() == 0) {
+                    return;
+                }
+                if (body.length() > MAX_BODY) {
+                    body = body.substring(0, MAX_BODY);
+                }
+                AkainePerf73.nativeSetNotice(ver, title, body);
+                return;
+            } catch (Throwable ignored) {
+                // A missing announcement must never surface to the player.
+            }
+        }
+    }
+
+    private static String get(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(6000);
+            c.setUseCaches(false);
+            c.setRequestProperty("Accept", "application/json");
+            if (c.getResponseCode() != 200) {
+                return null;
+            }
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            int total = 0;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+                if (total > 65536) {
+                    break;
+                }
+            }
+            in.close();
+            return new String(out.toByteArray(), "UTF-8");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static int readInt(String json, String key) {
+        String raw = readRaw(json, key);
+        if (raw == null) {
+            return 0;
+        }
+        int v = 0;
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch >= '0' && ch <= '9') {
+                v = v * 10 + (ch - '0');
+            } else if (i > 0) {
+                break;
+            }
+        }
+        return v;
+    }
+
+    private static String readString(String json, String key) {
+        String raw = readRaw(json, key);
+        if (raw == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch != '\\') {
+                sb.append(ch);
+                continue;
+            }
+            i++;
+            if (i >= raw.length()) {
+                break;
+            }
+            char e = raw.charAt(i);
+            if (e == 'n') {
+                sb.append('\n');
+            } else if (e == 'r') {
+                sb.append('\r');
+            } else if (e == 't') {
+                sb.append('\t');
+            } else if (e == 'u' && i + 4 < raw.length()) {
+                sb.append((char) Integer.parseInt(raw.substring(i + 1, i + 5), 16));
+                i += 4;
+            } else {
+                sb.append(e);
+            }
+        }
+        return sb.toString();
+    }
+
+    /** Returns the value text for "key" - quoted content without the quotes, or a bare token. */
+    private static String readRaw(String json, String key) {
+        String needle = "\"" + key + "\"";
+        int at = json.indexOf(needle);
+        if (at < 0) {
+            return null;
+        }
+        int i = json.indexOf(':', at + needle.length());
+        if (i < 0) {
+            return null;
+        }
+        i++;
+        while (i < json.length() && json.charAt(i) == ' ') {
+            i++;
+        }
+        if (i >= json.length()) {
+            return null;
+        }
+        if (json.charAt(i) == '"') {
+            int end = i + 1;
+            while (end < json.length()) {
+                char ch = json.charAt(end);
+                if (ch == '\\') {
+                    end += 2;
+                    continue;
+                }
+                if (ch == '"') {
+                    break;
+                }
+                end++;
+            }
+            return json.substring(i + 1, Math.min(end, json.length()));
+        }
+        int end = i;
+        while (end < json.length() && json.charAt(end) != ',' && json.charAt(end) != '}'
+                && json.charAt(end) != ' ') {
+            end++;
+        }
+        return json.substring(i, end);
+    }
+}

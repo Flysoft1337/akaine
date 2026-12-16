@@ -1836,6 +1836,133 @@ void show_april_fools_dialog(Addr base) {
     }
 }
 
+// ---- in-game announcement dialog ------------------------------------------------
+// Feed: GET <api origin>/notice/me -> {"success":true,"data":{"ver":N,"title":..,"body":..}}
+// (server/server/notice.py). Java fetches it through the existing HttpURLConnection
+// helper and hands it over via AkainePerf73.nativeSetNotice; the dialog itself is the
+// stock DialogLayer - a centred modal with two buttons - built exactly like the April
+// Fools notice above, so no new symbol has to be located.
+//
+// Button 1 = "\u672c\u6b21\u5173\u95ed" (close this time), button 2 =
+// "\u4e0d\u518d\u663e\u793a" (don't show again). Dismissal stores the notice version in
+// the files dir, because only UserDefault::getBool/setBool are pinned and a version is
+// not a boolean. Republishing bumps ver on the server, so a dismissed player sees it
+// again.
+char g_notice_title[192] = {};
+char g_notice_body[1536] = {};
+std::atomic<int32_t> g_notice_ver{0};
+std::atomic<bool> g_notice_pending{false};
+int32_t g_notice_shown_ver = -1;
+
+constexpr char kNoticeDismissFile[] = "akaine_notice_dismissed.txt";
+
+int32_t read_notice_dismissed_ver() {
+    if (!g_files_dir[0]) return -1;
+    char path[704];
+    std::snprintf(path, sizeof(path), "%s/%s", g_files_dir, kNoticeDismissFile);
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return -1;
+    int ver = -1;
+    if (std::fscanf(f, "%d", &ver) != 1) ver = -1;
+    std::fclose(f);
+    return ver;
+}
+
+void write_notice_dismissed_ver(int32_t ver) {
+    if (!g_files_dir[0]) return;
+    char path[704];
+    std::snprintf(path, sizeof(path), "%s/%s", g_files_dir, kNoticeDismissFile);
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return;
+    std::fprintf(f, "%d", ver);
+    std::fclose(f);
+}
+
+Addr g_notice_dlg_vt[11]{};
+bool g_notice_dlg_vt_init = false;
+
+void notice_dlg_cb_invoke(ChatTouchCb* self, Addr const* dlg_ptr) {
+    const Addr base = g_base.load(std::memory_order_relaxed);
+    if (self && self->tag == 2ull) {
+        write_notice_dismissed_ver(g_notice_ver.load(std::memory_order_relaxed));
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Notice dismissed forever ver=%d",
+                            g_notice_ver.load(std::memory_order_relaxed));
+    }
+    if (base && dlg_ptr && *dlg_ptr) {
+        reinterpret_cast<void (*)(Addr)>(base + kFnDialogLayerClose)(*dlg_ptr);
+    }
+}
+
+void init_notice_dlg_vtable(Addr base) {
+    if (g_notice_dlg_vt_init) return;
+    g_notice_dlg_vt[0] = 0;
+    g_notice_dlg_vt[1] = base + kTypeInfoVoid;
+    g_notice_dlg_vt[2] = reinterpret_cast<Addr>(&chat_cb_destroy);
+    g_notice_dlg_vt[3] = reinterpret_cast<Addr>(&chat_cb_delete);
+    g_notice_dlg_vt[4] = reinterpret_cast<Addr>(&chat_cb_clone);
+    g_notice_dlg_vt[5] = reinterpret_cast<Addr>(&chat_cb_clone_into);
+    g_notice_dlg_vt[6] = reinterpret_cast<Addr>(&chat_cb_destroy);
+    g_notice_dlg_vt[7] = reinterpret_cast<Addr>(&chat_cb_delete);
+    g_notice_dlg_vt[8] = reinterpret_cast<Addr>(&notice_dlg_cb_invoke);
+    g_notice_dlg_vt[9] = reinterpret_cast<Addr>(&chat_cb_target);
+    g_notice_dlg_vt[10] = reinterpret_cast<Addr>(&chat_cb_type);
+    g_notice_dlg_vt_init = true;
+}
+
+void show_notice_dialog(Addr base) {
+    if (!base || !is_owner()) return;
+    const int32_t ver = g_notice_ver.load(std::memory_order_relaxed);
+    if (ver <= 0 || !g_notice_body[0]) return;
+    if (read_notice_dismissed_ver() >= ver) return;   // player chose "do not show again"
+    if (g_notice_shown_ver == ver) return;            // once per session
+
+    const Addr director = reinterpret_cast<FnDirectorGetInstance>(base + kFnDirectorGetInstance)();
+    if (!director) return;
+    const Addr scene = *reinterpret_cast<const Addr*>(director + 0x140);
+    if (!scene) return;
+
+    const Addr content = reinterpret_cast<FnNodeCreate>(base + kFnNodeCreate)();
+    if (!content) return;
+    node_set_cascade_opacity(content, true);
+    node_set_content_size(content, 720.0f, 450.0f);
+
+    const Addr lbl = create_sys_label(base, g_notice_body, 19.0f, 660.0f, 46u, 38u, 60u);
+    if (lbl) {
+        node_set_anchor(lbl, 0.5f, 0.5f);
+        node_set_position(lbl, 360.0f, 225.0f);
+        node_add_child_z(content, lbl, 1);
+    }
+
+    LibcxxString title{}, btn1{}, btn2{};
+    init_notice_dlg_vtable(base);
+    InlineStdFunction48 cb1{}, cb2{};
+    cb1.inline_cb = {reinterpret_cast<Addr>(g_notice_dlg_vt + 2), 1ull};
+    cb1.f_ptr = &cb1.inline_cb;
+    cb2.inline_cb = {reinterpret_cast<Addr>(g_notice_dlg_vt + 2), 2ull};
+    cb2.f_ptr = &cb2.inline_cb;
+    assign_libcxx_str(base, reinterpret_cast<Addr>(&title),
+                      g_notice_title[0] ? g_notice_title : "\xe5\x85\xac\xe5\x91\x8a");
+    assign_libcxx_str(base, reinterpret_cast<Addr>(&btn1),
+                      "\xe6\x9c\xac\xe6\xac\xa1\xe5\x85\xb3\xe9\x97\xad");
+    assign_libcxx_str(base, reinterpret_cast<Addr>(&btn2),
+                      "\xe4\xb8\x8d\xe5\x86\x8d\xe6\x98\xbe\xe7\xa4\xba");
+
+    const Addr dialog = reinterpret_cast<FnDialogLayerCreate>(base + kFnDialogLayerCreate)(
+        &title, content, 450, &btn1, &btn2, &cb1, &cb2);
+
+    destroy_libcxx_str(base, title);
+    destroy_libcxx_str(base, btn1);
+    destroy_libcxx_str(base, btn2);
+
+    if (dialog) {
+        node_add_child_z(scene, dialog, 0x7ffffff9);
+        const Addr dvt = *reinterpret_cast<const Addr*>(dialog);
+        reinterpret_cast<void (*)(Addr)>(*reinterpret_cast<const Addr*>(dvt + 0x628))(dialog);
+        g_notice_shown_ver = ver;
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Notice dialog shown ver=%d", ver);
+    }
+}
+
 void set_april_fools_pref(bool enabled, bool show_dialog) {
     const Addr base = g_base.load(std::memory_order_relaxed);
     if (!base || !is_owner()) return;
@@ -2830,6 +2957,10 @@ void hook_mainLoop(Addr director) {
     }
     step_async_prewarm(director);
     step_lp_chat(base, director, scene, svt, is_game);
+    if (base && svt == base + kVtMainMenuScene && g_notice_pending.load(std::memory_order_relaxed)) {
+        g_notice_pending.store(false, std::memory_order_relaxed);
+        show_notice_dialog(base);
+    }
     ++g_frame_count;
     orig_mainLoop(director);
 }
@@ -4012,6 +4143,43 @@ Java_org_cocos2dx_lib_AkainePerf73_prepareNative(JNIEnv*, jclass) {
         "Hooks active (base=%p ok=%d mode=" AKAINE_PERF_MODE "-reloc)",
         reinterpret_cast<void*>(base), ok ? 1 : 0);
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_cocos2dx_lib_AkainePerf73_nativeNoticeApiOrigin(JNIEnv* env, jclass) {
+    if (!g_api_origin[0]) return env->NewStringUTF("");
+    return env->NewStringUTF(g_api_origin);
+}
+
+// Called from Java once GET /notice/me has been parsed. ver<=0 means "no notice".
+extern "C" JNIEXPORT void JNICALL
+Java_org_cocos2dx_lib_AkainePerf73_nativeSetNotice(
+        JNIEnv* env, jclass, jint ver, jstring title, jstring body) {
+    if (ver <= 0) {
+        g_notice_ver.store(0, std::memory_order_release);
+        return;
+    }
+    if (title) {
+        const char* t = env->GetStringUTFChars(title, nullptr);
+        if (t) {
+            std::snprintf(g_notice_title, sizeof(g_notice_title), "%s", t);
+            env->ReleaseStringUTFChars(title, t);
+        }
+    } else {
+        g_notice_title[0] = '\0';
+    }
+    if (!body) {
+        g_notice_body[0] = '\0';
+        return;
+    }
+    const char* b = env->GetStringUTFChars(body, nullptr);
+    if (!b) return;
+    std::snprintf(g_notice_body, sizeof(g_notice_body), "%s", b);
+    env->ReleaseStringUTFChars(body, b);
+    g_notice_ver.store(static_cast<int32_t>(ver), std::memory_order_release);
+    g_notice_pending.store(true, std::memory_order_release);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Notice staged ver=%d body=%zu bytes",
+                        static_cast<int>(ver), std::strlen(g_notice_body));
 }
 
 extern "C" JNIEXPORT void JNICALL

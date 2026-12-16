@@ -159,6 +159,12 @@
 .method private static native prepareNative()Z
 .end method
 
+.method public static native nativeNoticeApiOrigin()Ljava/lang/String;
+.end method
+
+.method public static native nativeSetNotice(ILjava/lang/String;Ljava/lang/String;)V
+.end method
+
 .method private static resolvePeakRefreshRate(Lorg/cocos2dx/lib/Cocos2dxGLSurfaceView;)F
     .registers 5
 
