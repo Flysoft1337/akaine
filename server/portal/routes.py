@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from flask import Blueprint, Response, jsonify, request, send_from_directory
+from flask import Blueprint, Response, make_response, jsonify, request, send_from_directory
 
 from core.account_provisioning import ValidationError as ProvisionValidationError
 from core.account_provisioning import validate_password
@@ -217,6 +217,13 @@ def create_blueprint(
     @bp.after_request
     def _security_headers(response: Response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        if request.method == "GET" and response.status_code == 200 and request.endpoint in {
+            "portal.player_b30", "portal.player_summary", "portal.global_leaderboard",
+            "portal.list_charts", "portal.chart_leaderboard", "portal.search_players",
+        }:
+            response.add_etag()
+            if request.if_none_match.contains_weak(response.get_etag()[0]):
+                response.status_code = 304
         if "Cache-Control" not in response.headers:
             response.headers["Cache-Control"] = "private, no-store"
         return response
@@ -963,7 +970,11 @@ def create_blueprint(
 
             hide_rating = bool(int(player.get("is_hide_rating") or 0))
             show_ptt = is_self or not hide_rating
+            overview = {}
+            if request.args.get("overview") == "1":
+                overview["player"] = _build_summary(conn, player, is_self=is_self, include_private_meta=is_self)
             return jsonify({
+                **overview,
                 "player_name": str(player["name"]),
                 "is_hide_rating": hide_rating,
                 "is_self": is_self,
@@ -1400,6 +1411,7 @@ def create_blueprint(
         resp.headers["Cache-Control"] = "public, max-age=604800"
         return resp
 
+    @bp.get("/leaderboard/live")
     @bp.get("/leaderboard")
     def global_leaderboard():
         try:
@@ -1496,7 +1508,7 @@ def create_blueprint(
         to 0 to switch this off.
         """
         age = int(getattr(Config, "PORTAL_PUBLIC_API_CACHE_MAX_AGE", 20) or 0)
-        if age > 0:
+        if age > 0 and not request.path.endswith("/leaderboard/live"):
             response.headers["Cache-Control"] = f"public, max-age={age}"
         return response
 
@@ -2042,6 +2054,20 @@ def create_blueprint(
             })
         finally:
             rw.close()
+
+    @bp.get("/account/settings")
+    def account_settings():
+        me = make_response(get_me())
+        if not me.get_json().get("authenticated"):
+            return jsonify({"error": "unauthorized", "message": "请先登录"}), 401
+        data = {"user": me.get_json()["user"]}
+        for key, handler in (("characters", account_characters), ("friends", account_friends),
+                             ("presents", account_presents), ("sessions", account_sessions)):
+            result = make_response(handler())
+            if result.status_code != 200:
+                return result
+            data[key] = result.get_json()
+        return jsonify(data)
 
     @bp.get("/account/presents")
     def account_presents():

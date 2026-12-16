@@ -255,6 +255,21 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(priv_self.status_code, 200)
         self.assertTrue(priv_self.get_json()["player"]["is_self"])
 
+    def test_settings_overview_and_revalidation(self):
+        base = "/portal/api/"
+        self.assertEqual(self.client.get(base+"account/settings").status_code, 401)
+        self.assertEqual(self._login(self.client, "PortalOne", self.pw1).status_code, 200)
+        data = self.client.get(base+"account/settings").get_json()
+        for key in ("presents", "sessions", "friends", "characters"):
+            self.assertEqual(data[key], self.client.get(base+"account/"+key).get_json())
+        url = base+"players/me/b50?overview=1"
+        first = self.client.get(url)
+        self.assertEqual(first.get_json()["player"]["name"], "PortalOne")
+        headers = {"If-None-Match": first.headers["ETag"]}
+        self.assertEqual(self.client.get(url, headers=headers).status_code, 304)
+        self.assertNotEqual(self.app.test_client().get(url, headers=headers).status_code, 304)
+        self.assertNotIn("ETag", self.client.get(base+"account/settings").headers)
+
     def test_persistent_portal_cookie(self):
         import portal.auth as auth
         from contextlib import closing
