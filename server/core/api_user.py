@@ -3,6 +3,7 @@ from os import urandom
 from time import time
 
 from .config_manager import Config
+from .qq_access import suspended
 from .error import NoAccess, NoData, RateLimit, UserBan
 from .limiter import ArcLimiter
 from .password_hash import hash_password as hash_user_password
@@ -112,7 +113,7 @@ class APIUser(UserOnline):
         self.c.execute('''select user_id from api_login where token = :token''', {
             'token': self.api_token})
         x = self.c.fetchone()
-        if x is None:
+        if x is None or suspended(self.c, x[0]):
             raise NoAccess('No token', api_error_code=-1)
         self.user_id = x[0]
 
@@ -137,7 +138,7 @@ class APIUser(UserOnline):
         if x is None:
             raise NoData(
                 f'The user `{self.name}` does not exist.', api_error_code=-201, status=401)
-        if x[1] == '':
+        if x[1] == '' or suspended(self.c, x[0]):
             raise UserBan(f'The user `{x[0]}` is banned.')
         if isinstance(x[2], str) and ':' in x[2]:
             try:

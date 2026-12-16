@@ -23,6 +23,7 @@ from core.limiter import ArcLimiter
 from core.password_hash import hash_password, verify_password
 from core.redeem import UserRedeem
 from core.user import UserAuth, UserOnline
+from core.qq_access import suspended
 from web.admin_ops import kick_single_game_session, kick_user_sessions, parse_ban_status, send_fragment_present
 
 from .auth import (
@@ -262,7 +263,7 @@ def create_blueprint(
             revoke_session(sess.sid)
             return None, None
         ban = parse_ban_status(row.get("password"), row.get("ban_flag"))
-        if ban["is_banned"]:
+        if ban["is_banned"] or suspended(conn, sess.user_id):
             revoke_session(sess.sid)
             return None, None
         return sess, row
@@ -739,6 +740,9 @@ def create_blueprint(
         sess = create_session(uid, ip, request.headers.get("User-Agent", ""))
         conn, _ro_pooled = open_game_ro_pooled(db_path)
         try:
+            if suspended(conn, uid):
+                revoke_session(sess.sid)
+                return jsonify(error="group_suspended", message="已暂停访问，请重新加入 QQ 群或联系管理员"), 403
             user_row = _load_user_by_id(conn, uid)
             summary = _build_summary(conn, user_row, is_self=True, include_private_meta=True)
         finally:

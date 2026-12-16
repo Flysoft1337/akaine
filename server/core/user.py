@@ -10,6 +10,7 @@ from flask import has_request_context, request
 
 from .character import UserCharacter, UserCharacterList
 from .config_manager import Config
+from .qq_access import suspended, token_owner
 from .client_compat import (character_row_for_app_version,
                            character_visible_for_app_version, uses_current_contract)
 from .content_grants import grant_missing_content, grant_missing_full_characters
@@ -292,6 +293,8 @@ class UserLogin(User):
             raise NoData(f'Username `{self.name}` does not exist.', 104)
 
         self.user_id = x[0]
+        if suspended(self.c, self.user_id):
+            raise UserBan("Group membership suspended.", 106)
         self.now = int(time.time() * 1000)
         if x[2] is not None and x[2] != '':
             # 自动封号检查
@@ -362,12 +365,10 @@ class UserAuth(User):
                         return self.user_id
                     UserAuth._TOKEN_CACHE.pop(tok, None)
 
-        self.c.execute('''select user_id from login where access_token = :token''', {
-            'token': tok})
-        x = self.c.fetchone()
+        x = token_owner(self.c, tok)
         if x is not None:
             self.user_id = x[0]
-            if tok:
+            if tok and x[1] is None:
                 with UserAuth._TOKEN_LOCK:
                     if len(UserAuth._TOKEN_CACHE) >= UserAuth._TOKEN_MAX:
                         expired = [k for k, (_, exp) in UserAuth._TOKEN_CACHE.items() if exp <= now]
