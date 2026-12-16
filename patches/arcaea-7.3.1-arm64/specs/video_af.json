@@ -25,6 +25,12 @@
       "severity": "critical"
     },
     {
+      "id": "video_af.intro_member_hook",
+      "target_binary": "libcocos2dcpp.so",
+      "kind": "instruction_site",
+      "severity": "critical"
+    },
+    {
       "id": "video_af.af_settings_branch",
       "target_binary": "libcocos2dcpp.so",
       "kind": "instruction_site",
@@ -87,6 +93,22 @@
       "trampoline_template": "gates/video_bga_gates.S",
       "section_name": ".qa_video_bga",
       "entry_symbol": "load_video_bg_path_gate"
+    },
+    {
+      "id": "video_af.gate_guard_intro_member",
+      "target_binary": "libcocos2dcpp.so",
+      "kind": "va_gap_trampoline_branch",
+      "site_symbol": "video_af.intro_member_hook",
+      "link": false,
+      "before_hex": "406b41f9",
+      "trampoline_template": "gates/video_bga_gates.S",
+      "section_name": ".qa_video_bga",
+      "entry_symbol": "guard_video_intro_member",
+      "extra": {
+        "defsyms": {
+          "video_intro_member_cont": "0x133f63c"
+        }
+      }
     },
     {
       "id": "video_af.op_af_settings_always_online",

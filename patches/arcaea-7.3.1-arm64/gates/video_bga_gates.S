@@ -138,6 +138,7 @@ init_special_video_gate:
     ldr x0, [x25]
     mov w1, wzr
     bl native_video_challenge_create
+    cbz x0, 2f
     str x0, [x23]
 2:  b init_special_epilogue
 
@@ -157,6 +158,29 @@ load_video_bg_path_gate:
 3:  ldr x8, [x23]
     ldr x8, [x8, #0x70]
     b load_video_stock_cont
+
+// Guard the song-intro video member.
+// Stock libcocos2dcpp.so+0x133F62C is:
+//     ldr x0, [x26, #0x2d0]   ; this->video member
+//     ldr x8, [x0]            ; <- dereferenced with NO null check
+//     ldr x8, [x8, #0x608]
+//     blr x8
+// video_af forces the April-Fools flag for every song (op_aprilfools_enable), so this
+// path is now reached even when no video media was ever resolved or created -> null
+// pointer dereference (SIGSEGV, fault addr 0x0) on the GL thread.
+// Displacing only the first instruction is enough: the gate returns past all four, so
+// the three dead instructions never run. Skipping just the virtual call is safe because
+// the next stock instruction (0x133F63C) reloads x8 from [x21] and does not consume
+// x0/x8 produced here.
+.global guard_video_intro_member
+.type guard_video_intro_member,%function
+guard_video_intro_member:
+    ldr x0, [x26, #0x2d0]
+    cbz x0, 1f
+    ldr x8, [x0]
+    ldr x8, [x8, #0x608]
+    blr x8
+1:  b video_intro_member_cont
 
 .Lstr_v720:
     .asciz "video_720.mp4"

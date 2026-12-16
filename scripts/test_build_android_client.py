@@ -183,6 +183,32 @@ class AndroidClientBuilderTests(unittest.TestCase):
         loaded_ids = [FeatureSpec.load_file(path).id for path in spec_files]
         self.assertEqual(set(loaded_ids), set(DEFAULT_FEATURE_ORDER))
 
+    def test_video_af_intro_member_null_guard_is_wired(self):
+        """video_af forces the April-Fools flag for every song (op_aprilfools_enable), so
+        stock libcocos2dcpp.so+0x133F62C reaches the video BGA member `this+0x2d0` and
+        loads its vtable with no null check -> SIGSEGV (fault addr 0x0) on the GL thread
+        whenever no video media was resolved or created. Keep the guard wired."""
+        lock = PortLock.load(PATCH_ROOT_73 / "lock73.json")
+        self.assertIn("video_af.intro_member_hook", lock.symbols)
+        self.assertEqual(lock.symbols["video_af.intro_member_hook"].va_int, 0x133F62C)
+
+        spec = FeatureSpec.load_file(PATCH_ROOT_73 / "specs" / "video_af.json")
+        ops = {op.id: op for op in spec.patch_ops}
+        guard = ops["video_af.gate_guard_intro_member"]
+        self.assertEqual(guard.kind, "va_gap_trampoline_branch")
+        self.assertEqual(guard.site_symbol, "video_af.intro_member_hook")
+        self.assertEqual(guard.entry_symbol, "guard_video_intro_member")
+        self.assertEqual(guard.section_name, ".qa_video_bga")
+        # ldr x0, [x26, #0x2d0] - must stay byte-identical to stock or the patch shifts
+        self.assertEqual(guard.before_hex, "406b41f9")
+        self.assertEqual(guard.extra["defsyms"]["video_intro_member_cont"], "0x133f63c")
+
+        gate = (PATCH_ROOT_73 / "gates" / "video_bga_gates.S").read_text(encoding="utf-8")
+        self.assertIn(".global guard_video_intro_member", gate)
+        self.assertIn("b video_intro_member_cont", gate)
+        # native_video_challenge_create must not publish a null member either
+        self.assertIn("    bl native_video_challenge_create\n    cbz x0, 2f\n    str x0, [x23]", gate)
+
     def test_shared_route_xor_encodes_arbitrary_https_host_and_rejects_invalid(self):
         before_hex = "00" * 54
         encoded = bytes.fromhex(encode_shared_route_blob("https://api.example.com/", before_hex))

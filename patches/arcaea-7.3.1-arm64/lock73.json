@@ -838,6 +838,10 @@
       "target_binary": "libcocos2dcpp.so",
       "va": "0xc80008"
     },
+    "video_af.intro_member_hook": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0x133f62c"
+    },
     "wav_fmod.create_sound_got": {
       "target_binary": "libfmodProvider.so",
       "va": "0x53690"
