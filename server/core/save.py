@@ -12,6 +12,10 @@ class SaveData:
     def __init__(self, c=None) -> None:
         self.c = c
         self.user = None
+        # True once select_all found a stored row. A player who never synced has no
+        # server-side story state, and handing the client a short list there makes it
+        # overwrite local anomaly progress.
+        self.has_cloud_row = False
 
         self.scores_data = []
         self.clearlamps_data = []
@@ -80,6 +84,22 @@ class SaveData:
         self.finalestate_data = '|'.join(
             ['0', '100'] + [str(x[0]) if i in [64, 65, 66, 71] else str(x[1]) for i, x in enumerate(Constant.FINALE_SWITCH)] + ['1337'])
 
+    def ensure_story_matrix(self, complete: bool = False) -> None:
+        """Give story_data the full 7.3.1 shape without inventing unlocks.
+
+        Missing (ma, mi) rows are appended. `complete` is only for accounts that never
+        uploaded a save at all: the server has no story state to be authoritative over,
+        and returning a short list wipes what the client already earned.
+        """
+        seen = {(i.get('ma'), i.get('mi'))
+                for i in self.story_data if isinstance(i, dict)}
+        for ma, count in Constant.STORY_MATRIX:
+            for mi in range(1, count + 1):
+                if (ma, mi) not in seen:
+                    self.story_data.append(
+                        {'ma': ma, 'mi': mi, 'c': complete, 'r': complete})
+                    seen.add((ma, mi))
+
     def select_scores(self, user) -> None:
         '''
             parameter: `user` - `User`类或子类的实例
@@ -102,6 +122,7 @@ class SaveData:
         self.c.execute('''select * from user_save where user_id=:a''',
                        {'a': user.user_id})
         x = self.c.fetchone()
+        self.has_cloud_row = bool(x)
         if x:
             self.scores_data = json.loads(x[1])[""]
             self.clearlamps_data = json.loads(x[2])[""]

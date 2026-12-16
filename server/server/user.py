@@ -374,6 +374,11 @@ def cloud_get(user_id):
         apply_client_story_projection(
             save, app_version
         )
+        # Never hand the client a story list shorter than the 7.3.1 matrix: it adopts
+        # whatever comes back and would drop local anomaly progress. Accounts that have
+        # uploaded before only get the missing rows as not-completed, so this cannot
+        # invent unlocks. Independent of Config.SAVE_FULL_UNLOCK.
+        save.ensure_story_matrix(complete=not save.has_cloud_row)
         project_cloud_score_song_ids(save, app_version)
         return success_return(save.to_dict())
 

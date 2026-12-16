@@ -70,6 +70,40 @@ class StoryMatrixTests(unittest.TestCase):
         self.assertTrue(save.finalestate_data)
         self.assertTrue(save.installid_data)
 
+    def test_ensure_story_matrix_fills_shape_without_inventing_unlocks(self):
+        """The download path calls this regardless of Config.SAVE_FULL_UNLOCK, so a
+        never-synced account never receives a short story list (which the client would
+        adopt and lose local anomaly progress), while an account that HAS uploaded only
+        gets its untouched rows added as not-completed."""
+        synced = SaveData()
+        synced.has_cloud_row = True
+        synced.story_data = [{"ma": 1, "mi": 1, "c": True, "r": True}]
+        synced.ensure_story_matrix(complete=not synced.has_cloud_row)
+
+        pairs = {(row["ma"], row["mi"]) for row in synced.story_data}
+        self.assertEqual(pairs, self.expected)
+        self.assertEqual(len(synced.story_data), 200)
+        self.assertTrue(all(row["c"] is False for row in synced.story_data
+                            if (row["ma"], row["mi"]) != (1, 1)))
+        self.assertTrue(next(r for r in synced.story_data
+                             if (r["ma"], r["mi"]) == (1, 1))["c"])
+
+        fresh = SaveData()
+        fresh.has_cloud_row = False
+        fresh.ensure_story_matrix(complete=not fresh.has_cloud_row)
+        self.assertEqual({(r["ma"], r["mi"]) for r in fresh.story_data}, self.expected)
+        self.assertTrue(all(r["c"] is True for r in fresh.story_data))
+
+    def test_ensure_story_matrix_is_idempotent(self):
+        save = SaveData()
+        save.has_cloud_row = True
+        save.ensure_story_matrix()
+        first = [dict(r) for r in save.story_data]
+        save.ensure_story_matrix()
+        save.ensure_story_matrix()
+        self.assertEqual(save.story_data, first)
+        self.assertEqual(len(save.story_data), 200)
+
 
 if __name__ == "__main__":
     unittest.main()
