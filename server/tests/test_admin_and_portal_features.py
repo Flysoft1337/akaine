@@ -277,6 +277,19 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
         self.assertEqual(client.post(path,headers={PORTAL_CSRF_HEADER:csrf}).status_code,200)
         self.assertNotIn(b,[r[0] for r in client.get(url).get_json()["friends"]])
 
+    def test_linkplay_join_tokens(self):
+        client = self._make_portal_client()
+        room = dict(room_code="ABC123",players=[{"name":"Host"}],share_token="AbCdEf1234",state=1,is_public=False)
+        variants = [{}, {"state":0}, {"state":2}, {"state":3}, {"is_public":True},
+                    {"player_count":4}, {"players":[]}, {"share_token":"bad/token!"}, {"share_token":None}]
+        with patch.object(Config,"LINKPLAY_HOST","localhost"), patch.object(Config,"LINKPLAY_TCP_PORT",10901), \
+                patch("core.linkplay.RemoteMultiPlayer.get_rooms",return_value={"rooms":[room | v for v in variants]}):
+            response = client.get("/portal/api/linkplay/rooms")
+        self.assertIn("no-store",response.headers["Cache-Control"])
+        rooms = response.get_json()["rooms"]
+        self.assertEqual([r["share_token"] for r in rooms],["AbCdEf1234"]*3+[None]*6)
+        self.assertTrue(rooms[4]["is_public"])
+
     def test_reverse_cloud_preview_and_write(self):
         import json
         client = self._make_web_client()

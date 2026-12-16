@@ -1949,11 +1949,21 @@ def create_blueprint(
                     for pl in (rm.get("players") or [])
                     if isinstance(pl, dict)
                 ]
+                count = int(rm.get("player_count", len(players)))
+                capacity = int(rm.get("max_players") or 4)
+                state = int(rm.get("state") or 0)
+                token = rm.get("share_token")
+                # Match Store.join_room: matchmaking rooms require a match ticket.
+                can_join = (0 < count < capacity and state in (0, 1, 2)
+                            and not rm.get("is_public") and isinstance(token, str)
+                            and re.fullmatch(r"[A-Za-z0-9]{10}", token))
                 rooms.append({
                     "room_code": str(rm.get("room_code") or ""),
-                    "state": int(rm.get("state") or 0),
-                    "player_count": int(rm.get("player_count") or len(players)),
-                    "max_players": int(rm.get("max_players") or 4),
+                    "share_token": token if can_join else None,
+                    "is_public": bool(rm.get("is_public")),
+                    "state": state,
+                    "player_count": count,
+                    "max_players": capacity,
                     "song_idx": rm.get("song_idx"),
                     "players": players,
                 })
