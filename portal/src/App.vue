@@ -109,7 +109,7 @@ async function onLogout() {
     </header>
 
     <nav class="dock" aria-label="快捷导航">
-      <router-link to="/">广场</router-link><router-link to="/charts">曲库</router-link>
+      <router-link to="/">广场</router-link><router-link to="/linkplay">联机</router-link>
       <router-link to="/studio">分析</router-link>
       <router-link :to="authState.user?'/me':'/login'">{{ authState.user?'我的':'登录' }}</router-link>
       <button :aria-expanded="more" @click="more=!more">{{ more?'收起':'更多' }}</button>
