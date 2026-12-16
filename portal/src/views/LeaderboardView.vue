@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { charIconUrl, portalApi, type LeaderboardItem } from '../api'
 import PttBadge from '../components/PttBadge.vue'
@@ -11,18 +11,25 @@ const limit = 50
 const offset = ref(0)
 const loading = ref(false)
 const errorMsg = ref('')
+let pending: AbortController | undefined
+onBeforeUnmount(() => pending?.abort())
 let seq = 0
 
 async function load(newOffset = offset.value) {
   const mySeq = ++seq
-  loading.value = true
-  errorMsg.value = ''
-  try {
-    const res = await portalApi.getLeaderboard(limit, newOffset)
+  pending?.abort()
+  pending = new AbortController()
+  function show(res: { items: LeaderboardItem[]; total: number; offset: number }) {
     if (mySeq !== seq) return
     items.value = res.items
     total.value = res.total
     offset.value = res.offset
+  }
+  loading.value = true
+  errorMsg.value = ''
+  try {
+    const res = await portalApi.getLeaderboard(limit, newOffset, pending.signal, show)
+    show(res)
   } catch (err: any) {
     if (mySeq !== seq) return
     errorMsg.value = err?.message || '加载排行榜失败'

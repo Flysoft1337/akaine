@@ -217,7 +217,18 @@ export function getCsrfToken(): string {
   return currentCsrf
 }
 
-export async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+type Snapshot = { time: number; tag: string; value: unknown }
+const snapshots = new Map<string, Snapshot>()
+let generation = 0
+export function resetSnapshots() {
+  generation++
+  snapshots.clear()
+}
+
+export async function requestJson<T>(url: string, init: RequestInit = {}, preview?: (value: T) => void): Promise<T> {
+  const epoch = generation
+  const cached = preview && snapshots.get(url)
+  if (cached && Date.now() - cached.time < 20000) preview?.(cached.value as T)
   const headers = new Headers(init.headers || {})
   const method = (init.method || 'GET').toUpperCase()
   if (method !== 'GET' && method !== 'HEAD') {
@@ -228,24 +239,54 @@ export async function requestJson<T>(url: string, init: RequestInit = {}): Promi
       headers.set('X-Portal-CSRF', currentCsrf)
     }
   }
-  const resp = await fetch(url, {
-    ...init,
-    credentials: 'same-origin',
-    headers,
-  })
-  const text = await resp.text()
+  if (cached?.tag) headers.set('If-None-Match', cached.tag)
+  const attempts = method === 'GET' && !url.endsWith('/linkplay/rooms') ? 2 : 1
+  let resp!: Response
+  let text = ''
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    const timer = setTimeout(abort, method === 'GET' ? 10000 : 30000)
+    init.signal?.addEventListener('abort', abort)
+    try {
+      init.signal?.throwIfAborted()
+      const endpoint = cached ? url.replace('/leaderboard?', '/leaderboard/live?') : url
+      resp = await fetch(endpoint, { ...init, signal: controller.signal, credentials: 'same-origin', headers })
+      if (resp.status === 304 && cached) {
+        cached.time = Date.now()
+        return cached.value as T
+      }
+      text = await resp.text()
+      if (![502, 503, 504].includes(resp.status) || attempt === attempts) break
+    } catch (err) {
+      if (init.signal?.aborted) throw err
+      if (attempt === attempts) throw new Error(controller.signal.aborted ? '请求超时，请重试' : '网络连接失败，请重试')
+    } finally {
+      clearTimeout(timer)
+      init.signal?.removeEventListener('abort', abort)
+    }
+    await new Promise(resolve => setTimeout(resolve, 350))
+  }
   let data: any = {}
   try {
     data = text ? JSON.parse(text) : {}
   } catch {
+    if (resp.ok) throw new Error('服务器返回格式异常')
     data = {}
   }
   if (!resp.ok) {
+    if (cached && resp.status < 500) snapshots.delete(url)
     throw new ApiError(
       resp.status,
       data.error || 'request_failed',
       data.message || `请求失败 (${resp.status})`,
     )
+  }
+  if (method !== 'GET') resetSnapshots()
+  if (preview && epoch === generation && !init.signal?.aborted && !data.is_self) {
+    snapshots.delete(url)
+    if (snapshots.size >= 24) snapshots.delete(snapshots.keys().next().value!)
+    snapshots.set(url, { time: Date.now(), tag: resp.headers.get('etag') || '', value: data })
   }
   return data as T
 }
@@ -284,9 +325,12 @@ export const portalApi = {
       },
     )
   },
-  searchPlayers(q: string, limit = 12) {
+  searchPlayers(q: string, limit = 12, signal?: AbortSignal) {
     const params = new URLSearchParams({ q, limit: String(limit) })
-    return requestJson<{ items: PublicPlayerListItem[] }>(`/portal/api/players/search?${params}`)
+    return requestJson<{ items: PublicPlayerListItem[] }>(`/portal/api/players/search?${params}`, { signal })
+  },
+  getOverview(target: string, signal: AbortSignal, preview: (data: {player: PlayerSummary; items: ScoreItem[]}) => void) {
+    return requestJson(`/portal/api/players/${encodeURIComponent(target)}/b50?overview=1`, { signal }, preview)
   },
   getSummary(target: string) {
     return requestJson<{ player: PlayerSummary }>(
@@ -332,13 +376,13 @@ export const portalApi = {
       `/portal/api/players/${encodeURIComponent(target)}/recent`,
     )
   },
-  getLeaderboard(limit = 50, offset = 0) {
+  getLeaderboard(limit = 50, offset = 0, signal?: AbortSignal, preview?: (r: { items: LeaderboardItem[]; total: number; offset: number }) => void) {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
     return requestJson<{ items: LeaderboardItem[]; total: number; limit: number; offset: number }>(
-      `/portal/api/leaderboard?${params}`,
+      `/portal/api/leaderboard?${params}`, { signal }, preview,
     )
   },
-  getCharts(opts: { q?: string; difficulty?: string; min_cc?: string; max_cc?: string; page?: number; per_page?: number }) {
+  getCharts(opts: { q?: string; difficulty?: string; min_cc?: string; max_cc?: string; page?: number; per_page?: number }, signal?: AbortSignal, preview?: (r: { items: ChartCatalogItem[]; total: number; page: number }) => void) {
     const params = new URLSearchParams()
     if (opts.q) params.set('q', opts.q)
     if (opts.difficulty && opts.difficulty !== 'all') params.set('difficulty', opts.difficulty)
@@ -347,7 +391,7 @@ export const portalApi = {
     if (opts.page) params.set('page', String(opts.page))
     if (opts.per_page) params.set('per_page', String(opts.per_page))
     return requestJson<{ items: ChartCatalogItem[]; total: number; page: number; per_page: number }>(
-      `/portal/api/charts?${params}`,
+      `/portal/api/charts?${params}`, { signal }, preview,
     )
   },
   getChartLeaderboard(songId: string, difficulty: number) {

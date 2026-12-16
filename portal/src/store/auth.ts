@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { ApiError, portalApi, setCsrfToken, type PlayerSummary, type ScoreItem } from '../api'
+import { resetSnapshots, ApiError, portalApi, setCsrfToken, type PlayerSummary, type ScoreItem } from '../api'
 
 export const authState = reactive<{
   loaded: boolean
@@ -37,6 +37,7 @@ export function saveMyB50(items: ScoreItem[] | null) {
 }
 
 export function clearPreviews() {
+  resetSnapshots()
   try {
     sessionStorage.removeItem('arclight.preview.wide')
     sessionStorage.removeItem('arclight.preview.vertical')

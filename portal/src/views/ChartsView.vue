@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { formatScore, formatTime, jacketUrl, portalApi, type ChartCatalogItem, type ChartLeaderboardEntry } from '../api'
 
@@ -21,11 +21,21 @@ const modalErr = ref('')
 const modalChart = ref<{ song_id: string; title: string; difficulty: number; difficulty_name: string; constant: number | null } | null>(null)
 const modalRows = ref<ChartLeaderboardEntry[]>([])
 
+let pending: AbortController | undefined
+onBeforeUnmount(() => pending?.abort())
 let listSeq = 0
 let modalSeq = 0
 
 async function loadCharts(newPage = 1) {
   const mySeq = ++listSeq
+  pending?.abort()
+  pending = new AbortController()
+  function show(res: { items: ChartCatalogItem[]; total: number; page: number }) {
+    if (mySeq !== listSeq) return
+    items.value = res.items
+    total.value = res.total
+    page.value = res.page
+  }
   if (minCc.value !== '' && maxCc.value !== '' && minCc.value > maxCc.value) {
     loading.value = false
     errorMsg.value = '最小定数不能大于最大定数'
@@ -41,11 +51,8 @@ async function loadCharts(newPage = 1) {
       max_cc: String(maxCc.value),
       page: newPage,
       per_page: perPage,
-    })
-    if (mySeq !== listSeq) return
-    items.value = res.items
-    total.value = res.total
-    page.value = res.page
+    }, pending.signal, show)
+    show(res)
   } catch (err: any) {
     if (mySeq !== listSeq) return
     errorMsg.value = err?.message || '加载曲库失败'

@@ -170,7 +170,9 @@ watch(() => authState.user?.user_id, () => {
 
 const b50DownloadUrl = computed(() => b50RenderUrl(target.value, b50Style.value, true) + '&theme=' + pictureTheme.value)
 
+let overview: AbortController | undefined
 async function loadSummary() {
+  overview?.abort()
   const seq = ++summarySeq
   b50Seq++
   scoresSeq++
@@ -229,10 +231,18 @@ async function loadSummary() {
   }
 
   try {
-    const res = await portalApi.getSummary(target.value)
-    if (seq !== summarySeq) return
-    player.value = res.player
-    void loadTabData(activeTab.value)
+    overview = new AbortController()
+    const show = (res: {player: PlayerSummary; items: ScoreItem[]}) => {
+      if (seq !== summarySeq || overview?.signal.aborted) return
+      player.value = res.player
+      b50Items.value = res.items
+      b50Loaded.value = true
+      loading.value = false
+    }
+    const res = await portalApi.getOverview(target.value, overview.signal, show)
+    if (seq !== summarySeq || overview.signal.aborted) return
+    show(res)
+    if (activeTab.value !== 'b50') void loadTabData(activeTab.value)
   } catch (err: any) {
     if (seq !== summarySeq) return
     error.value = err?.message || '无法加载玩家主页'
@@ -404,6 +414,7 @@ async function copyText(text: string, label: string) {
 }
 
 onBeforeUnmount(() => {
+  overview?.abort()
   previewRequest?.abort()
   summarySeq++
   b50Seq++
