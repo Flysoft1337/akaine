@@ -2,7 +2,7 @@ from flask import Blueprint, jsonify
 
 from core.config_manager import Config
 
-from . import (auth, course, friend, multiplayer, others, present, purchase,
+from . import (auth, course, friend, multiplayer, others, present, probe, purchase,
                score, user, world, mission)
 
 
@@ -24,7 +24,8 @@ def get_bps():
 
     bp = Blueprint('server', __name__)
     list(map(bp.register_blueprint, [user.bp2, user.bp, auth.bp, friend.bp, score.bp,
-                                     world.bp, purchase.bp, present.bp, others.bp, multiplayer.bp, course.bp, mission.bp]))
+                                     world.bp, purchase.bp, present.bp, others.bp, multiplayer.bp, course.bp, mission.bp,
+                                     probe.bp]))
 
     bps = [Blueprint(x, __name__, url_prefix=x)
            for x in string_to_list(Config.GAME_API_PREFIX)]
