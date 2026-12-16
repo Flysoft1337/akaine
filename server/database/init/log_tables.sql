@@ -23,7 +23,8 @@ rating_ptt real,
 primary key(user_id, time)
 );
 
-create index if not exists user_score_1 on user_score (song_id, difficulty);
+create index if not exists idx_log_user_score_user_time on user_score (user_id, time_played desc);
+create index if not exists idx_log_user_score_song_diff_score on user_score (song_id, difficulty, score desc);
 create index if not exists user_score_2 on user_score (time_played);
 
 PRAGMA journal_mode = WAL;

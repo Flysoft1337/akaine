@@ -23,6 +23,9 @@ class Config:
     # 公开且不区分登录态的目录接口（/charts、/leaderboard）允许 CDN 缓存的秒数（0 = 关闭）。
     # 门户默认仍是 private, no-store；仅在确实挂了反向代理/CDN 时建议保持开启。
     PORTAL_PUBLIC_API_CACHE_MAX_AGE = 20
+    # 两次 PRAGMA optimize 的最小间隔（秒）；0 = 关闭。首次会建立 sqlite_stat1，
+    # 之后由 SQLite 自己判断哪些索引值得重算。
+    SQLITE_OPTIMIZE_INTERVAL = 21600
     MAX_CONTENT_LENGTH = 2 * 1024 * 1024
 
     # Game API routing & client version policy

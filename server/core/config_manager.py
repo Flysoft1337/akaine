@@ -19,6 +19,10 @@ class Config:
     PORTAL_RENDER_CACHE_DIR = ''
     PORTAL_CHART_CACHE_TTL = 20
     PORTAL_PUBLIC_API_CACHE_MAX_AGE = 20
+    # 两次 PRAGMA optimize 的最小间隔（秒）。SQLite 官方建议在连接关闭或定期执行；
+    # 本项目的连接是池化借用的，所以挂在写提交后按窗口触发。0 = 关闭。
+    # 首次执行等价于一次完整 ANALYZE（建立 sqlite_stat1），之后只做增量。
+    SQLITE_OPTIMIZE_INTERVAL = 21600
     MAX_CONTENT_LENGTH = 2 * 1024 * 1024
     INSECURE_LOCAL_OAUTH_COMPAT_ENABLED = False
 

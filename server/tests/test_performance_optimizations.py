@@ -9,6 +9,8 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
+
 SERVER_ROOT = Path(__file__).resolve().parents[1]
 if str(SERVER_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVER_ROOT))
@@ -122,6 +124,65 @@ class PerformanceOptimizationTests(unittest.TestCase):
 
         # idempotent on a re-run (startup path runs it on every boot)
         FileChecker()._ensure_log_performance_indexes(str(legacy_log))
+
+        # ...and the superseded prefix index is gone (write amplification on the
+        # hottest insert path), while user_score_2 (time_played) is still needed
+        # for the global recent feed.
+        with closing(sqlite3.connect(legacy_log)) as conn:
+            idx = {
+                row[0]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()
+            }
+            self.assertNotIn("user_score_1", idx)
+            fresh = Path(self.temp.name) / "fresh_log.db"
+        # a brand-new log database must not re-create it either
+        ddl = (SERVER_ROOT / "database" / "init" / "log_tables.sql").read_text(encoding="utf-8")
+        self.assertNotIn("user_score_1", ddl)
+        self.assertIn("idx_log_user_score_user_time", ddl)
+        self.assertIn("idx_log_user_score_song_diff_score", ddl)
+
+    def test_connect_pragma_optimize_builds_stats_and_throttles(self):
+        """sqlite_stat1 had never been built on the live databases; the planner was
+        choosing between overlapping indexes with no statistics at all."""
+        db = Path(self.temp.name) / "optimize_probe.db"
+        with Connect(str(db)) as c:
+            c.execute("CREATE TABLE t (a INTEGER PRIMARY KEY, b TEXT, cc INTEGER)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_t_b ON t (b)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_t_b_cc ON t (b, cc)")
+
+        Connect.reset_optimize_throttle()
+        with patch.object(Config, "SQLITE_OPTIMIZE_INTERVAL", 3600):
+            with Connect(str(db)) as c:
+                c.executemany("INSERT INTO t (b, cc) VALUES (?, ?)", [(f"v{i}", i) for i in range(300)])
+
+            with closing(sqlite3.connect(db)) as conn:
+                self.assertGreater(
+                    conn.execute("SELECT COUNT(*) FROM sqlite_stat1").fetchone()[0], 0
+                )
+
+            stamped = dict(Connect._OPTIMIZE_LAST)
+            self.assertTrue(stamped, "the write should have stamped the throttle")
+            with Connect(str(db)) as c:
+                c.execute("INSERT INTO t (b, cc) VALUES ('again', 1)")
+            self.assertEqual(dict(Connect._OPTIMIZE_LAST), stamped, "second write must be throttled")
+
+        Connect.reset_optimize_throttle()
+        with patch.object(Config, "SQLITE_OPTIMIZE_INTERVAL", 0):
+            with Connect(str(db)) as c:
+                c.execute("INSERT INTO t (b, cc) VALUES ('off', 2)")
+            self.assertEqual(Connect._OPTIMIZE_LAST, {}, "interval 0 must disable it entirely")
+
+    def test_portal_pwa_icons_are_within_budget(self):
+        """These two manifest icons were 617 KB + 105 KB and made up 75% of the whole
+        portal build payload; keep them from regressing back to an unoptimized export."""
+        assets = SERVER_ROOT.parent / "portal" / "public" / "assets"
+        for name, size, cap in (("app-512.png", 512, 260_000), ("app-192.png", 192, 80_000)):
+            path = assets / name
+            self.assertTrue(path.exists(), path)
+            self.assertLessEqual(path.stat().st_size, cap, f"{name} regressed past budget")
+            with closing(Image.open(path)) as im:
+                self.assertEqual(im.size, (size, size))
+                self.assertIn(im.mode, ("RGBA", "P", "LA", "RGB"), im.mode)
 
     def test_charts_index_cache_and_public_cache_header(self):
         """The chart index must be built once per data change, not once per request."""

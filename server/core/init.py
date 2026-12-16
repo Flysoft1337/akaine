@@ -324,6 +324,11 @@ class FileChecker:
             for table_name, ddl in index_defs:
                 if table_name in tables:
                     c.execute(ddl)
+            # user_score_1 (song_id, difficulty) is a strict prefix of
+            # idx_log_user_score_song_diff_score and is never picked by the planner
+            # now, so it only costs write amplification on the hottest insert path.
+            if 'user_score' in tables:
+                c.execute('DROP INDEX IF EXISTS user_score_1')
 
     def _check_update_database_main(self, db_path=Config.SQLITE_DATABASE_PATH, init_class=DatabaseInit) -> bool:
         if not self.check_file(db_path):

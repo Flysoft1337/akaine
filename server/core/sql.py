@@ -2,6 +2,7 @@ import os
 import logging
 import sqlite3
 import threading
+import time
 import traceback
 from atexit import register
 from contextlib import contextmanager
@@ -23,6 +24,45 @@ class Connect:
     _POOL_LOCK = threading.Lock()
     _ALL_POOLED_CONNS: set[sqlite3.Connection] = set()
     _CLEANUP_HOOKS: list = []
+    # PRAGMA optimize 节流状态。官方建议“关闭连接时或定期”执行；但这里的连接是池化
+    # 借用的（__exit__ 并不会真正关闭），所以挂在“写提交之后”按时间窗口触发。
+    _OPTIMIZE_LOCK = threading.Lock()
+    _OPTIMIZE_LAST: dict = {}
+
+    @classmethod
+    def _optimize_interval(cls) -> float:
+        try:
+            return float(getattr(Config, "SQLITE_OPTIMIZE_INTERVAL", 21600) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    @classmethod
+    def reset_optimize_throttle(cls) -> None:
+        '''测试/运维钩子：强制下一次写入就跑一次 PRAGMA optimize。'''
+        with cls._OPTIMIZE_LOCK:
+            cls._OPTIMIZE_LAST.clear()
+
+    def _maybe_optimize(self) -> None:
+        '''保持查询规划器的 sqlite_stat1 新鲜，失败绝不影响请求。'''
+        interval = self._optimize_interval()
+        if interval <= 0 or self.in_memory:
+            return
+        path = getattr(self, "file_path", None)
+        if not path:
+            return
+        path = os.path.abspath(path)
+        now = time.monotonic()
+        with Connect._OPTIMIZE_LOCK:
+            last = Connect._OPTIMIZE_LAST.get(path)
+            if last is not None and now - last < interval:
+                return
+            Connect._OPTIMIZE_LAST[path] = now
+        try:
+            # 首次（无 sqlite_stat1）等价于一次完整 ANALYZE；之后只做增量。
+            self.conn.execute("PRAGMA optimize")
+        except sqlite3.Error:
+            with Connect._OPTIMIZE_LOCK:
+                Connect._OPTIMIZE_LAST.pop(path, None)
 
     @classmethod
     def register_pool_cleanup(cls, fn) -> None:
@@ -194,6 +234,7 @@ class Connect:
                     logger = self.logger if self.logger is not None else logging.getLogger(__name__)
                     logger.error(traceback.format_exception(exc_type, exc_val, exc_tb))
             self.conn.commit()
+            self._maybe_optimize()
             return flag
         finally:
             if self._borrowed:
