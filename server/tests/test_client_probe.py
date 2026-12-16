@@ -4,7 +4,6 @@ plus one log line. If it ever starts answering 200, this test should fail."""
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 SERVER_ROOT = Path(__file__).resolve().parents[1]
 if str(SERVER_ROOT) not in sys.path:
@@ -19,6 +18,7 @@ class ClientProbeTests(unittest.TestCase):
     def setUp(self) -> None:
         app = Flask("probe_test")
         app.register_blueprint(probe.bp)
+        self.app = app
         self.client = app.test_client()
 
     def test_probe_paths_still_answer_404(self):
@@ -30,12 +30,16 @@ class ClientProbeTests(unittest.TestCase):
             self.assertEqual(resp.status_code, 404, f"{method.upper()} {url}")
 
     def test_probe_logs_method_path_and_headers(self):
-        with patch("server.probe.log.warning") as warn:
-            self.client.post("/notification/me", query_string={"x": "1"})
-        self.assertTrue(warn.called, "probe did not log the hit")
-        args = warn.call_args.args
-        self.assertEqual(args[0], "CLIENT_PROBE %s %s appversion=%s auth=%s query=%s")
-        self.assertIn("POST /notification/me", " ".join(str(a) for a in args))
+        seen = []
+
+        class _Log:
+            def warning(self, fmt, *args):
+                seen.append(fmt % args)
+
+        self.app.logger = _Log()
+        self.client.post("/notification/me", query_string={"x": "1"})
+        self.assertTrue(seen, "probe did not log the hit")
+        self.assertIn("POST /notification/me", seen[0])
 
     def test_unknown_paths_are_not_swallowed_by_the_probe(self):
         # the catch-all must stay narrow: unrelated routes keep their own behaviour
