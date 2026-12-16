@@ -380,9 +380,9 @@ def register(bp) -> None:
     def portal_ops_kick():
         sid = request.form.get('sid', '').strip()
         if sid:
-            from portal.auth import revoke_session
+            from portal.auth import revoke_listed_session
 
-            revoke_session(sid)
+            revoke_listed_session(sid)
             flash('已踢出该门户网页会话。')
         return redirect(url_for('index.portal_ops'))
 

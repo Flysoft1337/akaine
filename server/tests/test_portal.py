@@ -255,6 +255,24 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(priv_self.status_code, 200)
         self.assertTrue(priv_self.get_json()["player"]["is_self"])
 
+    def test_persistent_portal_cookie(self):
+        import portal.auth as auth
+        from contextlib import closing
+        path = self.game_db.with_name("sessions.db")
+        with closing(auth._open_sessions(path)) as db, patch.object(auth,"_sessions",db):
+            data = self._login(self.client,"PortalOne",self.pw1).get_json()
+            handle = auth.list_sessions()[0].sid
+            self.assertIsNone(auth.get_session(handle))
+        with closing(auth._open_sessions(path)) as db, patch.object(auth,"_sessions",db):
+            me = self.client.get("/portal/api/me").get_json()
+            self.assertTrue(me["authenticated"])
+            self.assertEqual(me["csrf"],data["csrf"])
+            auth.revoke_listed_session(handle)
+            self.assertFalse(self.client.get("/portal/api/me").get_json()["authenticated"])
+            expiring = auth.create_session(1,"","")
+            with patch("portal.auth.time.time",return_value=expiring.expires_at+1):
+                self.assertIsNone(auth.get_session(expiring.sid))
+
     def test_scores_recent_and_render_disk_cache(self):
         scores = self.client.get("/portal/api/players/PortalOne/scores?q=fracture&difficulty=2&clear=fr")
         self.assertEqual(scores.status_code, 200)

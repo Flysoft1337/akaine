@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import hashlib
 import hmac
 import os
 import secrets
@@ -22,7 +23,7 @@ PORTAL_SESSION_TTL = 7 * 24 * 3600
 PORTAL_MAX_SESSIONS = 1024
 
 _LOCK = threading.Lock()
-_SESSIONS: dict[str, "PortalSession"] = {}
+
 
 
 @dataclass
@@ -36,75 +37,75 @@ class PortalSession:
     user_agent: str
 
 
-def _prune_expired(now: float) -> None:
-    expired = [sid for sid, sess in _SESSIONS.items() if sess.expires_at <= now]
-    for sid in expired:
-        _SESSIONS.pop(sid, None)
+def _open_sessions(path):
+    db = sqlite3.connect(path, check_same_thread=False)
+    db.execute("""CREATE TABLE IF NOT EXISTS sessions(
+        digest TEXT PRIMARY KEY, uid INTEGER, csrf TEXT, created REAL,
+        expires REAL, ip TEXT, agent TEXT)""")
+    return db
+
+
+_sessions = _open_sessions(os.getenv("ARCLIGHT_SESSION_DB") or ":memory:")
+
+
+def _digest(sid):
+    return hashlib.sha256(sid.encode()).hexdigest()
 
 
 def create_session(user_id: int, ip: str, user_agent: str) -> PortalSession:
     now = time.time()
-    sess = PortalSession(
-        sid=secrets.token_urlsafe(32),
-        user_id=int(user_id),
-        csrf_val=secrets.token_urlsafe(32),
-        created_at=now,
-        expires_at=now + PORTAL_SESSION_TTL,
-        ip=ip[:64],
-        user_agent=user_agent[:160],
-    )
-    with _LOCK:
-        _prune_expired(now)
-        while len(_SESSIONS) >= PORTAL_MAX_SESSIONS:
-            _SESSIONS.pop(next(iter(_SESSIONS)), None)
-        _SESSIONS[sess.sid] = sess
+    sess = PortalSession(secrets.token_urlsafe(32), int(user_id), secrets.token_urlsafe(32),
+                         now, now + PORTAL_SESSION_TTL, ip[:64], user_agent[:160])
+    with _LOCK, _sessions:
+        _sessions.execute("DELETE FROM sessions WHERE expires<=?", (now,))
+        _sessions.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?)",
+                          (_digest(sess.sid), sess.user_id, sess.csrf_val, now, sess.expires_at, sess.ip, sess.user_agent))
+        _sessions.execute("""DELETE FROM sessions WHERE rowid IN (
+            SELECT rowid FROM sessions ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET ?)""",
+                          (PORTAL_MAX_SESSIONS,))
     return sess
 
 
 def get_session(sid: Optional[str]) -> Optional[PortalSession]:
     if not isinstance(sid, str) or not sid:
         return None
-    now = time.time()
     with _LOCK:
-        _prune_expired(now)
-        sess = _SESSIONS.get(sid)
-        if sess is None:
-            return None
-        return sess
+        row = _sessions.execute("""SELECT uid,csrf,created,expires,ip,agent FROM sessions
+            WHERE digest=? AND expires>?""", (_digest(sid), time.time())).fetchone()
+    return PortalSession(sid, *row) if row else None
 
 
 def revoke_session(sid: Optional[str]) -> None:
     if not isinstance(sid, str) or not sid:
         return
-    with _LOCK:
-        _SESSIONS.pop(sid, None)
+    with _LOCK, _sessions:
+        _sessions.execute("DELETE FROM sessions WHERE digest=?", (_digest(sid),))
+
+
+def revoke_listed_session(handle: str) -> None:
+    if not handle.startswith("ref:"):
+        return revoke_session(handle)
+    with _LOCK, _sessions:
+        _sessions.execute("DELETE FROM sessions WHERE digest=?", (handle[4:],))
 
 
 def revoke_user_sessions(user_id: int, keep_sid: Optional[str] = None) -> int:
-    uid = int(user_id)
-    removed = 0
-    with _LOCK:
-        targets = [
-            sid
-            for sid, sess in _SESSIONS.items()
-            if sess.user_id == uid and sid != keep_sid
-        ]
-        for sid in targets:
-            _SESSIONS.pop(sid, None)
-            removed += 1
-    return removed
+    with _LOCK, _sessions:
+        return _sessions.execute("DELETE FROM sessions WHERE uid=? AND digest<>?",
+                                 (int(user_id), _digest(keep_sid) if keep_sid else "")).rowcount
 
 
 def clear_all_sessions() -> None:
-    with _LOCK:
-        _SESSIONS.clear()
+    with _LOCK, _sessions:
+        _sessions.execute("DELETE FROM sessions")
 
 
 def list_sessions() -> list[PortalSession]:
-    now = time.time()
+    # Admin actions get a revocation handle, never a usable login cookie.
     with _LOCK:
-        _prune_expired(now)
-        return sorted(_SESSIONS.values(), key=lambda s: s.created_at, reverse=True)
+        rows = _sessions.execute("""SELECT 'ref:'||digest,uid,'',created,expires,ip,agent
+            FROM sessions WHERE expires>? ORDER BY created DESC""",(time.time(),)).fetchall()
+    return [PortalSession(*row) for row in rows]
 
 
 def is_https_request() -> bool:
