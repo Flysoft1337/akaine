@@ -4,3 +4,4 @@ limits>=2.7.0
 waitress>=3.0.2,<4
 discord.py>=2.3,<3
 Pillow>=13.0.0,<14
+aiohttp>=3.12,<4
