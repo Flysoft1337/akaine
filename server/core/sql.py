@@ -58,8 +58,20 @@ class Connect:
                 return
             Connect._OPTIMIZE_LAST[path] = now
         try:
-            # 首次（无 sqlite_stat1）等价于一次完整 ANALYZE；之后只做增量。
             self.conn.execute("PRAGMA optimize")
+            # 实测差异：部分 SQLite 版本（如 3.45）对“从未分析过”的库会把
+            # PRAGMA optimize 判为无事可做，根本不建 sqlite_stat1；而 3.5x 会建。
+            # 所以第一次必须显式 ANALYZE 引导，之后才交给 optimize 做增量。
+            present = self.conn.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name='sqlite_stat1'"
+            ).fetchone()
+            if not present or not present[0]:
+                self.conn.execute("ANALYZE")
+            elif not self.conn.execute(
+                "SELECT COUNT(*) FROM sqlite_stat1"
+            ).fetchone()[0]:
+                self.conn.execute("ANALYZE")
+            self.conn.commit()
         except sqlite3.Error:
             with Connect._OPTIMIZE_LOCK:
                 Connect._OPTIMIZE_LAST.pop(path, None)

@@ -176,7 +176,11 @@ class PerformanceOptimizationTests(unittest.TestCase):
         """These two manifest icons were 617 KB + 105 KB and made up 75% of the whole
         portal build payload; keep them from regressing back to an unoptimized export."""
         assets = SERVER_ROOT.parent / "portal" / "public" / "assets"
-        for name, size, cap in (("app-512.png", 512, 260_000), ("app-192.png", 192, 80_000)):
+        if not assets.is_dir():
+            # Production deploys ship the built portal elsewhere (only dist/ lives on the
+            # host), so this source-tree guard runs in the repo/CI environment only.
+            self.skipTest(f"portal source tree not present: {assets}")
+        for name, size, cap in (("app-512-v2.png", 512, 260_000), ("app-192-v2.png", 192, 80_000)):
             path = assets / name
             self.assertTrue(path.exists(), path)
             self.assertLessEqual(path.stat().st_size, cap, f"{name} regressed past budget")
