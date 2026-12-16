@@ -76,7 +76,9 @@ def register(bp, game, log, viewer, cols, limiter, client_ip):
                 if conn.execute("SELECT 1 FROM user WHERE name=? COLLATE NOCASE OR user_code=?",
                                 (data["name"].strip(), data["name"].strip())).fetchone():
                     raise ValueError("name taken")
-                provision_account(conn.cursor(), data["name"], data["password"])
+                account = provision_account(conn.cursor(), data["name"], data["password"])
+                conn.execute("UPDATE portal_qq_invite SET user_id=?, bound_at=? WHERE digest=? AND user_id IS NULL",
+                             (account["user_id"], int(time.time()), digest))
                 conn.execute("INSERT INTO portal_invite_history VALUES(?,?,?,?,?)",
                              (digest, invite[0], "已使用", int(time.time()), data["name"].strip()))
         except (ValidationError, ValueError, sqlite3.IntegrityError):

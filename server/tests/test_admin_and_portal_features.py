@@ -370,6 +370,30 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
             self.assertEqual(client.post(path,data=data).status_code,303)
             self.assertEqual(snapshot()[1],"invalid")
 
+    def test_qq_invitation(self):
+        from portal.qq_invites import handle_command
+        with closing(sqlite3.connect(self.game_db)) as db:
+            db.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
+        def call(cmd, uid="123456"):
+            return handle_command(self.game_db, b"local-fixture", uid, cmd, "https://example.org")
+        first = call("/申请邀请码")
+        self.assertEqual(first, call("/我的邀请码"))
+        self.assertNotEqual(first, call("/申请邀请码", "234567"))
+        code = first.split("#invite=")[1].splitlines()[0]
+        client = self._make_portal_client()
+        data = dict(code=code, name="QQPlayer", password="x")
+        self.assertEqual(client.post("/portal/api/join", json=data).status_code, 400)
+        self.assertEqual(call("/申请邀请码"), first)
+        data["password"] = self.pw2
+        self.assertEqual(client.post("/portal/api/join", json=data).status_code, 200)
+        self.assertIn("QQPlayer", call("/我的绑定"))
+        self.assertNotIn("#invite", call("/申请邀请码"))
+        self.assertEqual(client.post("/portal/api/join", json=data).status_code, 400)
+        with closing(sqlite3.connect(self.game_db)) as db, db:
+            db.execute("UPDATE portal_invite SET expires=0")
+        self.assertNotIn("#invite", call("/我的邀请码", "234567"))
+        self.assertIn("#invite", call("/申请邀请码", "234567"))
+
     def test_operations_invite(self):
         with closing(sqlite3.connect(self.game_db)) as db:
             db.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
