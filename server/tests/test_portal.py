@@ -255,6 +255,15 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(priv_self.status_code, 200)
         self.assertTrue(priv_self.get_json()["player"]["is_self"])
 
+    def test_slow_query_site_and_live_board(self):
+        from core import query_metrics
+        from unittest.mock import patch
+        with patch.object(query_metrics, "SLOW_MS", 0):
+            res = self.client.get("/portal/api/leaderboard/live")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("no-store", res.headers["Cache-Control"])
+        self.assertTrue(any(q["site"].startswith("routes.py:") for q in query_metrics.recent_queries()))
+
     def test_settings_overview_and_revalidation(self):
         base = "/portal/api/"
         self.assertEqual(self.client.get(base+"account/settings").status_code, 401)

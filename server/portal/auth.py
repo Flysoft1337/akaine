@@ -6,6 +6,7 @@ import hmac
 import os
 import secrets
 import sqlite3
+from core.query_metrics import TimedConnection
 import threading
 import time
 from contextlib import contextmanager
@@ -166,7 +167,7 @@ atexit.register(close_all_ro_pooled)
 
 
 def open_game_ro(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5, factory=TimedConnection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
@@ -226,7 +227,7 @@ def game_ro_session(path: Path):
 
 
 def open_game_rw(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(path), timeout=10)
+    conn = sqlite3.connect(str(path), timeout=10, factory=TimedConnection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA synchronous = NORMAL")

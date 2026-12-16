@@ -50,4 +50,12 @@
 <td>{{ r.slow }}</td><td>{{ r.client }}</td><td>{{ r.errors }}</td><td>{{ '%.2f'|format(100*r.errors/r.count) }}%</td></tr>
 {% else %}<tr><td colspan="9">暂无请求</td></tr>{% endfor %}
 </tbody></table></div>
+<h2>慢 SQL · 最近 15 分钟</h2>
+<p>仅统计 execute 阶段 ≥ 100 ms 的最近 100 条记录，不含结果遍历时间。</p>
+{% if queries %}
+<div style="overflow:auto"><table>
+<thead><tr><th>接口</th><th>调用位置</th><th>耗时</th></tr></thead>
+<tbody>{% for q in queries %}<tr><td>{{ q.route }}</td><td>{{ q.site }}</td><td>{{ q.ms }} ms</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p>暂无慢查询</p>{% endif %}
 {% endblock %}

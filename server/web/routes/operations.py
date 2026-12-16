@@ -75,6 +75,7 @@ def register(bp):
     @bp.get("/performance")
     @login_required
     def performance():
+        from core.query_metrics import recent_queries
         from portal.performance import measurements
         from portal.telemetry import resource_history
 
@@ -91,7 +92,7 @@ def register(bp):
         except (OSError,ValueError):
             check = "暂无校验结果"
         return render_template("web/performance.html", charts=charts, hours=hours,
-                               rows=measurements.summary(), check=check), 200, {"Cache-Control":"private, no-store"}
+                               rows=measurements.summary(), queries=recent_queries(), check=check), 200, {"Cache-Control":"private, no-store"}
 
     @bp.route("/operations", methods=["GET", "POST"])
     @login_required

@@ -7,6 +7,7 @@ import traceback
 from atexit import register
 from contextlib import contextmanager
 
+from .query_metrics import TimedConnection
 from .config_manager import Config
 from .constant import ARCAEA_LOG_DATBASE_VERSION, Constant
 from .error import ArcError, InputError
@@ -122,7 +123,7 @@ class Connect:
     def shared_connection(cls, file_path: str = None):
         target_path = file_path if file_path is not None else Constant.SQLITE_DATABASE_PATH
         norm_path = os.path.abspath(target_path)
-        conn = sqlite3.connect(target_path, timeout=10)
+        conn = sqlite3.connect(target_path, timeout=10, factory=TimedConnection)
         try:
             cls._configure_connection(conn)
             stack = getattr(_SHARED_CONN, 'stack', None)
@@ -206,7 +207,7 @@ class Connect:
                             cached_conn.close()
                         except Exception:
                             pass
-                conn = sqlite3.connect(self.file_path, timeout=10)
+                conn = sqlite3.connect(self.file_path, timeout=10, factory=TimedConnection)
                 try:
                     self._configure_connection(conn)
                     self.c = conn.cursor()
@@ -220,7 +221,7 @@ class Connect:
                 self._borrowed = True
                 return self.c
 
-        self.conn = sqlite3.connect(self.file_path, timeout=10)
+        self.conn = sqlite3.connect(self.file_path, timeout=10, factory=TimedConnection)
         try:
             self._configure_connection(self.conn)
             self.c = self.conn.cursor()
