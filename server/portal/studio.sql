@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS portal_invite_batch(
  UNIQUE(batch_id, position));
 CREATE TABLE IF NOT EXISTS portal_invite_label(batch_id TEXT PRIMARY KEY,label TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS portal_notice(id INTEGER PRIMARY KEY, body TEXT NOT NULL, created INTEGER NOT NULL);
+-- In-game native announcement feed (GET /notice/me). ver increases on every publish,
+-- so a client that dismissed an older ver shows the new one again.
+CREATE TABLE IF NOT EXISTS client_notice(
+ ver INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS portal_qq_invite(
  identity TEXT PRIMARY KEY, nonce TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
  user_id INTEGER UNIQUE, bound_at INTEGER);

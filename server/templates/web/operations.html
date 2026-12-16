@@ -64,6 +64,16 @@
 <form method="post">{{ token() }}
 <textarea style="width:100%" name="body" rows="3" maxlength="1000" placeholder="留空保存即可撤下">{{ news[0] if news else '' }}</textarea>
 <button name="action" value="news">保存公告</button></form>
+<h2>游戏内公告 · 原生弹窗</h2>
+{% if gnotice %}
+<p>当前生效：<b>v{{ gnotice[0] }}</b>{% if gnotice[1] %} · {{ gnotice[1] }}{% endif %} · {{ gnotice[3] }}</p>
+{% else %}
+<p>当前无生效公告（玩家端不会弹窗）</p>
+{% endif %}
+<form method="post">{{ token() }}
+<input style="width:100%" name="gtitle" maxlength="60" placeholder="标题（可留空）" value="{{ gnotice[1] if gnotice else '' }}">
+<textarea style="width:100%" name="gbody" rows="3" maxlength="2000" placeholder="正文；留空保存即撤下公告">{{ gnotice[2] if gnotice else '' }}</textarea>
+<button name="action" value="game-notice">发布（ver+1，已“不再显示”的玩家会再次看到）</button></form>
 <h2>邀请注册 · {{ pending }} 个有效码</h2>
 <form method="post" class="inv-actions" id="issue-invites">{{ token() }}
 <input type="hidden" name="invite_nonce" value="{{ invite_nonce }}">

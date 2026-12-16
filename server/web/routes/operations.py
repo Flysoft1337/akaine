@@ -169,6 +169,21 @@ def register(bp):
                         if len(body) > 1000:
                             abort(400)
                         conn.execute("INSERT OR REPLACE INTO portal_news VALUES(1,?)", (body,))
+                    elif action == "game-notice":
+                        # 游内原生公告：空内容 = 撤下；否则 ver+1 重新发布，已“不再显示”的玩家会再次看到
+                        title = request.form.get("gtitle", "").strip()
+                        body = request.form.get("gbody", "").strip()
+                        if len(title) > 60 or len(body) > 2000:
+                            abort(400)
+                        if not body:
+                            conn.execute("DELETE FROM client_notice")
+                        else:
+                            nxt = conn.execute(
+                                "SELECT COALESCE(MAX(ver),0)+1 FROM client_notice").fetchone()[0]
+                            conn.execute("INSERT INTO client_notice VALUES(?,?,?,?)",
+                                         (nxt, title, body, int(time.time())))
+                            flash(f"游内公告已发布：v{nxt}")
+                            return redirect(url_for("index.operations"), code=303)
                     elif action == "invite":
                         issued = request.form.get("invite_nonce","")
                         count = request.form.get("count",type=int)
@@ -238,6 +253,12 @@ def register(bp):
             players = conn.execute("SELECT user_id,name FROM user ORDER BY name").fetchall()
             names = dict(players)
             news = conn.execute("SELECT body FROM portal_news WHERE id=1").fetchone()
+            try:
+                gnotice = conn.execute(
+                    "SELECT ver, title, body, datetime(updated,'unixepoch','+8 hours') "
+                    "FROM client_notice ORDER BY ver DESC LIMIT 1").fetchone()
+            except sqlite3.OperationalError:
+                gnotice = None
             signups = dict(conn.execute("""SELECT date(join_date/1000,'unixepoch','+8 hours'),count(*) FROM user GROUP BY 1"""))
             pending = conn.execute("SELECT count(*) FROM portal_invite WHERE expires>?", (int(time.time()),)).fetchone()[0]
             labels = dict(conn.execute("SELECT batch_id,label FROM portal_invite_label"))
@@ -283,6 +304,6 @@ def register(bp):
         if target and target not in songs:
             abort(400)
         from portal.telemetry import report
-        response = render_template("web/operations.html", traffic=report(True), **dict(players=players, news=news, pending=pending, codes=codes,
+        response = render_template("web/operations.html", traffic=report(True), **dict(players=players, news=news, gnotice=gnotice, pending=pending, codes=codes,
             issued=issued,groups=groups,invite_nonce=secrets.token_hex(16),batches=batches,nonce=secrets.token_hex(16),days=days, flags=flags, stats=system_stats(), songs=songs, issues=issues, target=target))
         return response, 200, {"Cache-Control":"private, no-store"}
