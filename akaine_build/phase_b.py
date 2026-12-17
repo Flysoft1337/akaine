@@ -216,6 +216,8 @@ def _emit_mod_headers(
         "rw_file_size": layout["rw_filesz"],
         "rw_mem_size": layout["rw_memsz"],
         "stock_sidebar": _resolve_va("mod.native_sidebar_original", lock),
+        "song_lookup": _resolve_va("mod.song_lookup", lock),
+        "download_dir": _resolve_va("mod.download_dir", lock),
         "file_md5": _resolve_va("mod.file_md5", lock),
         "stock_heading": _resolve_va("mod.native_heading_original", lock),
         "load_csb": _resolve_va("mod.native_load_csb", lock),
@@ -254,6 +256,8 @@ def _emit_mod_headers(
             windows.append((va, elf.read_va(va, sz)))
     for sym_name in (
         "stock_sidebar",
+        "song_lookup",
+        "download_dir",
         "file_md5",
         "stock_heading",
         "load_csb",

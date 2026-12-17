@@ -642,13 +642,49 @@
           "s4_caller_xref"
         ]
       }
+    },
+    {
+      "id": "mod.song_check_lookup",
+      "target_binary": "libcocos2dcpp.so",
+      "kind": "instruction_site",
+      "severity": "critical",
+      "locator": {
+        "primary": "s1_ehframe_window",
+        "fallbacks": [
+          "s4_caller_xref"
+        ]
+      }
+    },
+    {
+      "id": "mod.song_lookup",
+      "target_binary": "libcocos2dcpp.so",
+      "kind": "instruction_site",
+      "severity": "critical",
+      "locator": {
+        "primary": "s1_ehframe_window",
+        "fallbacks": [
+          "s4_caller_xref"
+        ]
+      }
+    },
+    {
+      "id": "mod.download_dir",
+      "target_binary": "libcocos2dcpp.so",
+      "kind": "instruction_site",
+      "severity": "critical",
+      "locator": {
+        "primary": "s1_ehframe_window",
+        "fallbacks": [
+          "s4_caller_xref"
+        ]
+      }
     }
   ],
   "mailboxes": [
     {
       "id": "mod.mbx",
       "target_binary": "libcocos2dcpp.so",
-      "size": 32,
+      "size": 48,
       "align": 16
     }
   ],
@@ -678,7 +714,8 @@
           "native_mod_swipe_continue": "mod.native_swipe_continue",
           "native_load_csb": "mod.native_load_csb",
           "native_swipe_guard_pass": "mod.native_swipe_guard_pass",
-          "native_file_md5": "mod.file_md5"
+          "native_file_md5": "mod.file_md5",
+          "native_song_lookup": "mod.song_lookup"
         }
       }
     },
@@ -879,6 +916,16 @@
       "trampoline_template": "gates/mod_gates.S",
       "section_name": ".mod_gates",
       "entry_symbol": "mod_digest_gate"
+    },
+    {
+      "id": "mod.gate_song_check",
+      "target_binary": "libcocos2dcpp.so",
+      "kind": "va_gap_trampoline_branch",
+      "site_symbol": "mod.song_check_lookup",
+      "link": true,
+      "trampoline_template": "gates/mod_gates.S",
+      "section_name": ".mod_gates",
+      "entry_symbol": "mod_song_check_gate"
     }
   ],
   "pin_windows": [],

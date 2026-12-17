@@ -885,6 +885,18 @@
     "mod.asset_md5": {
       "target_binary": "libcocos2dcpp.so",
       "va": "0xa42920"
+    },
+    "mod.song_check_lookup": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0xc4f108"
+    },
+    "mod.song_lookup": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0x9a4ea0"
+    },
+    "mod.download_dir": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0x849710"
     }
   }
 }

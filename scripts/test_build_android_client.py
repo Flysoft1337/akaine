@@ -195,6 +195,15 @@ class AndroidClientBuilderTests(unittest.TestCase):
         self.assertNotIn(0x107A464, sites)  # A newly completed download always uses stock MD5.
         self.assertEqual(lock.symbols["mod.file_md5"].va_int, 0xC81330)
 
+    def test_beyond_check_only_wraps_group_lookup(self):
+        spec = FeatureSpec.load_file(PATCH_ROOT_73 / "specs" / "mod.json")
+        lock = PortLock.load(PATCH_ROOT_73 / "lock73.json")
+        gate, = [op for op in spec.patch_ops if op.entry_symbol == "mod_song_check_gate"]
+        self.assertTrue(gate.link)
+        self.assertEqual(lock.symbols[gate.site_symbol].va_int, 0xC4F108)
+        self.assertEqual(lock.symbols["mod.song_lookup"].va_int, 0x9A4EA0)
+        self.assertEqual(lock.symbols["mod.download_dir"].va_int, 0x849710)
+
     def test_video_af_intro_member_null_guard_is_wired(self):
         """video_af forces the April-Fools flag for every song (op_aprilfools_enable), so
         stock libcocos2dcpp.so+0x133F62C reaches the video BGA member `this+0x2d0` and

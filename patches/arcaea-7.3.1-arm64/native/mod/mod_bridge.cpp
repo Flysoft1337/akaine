@@ -46,6 +46,49 @@ std::string cached_file_md5(const std::string* path) {
     }
 }
 
+
+// 7.3.1 only scans the extra chart for bundled songs. A full delivery
+// manifest also lists the base audio and lower charts. Verify those from
+// disk before the stock group check can discard a valid Beyond download.
+Address checked_song_lookup(Address map, const std::string* id) {
+    const Address song = native_call<Address>(song_lookup, map, id);
+    if (!song) return song;
+    try {
+        const Address first = field<Address>(song, 0x38);
+        const auto beyond = *id + "_3";
+        bool verified = false;
+        for (Address n = first; n; n = field<Address>(n, 0)) {
+            if (field<std::string>(n, 0x10) == beyond) {
+                verified = field<uint8_t>(n, 0x78) && arclight::is_md5(field<std::string>(n, 0x60))
+                    && field<std::string>(n, 0x48) == field<std::string>(n, 0x60);
+                break;
+            }
+        }
+        if (!verified || id->find_first_of("/\\") != std::string::npos) return song;
+        std::string dir;
+        for (Address n = first; n; n = field<Address>(n, 0)) {
+            auto& actual = field<std::string>(n, 0x48);
+            const auto& expected = field<std::string>(n, 0x60);
+            if (!actual.empty() || !arclight::is_md5(expected) ||
+                field<uint8_t>(n, 0x78) || field<uint8_t>(n, 0xe8)) continue;
+            const auto& name = field<std::string>(n, 0x10);
+            if (name != *id && name != *id + "_0" && name != *id + "_1" && name != *id + "_2") continue;
+            if (dir.empty()) dir = native_call<std::string>(download_dir);
+            const auto path = dir + name;
+            arclight::FileStamp stamp{};
+            if (!arclight::stamp(path.c_str(), stamp)) continue;
+            auto digest = cached_file_md5(&path);
+            if (digest == expected) {
+                actual = std::move(digest);
+                field<uint8_t>(n, 0x78) = 1;
+            }
+        }
+    } catch (...) {
+        // Leave unresolved entries to the game's normal validation.
+    }
+    return song;
+}
+
 bool owner_thread() {
     return owner.load(std::memory_order_acquire) == pthread_self();
 }
@@ -242,6 +285,7 @@ Java_org_cocos2dx_lib_AkaineMod73_prepareNative(JNIEnv*, jclass) {
     if (!base.compare_exchange_strong(expected, found) && expected != found) return;
     owner.store(pthread_self(), std::memory_order_release);
     auto* callbacks = reinterpret_cast<Address*>(base + mailbox);
+    __atomic_store_n(callbacks + 4, reinterpret_cast<Address>(&checked_song_lookup), __ATOMIC_RELEASE);
     __atomic_store_n(callbacks + 3, reinterpret_cast<Address>(&cached_file_md5), __ATOMIC_RELEASE);
     __atomic_store_n(callbacks + 2, reinterpret_cast<Address>(&sidebar_loader), __ATOMIC_RELEASE);
     __atomic_store_n(callbacks + 1, reinterpret_cast<Address>(&heading), __ATOMIC_RELEASE);
