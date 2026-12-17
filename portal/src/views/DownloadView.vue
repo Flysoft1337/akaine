@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-const hash='724833e536459c9baa1568bea3654eac5cedd031466fa76224889ce97fd20afd'
+const hash='2704355ad40f9f5499459226347d4a528379e20d0af7d7762e9c4490676be588'
 const copied=ref('')
 async function copy(){
   try{await navigator.clipboard.writeText(hash);copied.value='已复制'}
@@ -11,10 +11,10 @@ async function copy(){
   <section class="card release">
     <img src="/assets/arclight-70.png" width="80" height="80" alt="">
     <h1>Arclight <small>7.3.1</small></h1>
-    <p>Android · arm64-v8a · 1.18 GiB</p>
+    <p>Android · arm64-v8a · 1.19 GiB · rc15</p>
     <div>
-      <a class="btn btn-primary" href="https://apk.flysoft.top/Arclight-7.3.1.apk">下载 APK</a>
-      <a class="btn" href="https://47.100.211.146/app/Arclight-7.3.1.apk">上海备用下载</a>
+      <a class="btn btn-primary" href="https://apk.flysoft.top/Arclight-7.3.1.apk?v=2704355a">下载 APK</a>
+      <a class="btn" href="https://47.100.211.146/app/Arclight-7.3.1.apk?v=2704355a">上海备用下载</a>
     </div>
     <p>主线路不可用时可切换备用线路，两条线路只需下载一份。</p>
     <h3>安装说明</h3>
