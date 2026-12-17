@@ -52,6 +52,25 @@ class ClientNoticeTests(unittest.TestCase):
     def test_empty_when_nothing_published(self):
         self.assertEqual(self._data(), {"ver": 0, "title": "", "body": ""})
 
+    def test_withdrawal_keeps_version_across_connections(self):
+        from web.routes.operations import save_game_notice
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            self.assertEqual(save_game_notice(conn, "A", "one"), 2)
+            self.assertEqual(save_game_notice(conn, "B", "two"), 3)
+            save_game_notice(conn, "", "")
+        self.assertEqual(self._data()["ver"], 0)
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            self.assertEqual(save_game_notice(conn, "C", "three"), 4)
+        self.assertEqual(self._data()["ver"], 4)
+
+    def test_withdrawal_of_legacy_notice(self):
+        from web.routes.operations import save_game_notice
+        self._publish(19, "old", "old")
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            save_game_notice(conn, "", "")
+            save_game_notice(conn, "", "")
+            self.assertEqual(save_game_notice(conn, "new", "new"), 20)
+
     def test_returns_newest_version(self):
         self._publish(1, "第一版", "旧内容")
         self._publish(4, "第四版", "新内容")

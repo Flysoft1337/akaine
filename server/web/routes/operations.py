@@ -16,6 +16,22 @@ from web.admin_ops import send_fragment_present, kick_user_sessions
 from web.login import login_required
 
 
+def save_game_notice(conn, title, body):
+    # Devices can retain the dismissed test version 1 even after withdrawal.
+    conn.execute("CREATE TABLE IF NOT EXISTS client_notice_counter("
+                 "id INTEGER PRIMARY KEY CHECK(id=1), ver INTEGER NOT NULL)")
+    conn.execute("INSERT OR IGNORE INTO client_notice_counter VALUES(1,1)")
+    conn.execute("UPDATE client_notice_counter SET ver="
+                 "MAX(ver,COALESCE((SELECT MAX(ver) FROM client_notice),0))+?",
+                 (int(bool(body)),))
+    if not body:
+        conn.execute("DELETE FROM client_notice")
+        return 0
+    ver = conn.execute("SELECT ver FROM client_notice_counter WHERE id=1").fetchone()[0]
+    conn.execute("INSERT INTO client_notice VALUES(?,?,?,?)", (ver, title, body, int(time.time())))
+    return ver
+
+
 def system_stats():
     stats = {}
     try:
@@ -175,13 +191,8 @@ def register(bp):
                         body = request.form.get("gbody", "").strip()
                         if len(title) > 60 or len(body) > 2000:
                             abort(400)
-                        if not body:
-                            conn.execute("DELETE FROM client_notice")
-                        else:
-                            nxt = conn.execute(
-                                "SELECT COALESCE(MAX(ver),0)+1 FROM client_notice").fetchone()[0]
-                            conn.execute("INSERT INTO client_notice VALUES(?,?,?,?)",
-                                         (nxt, title, body, int(time.time())))
+                        nxt = save_game_notice(conn, title, body)
+                        if nxt:
                             flash(f"游内公告已发布：v{nxt}")
                             return redirect(url_for("index.operations"), code=303)
                     elif action == "invite":
