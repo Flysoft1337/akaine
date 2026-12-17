@@ -9,6 +9,7 @@
 #include <string>
 #include <utility>
 #include "mod_abi73.h"
+#include "digest_cache.h"
 
 namespace {
 using Address = uintptr_t;
@@ -32,6 +33,17 @@ template<class T> T& field(Address object, size_t offset) {
 template<class Return, class... Args>
 Return native_call(Address va, Args... args) {
     return reinterpret_cast<Return (*)(Args...)>(base + va)(args...);
+}
+
+std::string cached_file_md5(const std::string* path) {
+    static arclight::DigestCache cache;
+    const auto stock = [path] { return native_call<std::string>(file_md5, path); };
+    if (!path) return stock();
+    try {
+        return cache.compute(*path, stock);
+    } catch (...) {
+        return stock();
+    }
 }
 
 bool owner_thread() {
@@ -230,6 +242,7 @@ Java_org_cocos2dx_lib_AkaineMod73_prepareNative(JNIEnv*, jclass) {
     if (!base.compare_exchange_strong(expected, found) && expected != found) return;
     owner.store(pthread_self(), std::memory_order_release);
     auto* callbacks = reinterpret_cast<Address*>(base + mailbox);
+    __atomic_store_n(callbacks + 3, reinterpret_cast<Address>(&cached_file_md5), __ATOMIC_RELEASE);
     __atomic_store_n(callbacks + 2, reinterpret_cast<Address>(&sidebar_loader), __ATOMIC_RELEASE);
     __atomic_store_n(callbacks + 1, reinterpret_cast<Address>(&heading), __ATOMIC_RELEASE);
     __atomic_store_n(callbacks + 0, reinterpret_cast<Address>(&sidebar), __ATOMIC_RELEASE);

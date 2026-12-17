@@ -12,6 +12,17 @@
 1:  b \stock
 .endm
 
+// x8 holds the indirect std::string result, so use x9 for dispatch.
+.global mod_digest_gate
+mod_digest_gate:
+    adrp x9, mod_mailbox
+    add x9, x9, :lo12:mod_mailbox
+    add x9, x9, #24
+    ldar x9, [x9]
+    cbz x9, 1f
+    br x9
+1:  b native_file_md5
+
 DISPATCH mod_sidebar_gate, 0, native_mod_sidebar_original
 DISPATCH mod_heading_gate, 8, native_mod_heading_original
 DISPATCH mod_layout_loader_gate, 16, native_load_csb

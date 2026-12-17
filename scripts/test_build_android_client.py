@@ -184,6 +184,17 @@ class AndroidClientBuilderTests(unittest.TestCase):
         loaded_ids = [FeatureSpec.load_file(path).id for path in spec_files]
         self.assertEqual(set(loaded_ids), set(DEFAULT_FEATURE_ORDER))
 
+    def test_digest_cache_only_wraps_existing_files(self):
+        spec = FeatureSpec.load_file(PATCH_ROOT_73 / "specs" / "mod.json")
+        lock = PortLock.load(PATCH_ROOT_73 / "lock73.json")
+        gates = [op for op in spec.patch_ops if op.entry_symbol == "mod_digest_gate"]
+        self.assertEqual(len(gates), 3)
+        self.assertTrue(all(op.link for op in gates))
+        sites = {lock.symbols[op.site_symbol].va_int for op in gates}
+        self.assertEqual(sites, {0xA42920, 0x1720348, 0x18C5CC8})
+        self.assertNotIn(0x107A464, sites)  # A newly completed download always uses stock MD5.
+        self.assertEqual(lock.symbols["mod.file_md5"].va_int, 0xC81330)
+
     def test_video_af_intro_member_null_guard_is_wired(self):
         """video_af forces the April-Fools flag for every song (op_aprilfools_enable), so
         stock libcocos2dcpp.so+0x133F62C reaches the video BGA member `this+0x2d0` and

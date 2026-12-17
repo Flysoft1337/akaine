@@ -869,6 +869,22 @@
     "wav_fmod.span_4_plt": {
       "target_binary": "libfmodProvider.so",
       "va": "0x4b8e0"
+    },
+    "mod.file_md5": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0xc81330"
+    },
+    "mod.existing_md5": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0x1720348"
+    },
+    "mod.local_md5": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0x18c5cc8"
+    },
+    "mod.asset_md5": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0xa42920"
     }
   }
 }
