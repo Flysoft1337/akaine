@@ -3,6 +3,7 @@ from os import urandom
 from random import choices
 from time import time
 
+from .progression import reward_clear
 from .ptt_v7 import best_potential, stored_potential
 from .bgtask import BGTask, logdb_execute
 from .config_manager import Config
@@ -285,6 +286,9 @@ class UserPlay(UserScore):
             self.user.rating_ptt, app_version)
         r['finale_challenge_higher'] = self.rating > self.ptt.value
         r['global_rank'] = self.user.global_rank
+        if getattr(self, 'reward_balance', None) is not None:
+            r['ticket'] = self.reward_balance
+            r['memory_award'] = self.memory_award
         r['finale_play_value'] = 9.065 * self.rating ** 0.5  # by Lost-MSth
         return r
 
@@ -510,6 +514,7 @@ class UserPlay(UserScore):
 
     def upload_score(self) -> None:
         '''上传分数，包括user的recent更新，best更新，recent30更新，世界模式计算'''
+        self.reward_balance = None
         self.get_play_state()
         self.get_rating_by_calc()
         if self.rating < 0:
@@ -584,6 +589,16 @@ class UserPlay(UserScore):
         # 课题模式判断
         if self.course_play_state >= 0:
             self.course_play.update()
+
+        if Config.PROGRESSION_ENABLED and self.song_state:
+            self.reward_balance = reward_clear(self.c, self.user.user_id, self.song.song_id,
+                                               self.song.difficulty, self.time_played, self.submission_hash)
+            if self.reward_balance is not None:
+                self.memory_award = self.c.execute(
+                    "SELECT amount FROM play_memory_reward WHERE user_id=? AND song_id=? "
+                    "AND difficulty=? AND played_at=?",
+                    (self.user.user_id, self.song.song_id, self.song.difficulty, self.time_played)
+                ).fetchone()[0]
 
 
 class Potential:

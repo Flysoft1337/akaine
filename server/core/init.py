@@ -449,6 +449,11 @@ class FileChecker:
                 initializer = DatabaseInit(Config.SQLITE_DATABASE_PATH, Config.DATABASE_INIT_PATH)
                 initializer.c = cursor
                 initializer.client_7_3_character_init()
+                if Config.PROGRESSION_ENABLED:
+                    from .progression import SCHEMA
+                    cursor.execute(SCHEMA)
+                    cursor.execute("""INSERT OR IGNORE INTO user_char
+                        SELECT u.user_id,c.character_id,1,0,0,0,0 FROM user u CROSS JOIN character c""")
                 if Config.DYNAMIC_PACKS_FULL_CATALOG:
                     pack_ids = reload_dynamic_pack_catalog('7.3.1')
                     cursor.executemany("INSERT OR IGNORE INTO item VALUES(?,'pack',1)",

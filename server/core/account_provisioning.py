@@ -79,8 +79,10 @@ def grant_current_entitlements(cur, user_id):
 def verify_created_account(cur, user_id):
     """Fail the transaction instead of committing a partially provisioned account."""
     expected_characters = cur.execute("SELECT COUNT(*) FROM character").fetchone()[0]
+    from .config_manager import Config
+    char_table = 'user_char' if Config.PROGRESSION_ENABLED else 'user_char_full'
     actual_characters = cur.execute(
-        "SELECT COUNT(*) FROM user_char_full WHERE user_id = ?", (user_id,)
+        f"SELECT COUNT(*) FROM {char_table} WHERE user_id = ?", (user_id,)
     ).fetchone()[0]
     missing_entitlements = missing_content_count(cur, user_id)
     if actual_characters != expected_characters or missing_entitlements:

@@ -1,4 +1,6 @@
 """Shared additive nonconsumable policy inside a caller-owned SQLite transaction."""
+from .config_manager import Config
+
 CONTENT_TYPES = ('pack', 'single', 'character', 'course_banner', 'world_song', 'world_unlock')
 
 
@@ -8,6 +10,11 @@ def grant_missing_full_characters(cur, user_id):
         raise RuntimeError('Character grants require a caller-owned transaction')
     if type(user_id) is not int or user_id < 0:
         raise ValueError('Invalid character recipient identity')
+    if Config.PROGRESSION_ENABLED:
+        cur.execute("""INSERT OR IGNORE INTO user_char
+            (user_id,character_id,level,exp,is_uncapped,is_uncapped_override,skill_flag)
+            SELECT ?,character_id,1,0,0,0,0 FROM character""", (user_id,))
+        return cur.rowcount
     if cur.execute("SELECT 1 FROM character WHERE typeof(max_level)!='integer' LIMIT 1").fetchone():
         raise ValueError('Invalid full-character maximum level')
     cur.execute('''INSERT OR IGNORE INTO user_char_full
@@ -18,6 +25,8 @@ def grant_missing_full_characters(cur, user_id):
 
 
 def expected_content(cur):
+    if Config.PROGRESSION_ENABLED:
+        return cur.execute("SELECT item_id,type FROM item WHERE type='character' AND is_available=1").fetchall()
     placeholders = ','.join('?' for _ in CONTENT_TYPES)
     rows = cur.execute(
         'SELECT item_id,type FROM purchase_item WHERE type IN (' + placeholders + ') '

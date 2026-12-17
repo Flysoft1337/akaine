@@ -444,6 +444,12 @@ class UserCharacter(Character):
             # 全解锁了你觉醒个鬼啊
             raise ArcError('All characters are available.')
 
+        if Config.PROGRESSION_ENABLED:
+            row = self.c.execute("""SELECT u.level,c.max_level FROM user_char u
+                JOIN character c USING(character_id) WHERE u.user_id=? AND u.character_id=?""",
+                (self.user.user_id, self.character_id)).fetchone()
+            if not row or row[0] < 20 or row[1] <= 20:
+                raise ArcError('Character cannot awaken at this level.')
         if not self.uncap_cores:
             self.select_character_core()
 
