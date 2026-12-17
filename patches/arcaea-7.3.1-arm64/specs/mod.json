@@ -825,6 +825,14 @@
       },
       {
         "phase": "app_onCreate",
+        "priority": 6,
+        "upstream_class": "low/moe/AchievementManager",
+        "upstream_method": "<init>(Landroid/app/Activity;Z)V",
+        "mode": "replace_method_body",
+        "invoke": ".method public constructor <init>(Landroid/app/Activity;Z)V\n    .registers 4\n    invoke-direct {p0}, Ljava/lang/Object;-><init>()V\n    const/4 v0, 0x0\n    iput-boolean v0, p0, Llow/moe/AchievementManager;->isLoggedIn:Z\n    sput-object p0, Llow/moe/AchievementManager;->sManager:Llow/moe/AchievementManager;\n    iput-object p1, p0, Llow/moe/AchievementManager;->sActivity:Landroid/app/Activity;\n    if-nez p2, :done\n    invoke-static {p0}, Lorg/cocos2dx/lib/Cocos2dxHelper;->addOnActivityResultListener(Landroid/preference/PreferenceManager$OnActivityResultListener;)V\n    invoke-virtual {p0}, Llow/moe/AchievementManager;->initComplete()V\n    # Only ShowAchievements should request Google sign-in.\n    :done\n    return-void\n.end method"
+      },
+      {
+        "phase": "app_onCreate",
         "priority": 5,
         "upstream_class": "com/google/android/gms/games/provider/PlayGamesInitProvider",
         "upstream_method": "onCreate()Z",

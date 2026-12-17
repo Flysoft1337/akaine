@@ -369,6 +369,25 @@ class AndroidClientBuilderTests(unittest.TestCase):
             self.assertEqual(
                 order, ["classes.dex", "classes2.dex", "classes3.dex", "classes4.dex"])
 
+    def test_achievement_startup_keeps_callback_without_sign_in(self):
+        from akaine_build.dex_res import _apply_replace_method_body, _is_dex1_target
+        from akaine_build.elf_tools import SmaliHookSpec
+
+        cls = "low/moe/AchievementManager"
+        self.assertTrue(_is_dex1_target(cls))
+        spec = json.loads((PATCH_ROOT_73 / "specs" / "mod.json").read_text(encoding="utf-8"))
+        hook, = [SmaliHookSpec.from_dict(h) for h in spec["native_module"]["smali_hooks"]
+                 if h["upstream_class"] == cls]
+        manual = ".method public static ShowAchievements()V\n    return-void\n.end method"
+        original = (".method public constructor <init>(Landroid/app/Activity;Z)V\n"
+                    "    invoke-static {p1}, Llow/moe/AchievementManager;->SignIn(Z)V\n"
+                    ".end method\n" + manual)
+        patched = _apply_replace_method_body(original, hook)
+        self.assertIn("->initComplete()V", patched)
+        self.assertIn("->addOnActivityResultListener(", patched)
+        self.assertNotIn("->SignIn(", patched)
+        self.assertTrue(patched.endswith(manual))
+
     def test_playgames_provider_is_neutered_via_dex1_replace(self):
         """The GPGS init provider pops sign-in UI on every boot; its onCreate must be
         replaced wholesale, and the hook must route to classes.dex (not classes3)."""
