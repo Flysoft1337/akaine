@@ -159,6 +159,9 @@
 .method private static native prepareNative()Z
 .end method
 
+.method public static native nativeRewardChanged()V
+.end method
+
 .method public static native nativeNoticeApiOrigin()Ljava/lang/String;
 .end method
 

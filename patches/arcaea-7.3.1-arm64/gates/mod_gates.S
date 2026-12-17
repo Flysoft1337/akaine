@@ -23,6 +23,12 @@ mod_digest_gate:
     br x9
 1:  b native_file_md5
 
+// Score response: x0=value, x1=user_rating key, x26=OnlineManager.
+.global mod_reward_gate
+mod_reward_gate:
+    mov x2, x26
+    b mod_reward_dispatch
+DISPATCH mod_reward_dispatch, 40, native_json_member
 DISPATCH mod_song_check_gate, 32, native_song_lookup
 DISPATCH mod_sidebar_gate, 0, native_mod_sidebar_original
 DISPATCH mod_heading_gate, 8, native_mod_heading_original

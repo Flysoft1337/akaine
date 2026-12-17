@@ -35,6 +35,47 @@ Return native_call(Address va, Args... args) {
     return reinterpret_cast<Return (*)(Args...)>(base + va)(args...);
 }
 
+JavaVM* vm = nullptr;
+jclass reward_class = nullptr;
+jmethodID show_reward = nullptr;
+
+// 7.3.1 JSON object: 24-byte key/value pairs with optional inline keys.
+int reward_number(Address value, const char* key) {
+    const auto count = field<uint32_t>(value, 8);
+    Address m = field<Address>(value, 0);
+    for (uint32_t i = 0; i < count; ++i, m += 48) {
+        const bool local = field<uint32_t>(m, 16) & 0x400000;
+        const uint32_t len = local ? 15 - field<uint8_t>(m, 15) : field<uint32_t>(m, 8);
+        if (len != std::strlen(key)) continue;
+        const char* name = local ? reinterpret_cast<const char*>(m) : field<const char*>(m, 0);
+        // The type is the low byte. Bit 10 marks an int32 (e.g. 0x3e06).
+        const auto flags = field<uint32_t>(m, 40);
+        if (!std::memcmp(name, key, len) && (flags & 0x4ff) == 0x406)
+            return field<int>(m, 24);
+    }
+    return -1;
+}
+
+Address score_rating(Address value, Address key, Address manager) {
+    const Address result = native_call<Address>(json_member, value, key);
+    const int balance = reward_number(value, "ticket");
+    if (!manager || balance < 0) {
+        __android_log_print(ANDROID_LOG_INFO, "ArcReward", "No balance in score response");
+        return result;
+    }
+    // Same OnlineManager field as profile load and stamina purchase.
+    const int before = field<int>(manager, 0x12c);
+    field<int>(manager, 0x12c) = balance;
+    const int amount = reward_number(value, "memory_award");
+    JNIEnv* env = nullptr;
+    if (amount > 0 && show_reward && vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
+        env->CallStaticVoidMethod(reward_class, show_reward, amount);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    __android_log_print(ANDROID_LOG_INFO, "ArcReward", "balance delta=%d, award=%d", balance - before, amount);
+    return result;
+}
+
 std::string cached_file_md5(const std::string* path) {
     static arclight::DigestCache cache;
     const auto stock = [path] { return native_call<std::string>(file_md5, path); };
@@ -277,7 +318,7 @@ int locate_core(dl_phdr_info* module, size_t, void* result) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_cocos2dx_lib_AkaineMod73_prepareNative(JNIEnv*, jclass) {
+Java_org_cocos2dx_lib_AkaineMod73_prepareNative(JNIEnv* env, jclass cls) {
     Address found = 0;
     dl_iterate_phdr(locate_core, &found);
     if (!found) return;
@@ -285,6 +326,12 @@ Java_org_cocos2dx_lib_AkaineMod73_prepareNative(JNIEnv*, jclass) {
     if (!base.compare_exchange_strong(expected, found) && expected != found) return;
     owner.store(pthread_self(), std::memory_order_release);
     auto* callbacks = reinterpret_cast<Address*>(base + mailbox);
+    if (!reward_class && env->GetJavaVM(&vm) == JNI_OK) {
+        reward_class = static_cast<jclass>(env->NewGlobalRef(cls));
+        if (reward_class) show_reward = env->GetStaticMethodID(cls, "showReward", "(I)V");
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    __atomic_store_n(callbacks + 5, reinterpret_cast<Address>(&score_rating), __ATOMIC_RELEASE);
     __atomic_store_n(callbacks + 4, reinterpret_cast<Address>(&checked_song_lookup), __ATOMIC_RELEASE);
     __atomic_store_n(callbacks + 3, reinterpret_cast<Address>(&cached_file_md5), __ATOMIC_RELEASE);
     __atomic_store_n(callbacks + 2, reinterpret_cast<Address>(&sidebar_loader), __ATOMIC_RELEASE);

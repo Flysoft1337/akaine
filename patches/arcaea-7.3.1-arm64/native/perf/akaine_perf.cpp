@@ -2929,6 +2929,62 @@ void step_lp_chat(Addr base, Addr director, Addr scene, Addr svt, bool is_game) 
     }
 }
 
+// A score may arrive after TopBar::updateInfo has populated the result HUD.
+// Only touch the current scene on the render thread. Never retain UI pointers.
+std::atomic<bool> reward_pending{false};
+
+Addr find_reward_bar(Addr node, Addr bar_vt, unsigned depth) {
+    const Addr vec = *reinterpret_cast<const Addr*>(node + 0x140);
+    if (!vec) return 0;
+    const Addr first = *reinterpret_cast<const Addr*>(vec);
+    const Addr last = *reinterpret_cast<const Addr*>(vec + 8);
+    if (!first || last <= first || last - first > 4096) return 0;
+    for (Addr p = first; p < last; p += sizeof(Addr)) {
+        const Addr child = *reinterpret_cast<const Addr*>(p);
+        if (!child) continue;
+        if (*reinterpret_cast<const Addr*>(child) == bar_vt) return child;
+        if (depth) {
+            const Addr bar = find_reward_bar(child, bar_vt, depth - 1);
+            if (bar) return bar;
+        }
+    }
+    return 0;
+}
+
+void refresh_reward_bar(Addr base, Addr scene, Addr svt, int64_t now) {
+    static int64_t until = 0, next = 0;
+    if (reward_pending.load(std::memory_order_relaxed) && reward_pending.exchange(false)) {
+        __android_log_print(ANDROID_LOG_INFO, "ArcReward", "HUD queued scene=%lx", (unsigned long)(svt-base));
+        until = now + 10000000000LL;
+        next = now;
+    }
+    if (!scene || !base || now > until || now < next) return;
+    next = now + 100000000LL;
+    const Addr type = svt - base;
+    if (type != 0x1c08008 && type != 0x1bc8170 && type != 0x1c06dd8 &&
+        type != 0x1c0ac60 && type != 0x1c2c0d0 && type != kVtLinkPlayResult &&
+        type != kVtParallelLinkPlayResult) return;
+    const Addr bar = find_reward_bar(scene, base + 0x1bcf000, 2);
+    if (!bar) return;
+    const Addr root = *reinterpret_cast<const Addr*>(bar + 0x2b8);
+    if (!root) return;
+    LibcxxString key{};
+    assign_libcxx_str(base, reinterpret_cast<Addr>(&key), "memoriesCountLabel");
+    const Addr vt = *reinterpret_cast<const Addr*>(root);
+    const auto lookup = reinterpret_cast<Addr (*)(Addr, const LibcxxString*)>(
+        *reinterpret_cast<const Addr*>(vt + 0x210));
+    const Addr label = lookup(root, &key);
+    destroy_libcxx_str(base, key);
+    if (!label) return;
+    const int balance = reinterpret_cast<int (*)()>(base + 0x195922c)();
+    char text[16];
+    std::snprintf(text, sizeof(text), "%d", balance);
+    uitext_set_cstr(base, label, text);
+    *reinterpret_cast<int*>(bar + 0x2d4) = balance;
+    until = 0;
+    __android_log_print(ANDROID_LOG_INFO, "ArcReward", "Result HUD refreshed");
+}
+
 void hook_mainLoop(Addr director) {
     if (fn_eglGetCurrentContext) {
         void* ctx = fn_eglGetCurrentContext();
@@ -2944,6 +3000,7 @@ void hook_mainLoop(Addr director) {
     const Addr svt = scene ? *reinterpret_cast<const Addr*>(scene) : 0;
     const bool is_game = (base != 0 && svt == base + kVtGameScene);
     const int64_t now_ns = monotonic_now_ns();
+    refresh_reward_bar(base, scene, svt, now_ns);
     if (scene != g_lru_last_scene) {
         g_lru_last_scene = scene;
         g_lru_scene_enter_ns = now_ns;
@@ -3964,6 +4021,11 @@ int akaine_perf73_chat_snapshot(char* out_buf, int out_cap) {
         return 0;
     }
     return static_cast<int>(pos);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_cocos2dx_lib_AkainePerf73_nativeRewardChanged(JNIEnv*, jclass) {
+    reward_pending.store(true);
 }
 
 // ---- notice JNI entries -----------------------------------------------------------

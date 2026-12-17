@@ -678,6 +678,30 @@
           "s4_caller_xref"
         ]
       }
+    },
+    {
+      "id": "mod.score_rating",
+      "target_binary": "libcocos2dcpp.so",
+      "kind": "instruction_site",
+      "severity": "critical",
+      "locator": {
+        "primary": "s1_ehframe_window",
+        "fallbacks": [
+          "s4_caller_xref"
+        ]
+      }
+    },
+    {
+      "id": "mod.json_member",
+      "target_binary": "libcocos2dcpp.so",
+      "kind": "instruction_site",
+      "severity": "critical",
+      "locator": {
+        "primary": "s1_ehframe_window",
+        "fallbacks": [
+          "s4_caller_xref"
+        ]
+      }
     }
   ],
   "mailboxes": [
@@ -715,7 +739,8 @@
           "native_load_csb": "mod.native_load_csb",
           "native_swipe_guard_pass": "mod.native_swipe_guard_pass",
           "native_file_md5": "mod.file_md5",
-          "native_song_lookup": "mod.song_lookup"
+          "native_song_lookup": "mod.song_lookup",
+          "native_json_member": "mod.json_member"
         }
       }
     },
@@ -926,6 +951,16 @@
       "trampoline_template": "gates/mod_gates.S",
       "section_name": ".mod_gates",
       "entry_symbol": "mod_song_check_gate"
+    },
+    {
+      "id": "mod.gate_reward",
+      "target_binary": "libcocos2dcpp.so",
+      "kind": "va_gap_trampoline_branch",
+      "site_symbol": "mod.score_rating",
+      "link": true,
+      "trampoline_template": "gates/mod_gates.S",
+      "section_name": ".mod_gates",
+      "entry_symbol": "mod_reward_gate"
     }
   ],
   "pin_windows": [],

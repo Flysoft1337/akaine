@@ -897,6 +897,14 @@
     "mod.download_dir": {
       "target_binary": "libcocos2dcpp.so",
       "va": "0x849710"
+    },
+    "mod.score_rating": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0x7b195c"
+    },
+    "mod.json_member": {
+      "target_binary": "libcocos2dcpp.so",
+      "va": "0xddf2c0"
     }
   }
 }

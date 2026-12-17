@@ -216,6 +216,7 @@ def _emit_mod_headers(
         "rw_file_size": layout["rw_filesz"],
         "rw_mem_size": layout["rw_memsz"],
         "stock_sidebar": _resolve_va("mod.native_sidebar_original", lock),
+        "json_member": _resolve_va("mod.json_member", lock),
         "song_lookup": _resolve_va("mod.song_lookup", lock),
         "download_dir": _resolve_va("mod.download_dir", lock),
         "file_md5": _resolve_va("mod.file_md5", lock),

@@ -195,6 +195,15 @@ class AndroidClientBuilderTests(unittest.TestCase):
         self.assertNotIn(0x107A464, sites)  # A newly completed download always uses stock MD5.
         self.assertEqual(lock.symbols["mod.file_md5"].va_int, 0xC81330)
 
+    def test_score_reward_gate(self):
+        spec = FeatureSpec.load_file(PATCH_ROOT_73 / "specs" / "mod.json")
+        lock = PortLock.load(PATCH_ROOT_73 / "lock73.json")
+        gate, = [op for op in spec.patch_ops if op.entry_symbol == "mod_reward_gate"]
+        self.assertTrue(gate.link)
+        self.assertEqual(lock.symbols[gate.site_symbol].va_int, 0x7B195C)
+        self.assertEqual(lock.symbols["mod.json_member"].va_int, 0xDDF2C0)
+        self.assertGreaterEqual(spec.mailboxes[0].size, 48)
+
     def test_beyond_check_only_wraps_group_lookup(self):
         spec = FeatureSpec.load_file(PATCH_ROOT_73 / "specs" / "mod.json")
         lock = PortLock.load(PATCH_ROOT_73 / "lock73.json")
