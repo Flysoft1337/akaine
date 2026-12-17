@@ -11,6 +11,7 @@ from pathlib import Path
 from flask import g, abort, flash, redirect, render_template, request, url_for
 
 from core.constant import Constant
+from core.progression import reward_settings, save_reward_settings
 from portal.auth import open_game_rw
 from web.admin_ops import send_fragment_present, kick_user_sessions
 from web.login import login_required
@@ -145,6 +146,14 @@ def register(bp):
             if request.method == "POST":
                 action = request.form.get("action")
                 with conn:
+                    if action == "memory-settings":
+                        try:
+                            save_reward_settings(conn, request.form.get("per_clear", type=int),
+                                                 request.form.get("bonus", type=int))
+                        except ValueError:
+                            abort(400)
+                        flash("源点奖励已保存")
+                        return redirect(url_for("index.operations", _anchor="memories"), code=303)
                     if action == "export":
                         from portal.player_export import download_player
                         return download_player(conn, request.form.get("uid", type=int))
@@ -263,6 +272,7 @@ def register(bp):
                     return redirect(url_for("index.operations"), code=303)
             players = conn.execute("SELECT user_id,name FROM user ORDER BY name").fetchall()
             names = dict(players)
+            rewards = reward_settings(conn)
             news = conn.execute("SELECT body FROM portal_news WHERE id=1").fetchone()
             try:
                 gnotice = conn.execute(
@@ -315,6 +325,6 @@ def register(bp):
         if target and target not in songs:
             abort(400)
         from portal.telemetry import report
-        response = render_template("web/operations.html", traffic=report(True), **dict(players=players, news=news, gnotice=gnotice, pending=pending, codes=codes,
+        response = render_template("web/operations.html", traffic=report(True), **dict(players=players, news=news, gnotice=gnotice, rewards=rewards, pending=pending, codes=codes,
             issued=issued,groups=groups,invite_nonce=secrets.token_hex(16),batches=batches,nonce=secrets.token_hex(16),days=days, flags=flags, stats=system_stats(), songs=songs, issues=issues, target=target))
         return response, 200, {"Cache-Control":"private, no-store"}

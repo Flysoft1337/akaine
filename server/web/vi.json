@@ -1,4 +1,11 @@
 {
+  "源点奖励": "Thưởng Memories",
+  "每次通关奖励": "Mỗi lần vượt qua",
+  "首通额外奖励": "Thưởng thêm lần đầu",
+  "保存奖励": "Lưu phần thưởng",
+  "当前首通合计": "Tổng thưởng lần đầu",
+  "按谱面计算，仅影响之后的通关。": "Tính theo từng biểu đồ, chỉ áp dụng cho các lần vượt qua sau.",
+  "源点奖励已保存": "Đã lưu phần thưởng Memories",
   "3 至 16 位英文字母或数字": "3–16 chữ cái tiếng Anh hoặc chữ số",
   "8 至 32 位，首尾不能有空格": "8–32 ký tự, không có khoảng trắng ở hai đầu",
   "Beyond定数": "Hằng số Beyond",

@@ -60,6 +60,12 @@
 </script>
 {% endif %}
 <div class="kpi-grid">{% for k,v in stats.items() %}<div class="kpi-card">{{ k }}<h3>{{ v }}</h3></div>{% endfor %}</div>
+<h2 id="memories">源点奖励</h2>
+<form method="post" class="inv-actions">{{ token() }}
+<label>每次通关奖励 <input name="per_clear" type="number" min="0" max="99999" required value="{{ rewards[0] }}"></label>
+<label>首通额外奖励 <input name="bonus" type="number" min="0" max="99999" required value="{{ rewards[1] }}"></label>
+<button name="action" value="memory-settings">保存奖励</button></form>
+<p>当前首通合计 <b>{{ rewards[0] + rewards[1] }}</b> Memories · 按谱面计算，仅影响之后的通关。</p>
 <h2>门户公告</h2>
 <form method="post">{{ token() }}
 <textarea style="width:100%" name="body" rows="3" maxlength="1000" placeholder="留空保存即可撤下">{{ news[0] if news else '' }}</textarea>
