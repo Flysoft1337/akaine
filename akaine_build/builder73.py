@@ -511,8 +511,9 @@ def build_apk_731(cfg: BuildConfig, patch_root: Path = PATCH_ROOT_73) -> dict[st
         )
         replacements.update(dex_out)
 
+        # JNI FindClass and the AkainePerf73 bridge use the engine namespace.
         notice_dex = compile_notice_dex(
-            cfg.package, patch_root, work_dir / "phase_c_notice", tools
+            "org.cocos2dx.lib", patch_root, work_dir / "phase_c_notice", tools
         )
         if notice_dex is not None:
             replacements["classes4.dex"] = notice_dex
