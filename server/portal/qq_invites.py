@@ -8,7 +8,7 @@ from contextlib import closing
 
 from .qq_membership import identity_for
 
-COMMANDS = {"/申请邀请码", "/我的邀请码", "/我的绑定", "/注册帮助"}
+COMMANDS = {"/申请邀请码", "/我的邀请码", "/我的绑定", "/注册帮助", "/我的主页"}
 HELP = "群内发送 /申请邀请码，打开私聊链接设置账号密码。/我的邀请码 可重发有效链接，/我的绑定 可查询绑定。请勿转发链接。"
 
 
@@ -26,6 +26,10 @@ def handle_command(database, key, qq, command, portal):
         row = db.execute("""SELECT q.user_id, u.name, q.nonce, i.expires, q.digest
             FROM portal_qq_invite q LEFT JOIN user u ON q.user_id=u.user_id
             LEFT JOIN portal_invite i ON i.digest=q.digest WHERE q.identity=?""", (identity,)).fetchone()
+        if command == "/我的主页":
+            if row and row[1]:
+                return f"登录绑定的游戏账号后查看个人主页\n{portal}/me"
+            return "未找到绑定账号。新玩家可发送 /申请邀请码，已有账号请联系管理员。"
         if row and row[0] is not None:
             return "已绑定游戏账号 " + row[1] if row[1] else "已有绑定记录，请联系管理员。"
         if command == "/我的绑定":

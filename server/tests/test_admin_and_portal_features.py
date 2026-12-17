@@ -370,6 +370,35 @@ class AdminAndPortalFeaturesTests(unittest.TestCase):
             self.assertEqual(client.post(path,data=data).status_code,303)
             self.assertEqual(snapshot()[1],"invalid")
 
+    def test_qq_personal_scores(self):
+        from portal.qq_membership import identity_for
+        from portal.qq_tools import score_reply
+        import base64
+        key, qq = b"fixture", "123456"
+        ident = identity_for(key, qq)
+        uid = self.p1["user_id"]
+        with closing(sqlite3.connect(self.game_db)) as db:
+            db.executescript((SERVER_ROOT / "portal/studio.sql").read_text())
+            db.execute("INSERT INTO portal_qq_invite VALUES(?,?,?, ?,1)", (ident,"nonce","digest",uid))
+            db.execute("INSERT INTO portal_qq_state(identity) VALUES(?)", (ident,))
+            db.execute("UPDATE user SET is_hide_rating=1,is_profile_public=0 WHERE user_id=?", (uid,))
+            db.commit()
+            def ask(command):
+                return score_reply(self.game_db, key, qq, command)
+            self.assertIn("未绑定",score_reply(self.game_db,key,"654321","/PTT"))
+            self.assertIn("12.80",ask("/PTT"))
+            self.assertIn("暂无",ask("/最近"))
+            db.execute("UPDATE user SET song_id='fractureray',difficulty=2,score=9980000,time_played=? WHERE user_id=?",
+                       (int(time.time()*1000),uid))
+            db.commit()
+            self.assertIn("9,980,000",ask("/最近"))
+            picture = ask("/B50")
+            self.assertEqual(picture[0]["type"], "image")
+            self.assertTrue(base64.b64decode(picture[0]["data"]["file"][9:]).startswith(bytes([255,216])))
+            db.execute("UPDATE portal_qq_state SET paused=1")
+            db.commit()
+            self.assertIn("暂停",ask("/PTT"))
+
     def test_qq_grace_and_restore(self):
         from portal.qq_membership import reconcile, identity_for
         from core.user import UserAuth, UserLogin

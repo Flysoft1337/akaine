@@ -10,6 +10,7 @@ import time
 from aiohttp import web
 
 from .qq_invites import COMMANDS, handle_command
+from .qq_tools import PUBLIC, SCORES, public_reply, score_reply
 from .qq_membership import identity_for, reconcile, verified_roster
 
 
@@ -28,8 +29,15 @@ def parse_event(event, group, bot):
             return None
         data = message[0].get("data")
         message = data.get("text") if isinstance(data, dict) else None
-    if isinstance(message, str) and message.strip() in COMMANDS:
-        return uid, message.strip()
+    if not isinstance(message, str):
+        return None
+    command = message.strip()
+    if command.upper() in SCORES:
+        return uid, command.upper()
+    if command in COMMANDS or command in PUBLIC:
+        return uid, command
+    if command.startswith("/查定数 ") and len(command) <= 75 and len(command.splitlines()) == 1:
+        return uid, command
     return None
 
 
@@ -38,6 +46,7 @@ def create_app(database, key, token, group, bot, portal):
     recent = {}
     seen = {}
     active = None
+    image_slot = asyncio.Lock()
 
     async def connect(request):
         nonlocal active
@@ -58,7 +67,7 @@ def create_app(database, key, token, group, bot, portal):
             waiting[echo] = result
             try:
                 await ws.send_json(dict(action=action, params=params, echo=echo))
-                return await asyncio.wait_for(result, 12)
+                return await asyncio.wait_for(result, 35 if action == "send_private_msg" else 12)
             finally:
                 waiting.pop(echo, None)
 
@@ -92,6 +101,26 @@ def create_app(database, key, token, group, bot, portal):
 
         async def respond(uid, command):
             try:
+                if command in SCORES:
+                    try:
+                        if command == "/B50":
+                            async with image_slot:
+                                message = await asyncio.to_thread(score_reply, database, key, uid, command)
+                        else:
+                            message = await asyncio.to_thread(score_reply, database, key, uid, command)
+                    except Exception as exc:
+                        logging.warning("Private score query failed: %s", type(exc).__name__)
+                        message = "查分暂时不可用，请稍后重试。"
+                    for extra in ({}, {"group_id": int(group)}):
+                        if await send("send_private_msg", user_id=int(uid), message=message,
+                                      auto_escape=isinstance(message, str), **extra):
+                            return
+                    logging.warning("Private score delivery failed")
+                    return
+                if command.partition(" ")[0] in PUBLIC:
+                    text = await public_reply(command, portal)
+                    await send("send_group_msg", group_id=int(group), message=text, auto_escape=True)
+                    return
                 text = await asyncio.to_thread(handle_command, database, key, uid, command, portal)
                 for extra in ({}, {"group_id": int(group)}):
                     if await send("send_private_msg", user_id=int(uid), message=text, auto_escape=True, **extra):
@@ -142,9 +171,10 @@ def create_app(database, key, token, group, bot, portal):
                     while cache and next(iter(cache.values())) <= now:
                         cache.pop(next(iter(cache)))
                 mid = (uid, str(event.get("message_id", "")))
-                if (uid, command) in recent or mid in seen:
+                action = command.partition(" ")[0]
+                if (uid, action) in recent or mid in seen:
                     continue
-                recent[uid, command] = now + 10
+                recent[uid, action] = now + 10
                 seen[mid] = now + 240
                 task = asyncio.create_task(respond(uid, command))
                 tasks.add(task)
